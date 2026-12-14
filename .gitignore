@@ -1,0 +1,29 @@
+# Local builds, test profiles and generated release copies
+/work/
+/Hotpot-v*.html
+/Hotpot-v*.zip
+/Hotpot-v*.mp4
+*.apk
+*.ipa
+*.log
+__pycache__/
+*.pyc
+*.blend[0-9]*
+
+# Local settings and signing material
+.env
+.env.*
+!.env.example
+project.private.config.json
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+
+node_modules/
+.DS_Store
+Thumbs.db

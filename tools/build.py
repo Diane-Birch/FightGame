@@ -1,0 +1,497 @@
+"""One Punch Hotpot | run from project root with Blender in background mode."""
+import bpy, math, sys, random, os, json, struct
+import numpy as np
+from math import sin,cos,pi,exp,sqrt
+from mathutils import Vector, Quaternion
+from pathlib import Path
+base=Path(__file__).resolve().parents[1]
+os.chdir(base)
+for d in ['work','art','models','mini']: Path(d).mkdir(exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.context.preferences.filepaths.save_version=0
+sc=bpy.context.scene
+fast='--game' in sys.argv
+tau=pi*2
+rng=random.Random(320)
+V=Vector
+def col(h):
+    if not isinstance(h,str):return h
+    return tuple(((c/255+.055)/1.055)**2.4 for c in bytes.fromhex(h))
+def mix(a,b,t):
+    t=min(1,max(0,t))
+    return tuple(x+(y-x)*t for x,y in zip(col(a),col(b)))
+def gain(a,t):return tuple(x*t for x in col(a))
+def material(name,rough,bump=0,sheen=0,metal=0):
+    m=bpy.data.materials.new(name)
+    m.use_nodes=True
+    n=m.node_tree.nodes;l=m.node_tree.links
+    bs=n.get('Principled BSDF')
+    bs.inputs['Roughness'].default_value=rough
+    bs.inputs['Metallic'].default_value=metal
+    if sheen:bs.inputs['Sheen Weight'].default_value=sheen
+    a=n.new('ShaderNodeVertexColor');a.layer_name='Tint';a.location=(-410,260)
+    l.new(a.outputs[0],bs.inputs['Base Color'])
+    if bump and not fast:
+        cr=n.new('ShaderNodeTexCoord');cr.location=(-870,-120)
+        nz=n.new('ShaderNodeTexNoise');nz.location=(-600,-120)
+        nz.inputs['Scale'].default_value=bump
+        nz.inputs['Detail'].default_value=2.4
+        l.new(cr.outputs['Object'],nz.inputs[0])
+        bm=n.new('ShaderNodeBump');bm.location=(-300,-120)
+        bm.inputs['Strength'].default_value=.46
+        bm.inputs['Distance'].default_value=.017
+        l.new(nz.outputs[0],bm.inputs['Height']);l.new(bm.outputs[0],bs.inputs['Normal'])
+    return m
+skin=material('Vanilla plush',.68,153,.065)
+cloth=material('Brushed cotton',.73,155,.042)
+leather=material('Leather',.47,125,.016)
+eye=material('Glass bead',.22)
+velvet=material('Soft suede',.52,142,.028)
+copper=material('Hammered copper',.34,60,0,.64)
+rubber=material('Matte',.65)
+if fast:skin=cloth=leather=eye=velvet=rubber
+def group(name):
+    global coll
+    coll=bpy.data.collections.new(name);sc.collection.children.link(coll)
+def pivot(name,p=(0,0,0),parent=None):
+    global part
+    part=bpy.data.objects.new(name,None);coll.objects.link(part)
+    part.empty_display_size=.08;part.empty_display_type='PLAIN_AXES'
+    part.parent=parent
+    origins[part]=V(p)
+    part.location=V(p)-origins.get(parent,V((0,0,0)))
+    return part
+def use(o):
+    global part
+    part=o
+origins={};batch={}
+def mesh(name,vs,fs,cs,mat):
+    # cluster geometry by joint/material to keep the mobile draw count low
+    key=(part,mat)
+    if key not in batch:batch[key]=([],[],[])
+    v,f,c=batch[key];k=len(v);p=origins[part]
+    v.extend([tuple(V(a)-p) for a in vs])
+    f.extend([tuple(k+i for i in face) for face in fs])
+    c.extend([col(x) for x in cs])
+def flush():
+    for (joint,m),(v,f,c) in batch.items():
+        me=bpy.data.meshes.new(joint.name+' '+m.name)
+        me.from_pydata(v,[],f);me.update()
+        me.polygons.foreach_set('use_smooth',np.ones(len(f),dtype=np.bool_))
+        a=me.color_attributes.new(name='Tint',type='FLOAT_COLOR',domain='POINT')
+        a.data.foreach_set('color',np.column_stack((np.array(c),np.ones(len(c)))).astype('f').ravel())
+        me.materials.append(m)
+        ob=bpy.data.objects.new(me.name,me);coll.objects.link(ob);ob.parent=joint
+    batch.clear()
+def grid(name,n,m,fn,mat,wrap=True,flip=False):
+    vs=[];cs=[];fs=[]
+    for j in range(m+1):
+        for i in range(n):
+            v,c=fn(i,j);vs.append(v);cs.append(c)
+            if j and (wrap or i<n-1):
+                a=(j-1)*n+i;b=(j-1)*n+(i+1)%n
+                f=(a,b,b+n,a+n)
+                fs.append(f[::-1] if flip else f)
+    mesh(name,vs,fs,cs,mat)
+def ball(p,r,c,mat=skin,ang=None,n=24,m=16,power=1):
+    if fast:n=max(8,n//2);m=max(5,m//2)
+    def s(x):return math.copysign(abs(x)**power,x)
+    def point(i,j):
+        a=i*tau/n;b=(j/m-.5)*(pi-.0002)
+        v=V((r[0]*s(cos(b)*cos(a)),r[1]*s(cos(b)*sin(a)),r[2]*s(sin(b))))
+        if ang:v.rotate(ang)
+        u=V(p)+v
+        return u,c(*u) if callable(c) else c
+    grid('orb',n,m,point,mat)
+def lathe(rows,c,mat=skin,n=80,sy=1,warp=None):
+    if fast:n=max(20,n//2)
+    def point(i,j):
+        a=tau*i/n;z,r=rows[j]
+        x=r*cos(a);y=r*sin(a)*sy
+        if warp:x,y,z=warp(x,y,z,a,j)
+        return (x,y,z),c(x,y,z,a,j) if callable(c) else c
+    grid('lathe',n,len(rows)-1,point,mat)
+def tube(path,r,c,mat=cloth,n=10):
+    pts=list(map(V,path));vs=[];cs=[];fs=[];last=None
+    if fast:n=max(5,n//2)
+    for j,p in enumerate(pts):
+        t=(pts[min(len(pts)-1,j+1)]-pts[max(0,j-1)]).normalized()
+        if last is None:last=t.orthogonal().normalized()
+        u=(last-t*last.dot(t)).normalized();v=t.cross(u);last=u
+        rad=r[j] if type(r)==list else r
+        for i in range(n):
+            a=tau*i/n
+            vs.append(p+rad*(cos(a)*u+sin(a)*v));cs.append(c)
+            if j:
+                h=(j-1)*n+i;b=(j-1)*n+(i+1)%n
+                fs.append((h,b,b+n,h+n))
+    fs.extend([tuple(reversed(range(n))),tuple(range(len(vs)-n,len(vs)))])
+    mesh('line',vs,fs,cs,mat)
+def path(fn,n=18):return [fn(i/n) for i in range(n+1)]
+def bend(a,b,c,t):return (1-t)**2*V(a)+2*t*(1-t)*V(b)+t*t*V(c)
+def q(axis,a):return Quaternion(axis,a)
+X=(1,0,0);Y=(0,1,0);Z=(0,0,1)
+def wrapband(z,r,h,color,sy,slant=0):
+    rows=[(z+h*f,r+w) for f,w in [(-.49,-.09),(-.51,-.038),(-.41,-.006),(-.25,.004),(-.13,.001),(-.04,-.009),(.11,.002),(.32,.008),(.44,-.004),(.51,-.026),(.49,-.09)]]
+    def warp(x,y,b,a,j):return x,y,b+slant*x+.014*sin(3*a+.3*j)
+    lathe(rows,lambda x,y,b,a,j:gain(color,[.48,.67,.92,1,.93,.64,.91,1.08,1.1,1,.8][j]),cloth,80,sy,warp)
+def sash(start,side,color,length,dz,w,lift=0):
+    ox,oy,oz=start
+    def at(t,k):
+        return (ox+side*(length*t+.038*k),oy+(.065 if oz<.8 else .17)*t+.045*sin(t*6)+.045*k*sin(t*3),oz+dz*t+.075*sin(6*t+lift)+k*w*(.65+t*.42)-max(t-.90,0)*.65*(1-abs(k)))
+    def strip(i,j):
+        k=i/4-1;t=j/24
+        return at(t,k),gain(color,1+.18*sin(6*k+t*2))
+    grid('sash',9,24,strip,cloth,False,flip=side>0)
+    for k in [-1,1]:
+        tube(path(lambda t:at(t,k),22),.009,gain(color,.72),cloth,6)
+    if length>.5:
+        for k in [-.68,.68]:
+            tube(path(lambda t:at(.45+.55*t,k),15),.005,'ffc475',cloth,6)
+        for i in range(3):
+            t=.69+i*.102
+            tube([at(t,-.4),at(t-.042,0),at(t,.4),at(t+.042,0),at(t,-.4)],.007,'ffe097',cloth,6)
+def porcini():
+    rows=[(1.681,.006),(1.68,.45),(1.655,.63),(1.633,.82),(1.63,.95),(1.647,1.02),(1.683,1.064),(1.739,1.083),(1.81,1.078),(1.895,1.055),(2.01,1.0),(2.13,.91),(2.24,.79),(2.325,.65),(2.395,.48),(2.445,.29),(2.466,.14),(2.472,.001)]
+    def warp(x,y,z,a,j):
+        h=.009*sin(5*a)+.007*cos(8*a)
+        return (x*(1+h),y*(1+h),z+.043*x+.012*sin(4*a)*min(1,rows[j][1]*2))
+    def tint(x,y,z,a,j):
+        k=min(1,max(0,(j-6+.23*sin(13*a)+.24*sin(31*a))/4))
+        if j<=5:return mix('c78949','ffe2a1',j/5)
+        return gain(mix('f39b4a',mix('70230c','b14a15',max(0,(z-1.8)*1.38)),k),1+.065*sin(20*x+14*y)+.035*sin(40*x-21*y))
+    lathe(rows,tint,velvet,176,.93,warp)
+    for i in range(38 if fast else 72):
+        a=tau*i/(38 if fast else 72)
+        tube([warp(r*cos(a),.93*r*sin(a),z,a,4) for r,z in [(.58,1.66),(.72,1.633),(.91,1.626),(1.018,1.65)]],[.01,.023,.024,.008],'ffcf89',skin,7)
+    for iz,(j,num) in enumerate([(9,10),(11,9),(13,7),(15,4)]):
+        for i in range(num):
+            a=tau*(i+.43*(iz%2)+.11+rng.uniform(-.15,.15))/num
+            f=rng.uniform(-.48,.5)
+            z,r=[rows[j][b]+abs(f)*(rows[j+(1 if f>0 else -1)][b]-rows[j][b]) for b in range(2)]
+            v=warp(r*cos(a),.93*r*sin(a),z,a,j)
+            normal=V((cos(a),sin(a)/.93,(rows[j-1][1]-rows[j+1][1])/(rows[j+1][0]-rows[j-1][0]))).normalized()
+            sz=rng.uniform(.033,.086)
+            ball(v,(sz,sz*.83,.016),'ffe5b5',skin,V(Z).rotation_difference(normal),20,10)
+            if i%3==0:
+                b=a+.115
+                ball(warp(r*cos(b),.93*r*sin(b),z,b,j),(.026,.023,.012),'ffdfac',skin,V(Z).rotation_difference(normal),14,10)
+def morel():
+    # Geodesic patch boundaries from a perturbed staggered seed lattice
+    def surface(t,a):
+        r=.737*np.maximum(.0001,np.sin(t*pi))**.58*(1.33-.82*t)
+        z=1.57+1.46*t
+        return np.stack((r*np.cos(a)+.115*t**2,r*.90*np.sin(a),z+0*a),-1)
+    seeds=[]
+    for j,(t,count) in enumerate([(.014,5),(.115,10),(.284,12),(.49,10),(.682,9),(.835,6),(.951,4),(1,1)]):
+        for i in range(count):
+            seeds.append(surface(min(.999,t+rng.uniform(-.035,.035)) if j else t,(i+.51*(j%2)+rng.uniform(-.23,.23))*tau/count))
+    n,m=(146,98) if fast else (342,230)
+    t,a=np.meshgrid(np.linspace(.00001,.99999,m+1),np.arange(n)*tau/n,indexing='ij')
+    pos=surface(t,a);x,y,z=pos.transpose(2,0,1)
+    p=pos+.015*np.sin(14*pos[..., [1,2,0]]+9*pos)+.008*np.sin(29*pos[..., [2,0,1]]+12*pos)
+    d=np.sum((p[:,:,None,:]-np.array(seeds))**2,axis=3)
+    k=np.argpartition(d,1,axis=2)[:,:,:2];s1,s2=np.array(seeds)[k].transpose(2,0,1,3)
+    f=np.abs(np.sum((p-(s1+s2)/2)*(s2-s1),axis=2))/np.maximum(.001,np.linalg.norm(s1-s2,axis=2))
+    ridge=np.exp(-(f/.042)**1.65)
+    normal=np.cross(np.roll(pos,-1,1)-np.roll(pos,1,1),np.gradient(pos,axis=0))
+    normal/=np.maximum(1e-8,np.linalg.norm(normal,axis=2)[...,None])
+    offset=(.153*ridge-.068+.010*np.sin(25*x+19*y+23*z)+.006*np.sin(50*y+33*z)+.004*np.cos(95*x+52*z-21*y))*np.clip(np.sin(pi*t)*5,0,1)
+    if fast:
+        offset=.60*offset+.1*(np.roll(offset,1,1)+np.roll(offset,-1,1)+np.roll(offset,1,0)+np.roll(offset,-1,0))
+    pos+=normal*offset[...,None]
+    def at(i,j):
+        g=ridge[j,i];v=pos[j,i]
+        return v,mix(mix('702408','ec7303',g*2.3+.05), 'ffca44',g**1.3)
+    grid('honeycomb',n,m,at,velvet)
+
+def expressions(tag,body,face,sr):
+    """Alternate face parts. Model each against the actual tapered head profile."""
+    for s,side in [(1,'L'),(-1,'R')]:
+        x=s*.249*sr
+        pivot(tag+'_Bruise'+side,face(x,1.25,0),body)
+        def socket(i,j):
+            t=i*tau/32;r=.002+.998*j/11
+            w=.16*sr*r*(1+.045*cos(4*t+.67)+.063*sin(3*t))
+            z=1.242+.127*r*sin(t)+.02*r*cos(t)*s
+            tint=mix('4f2c59','87426b',min(1,r*1.32))
+            if r>.63:tint=mix('87426b','db726a',(r-.63)/.23)
+            if r>.86:tint=mix('db726a','ffe0a7',(r-.86)/.14)
+            return face(x+w*cos(t),z,.005+.017*(1-r*r)),tint
+        grid('Shiner',32,11,socket,skin,True,True)
+        # Ridges under the eye, asymmetric on purpose.
+        for j in [0,1]:
+            points=path(lambda t:face(x+s*sr*(.05+.057*j+.03*t),1.21-.013*j+.027*t,.023),4)
+            tube(points,[.001,.006,.008,.006,.001],'612443',velvet,8)
+        cx=s*.34*sr
+        pivot(tag+'_Cheek'+side,face(cx,1.119,0),body)
+        def cheek(i,j):
+            a=i*tau/32;r=.001+.999*j/12
+            x=cx+sr*.177*r*cos(a)
+            z=1.113+.113*r*sin(a)+.025*s*r*cos(a)
+            y=.122*(1-r*r)**2-.004
+            return face(x,z,y),mix('d44e53','ffdfab',r**1.7)
+        grid('Puff',32,12,cheek,skin,True,True)
+        for j in [0,1]:
+            ball(face(cx+s*j*.028,1.152-.016*j,.101-.006*j),(.014-.005*j,.007,.008),'ffd3a2',eye,n=12,m=8)
+    pivot(tag+'_Grimace',face(0,1.145,0),body)
+    ball(face(0,1.143,.015),(.155,.026,.066),'401524',velvet,n=36,m=20,power=.76)
+    ball(face(.025,1.105,.04),(.069,.012,.018),'fe776e',skin,n=22,m=12)
+    for j in [-1,0,1]:
+        if j==0:pivot(tag+'_Incisor',face(0,1.172,.043),body)
+        elif j==1:use(bpy.data.objects[tag+'_Grimace'])
+        ball(face(j*.071,1.174-.003*abs(j),.043),(.034,.014,.029),'fff9eb',eye,q(Z,j*.125),n=20,m=14,power=.44)
+    pivot(tag+'_Drip',face(0,1.248,0),body)
+    ball(face(.008,1.248,.014),(.054,.031,.032),'ce5450',skin,n=24,m=14)
+    pts=path(lambda t:face(.031+.072*sin(pi*t*.63)+.012*t,1.247-.164*t,.052+.01*sin(t*pi)),14)
+    tube(pts,[.012+.006*math.cos(i*pi/8) for i in range(15)],'b40f27',eye,16)
+    ball(pts[-1],(.022,.019,.031),'d70d25',eye,n=18,m=14)
+    ball(V(pts[-1])+V((-.005,-.018,.009)),(.005,.004,.01),'ffbc92',eye,n=10,m=8)
+    # Separate object, animated in camera space as the tooth leaves the mouth.
+    pivot(tag+'_Loose',(0,0,0),body.parent)
+    ball((0,0,.018),(.066,.049,.064),'fff9e9',eye,n=30,m=22,power=.58)
+    for j in [-1,1]:
+        ball((j*.03,0,-.04),(.025,.03,.048),'ffebbf',eye,q(Y,-j*.24),n=18,m=12,power=.74)
+    use(body)
+
+def fighter(red):
+    tag='Bolete' if red else 'Morel'
+    group(tag)
+    root=pivot(tag)
+    body=pivot(tag+'_Torso',(0,0,.56),root)
+    color='cb1425' if red else '007277'
+    dark='911928' if red else '04404d'
+    brown='39141b'
+    sr=1 if red else .805
+    rows=[(.166,.005),(.17,.23),(.196,.394),(.25,.519),(.33,.61),(.46,.665),(.58,.671),(.69,.64),(.78,.624),(.87,.617),(.97,.611),(1.05,.605),(1.11,.602),(1.165,.6),(1.22,.596),(1.275,.593),(1.35,.588),(1.43,.582),(1.53,.574),(1.66,.57),(1.77,.55),(1.83,.49),(1.89,.31),(1.92,.001)]
+    def bodycolor(x,y,z,a,j):
+        shade=.74+.26*min(1,abs(z-(.73 if red else .95))/.22)
+        shade*=min(1,.64+2.2*(1.59-z)) if z<1.59 else .64
+        shade*=.79+.21*min(1,(z-.16)*4)
+        pink=exp(-((abs(x)-.36*sr)/(.10*sr))**2-((z-1.162)/.078)**2)*.94 if y<0 else 0
+        return gain(mix('ffe4af','ff5557',pink),shade)
+    lathe([(z,r*sr) for z,r in rows],bodycolor,skin,144,.91)
+    def face(x,z,ext=.01):
+        r=float(np.interp(z,[v[0] for v in rows],[v[1] for v in rows]))*sr
+        return (x,-.91*sqrt(max(0,r*r-x*x))-ext,z)
+    eyes=pivot(tag+'_Eyes',(0,-.5,1.258),body)
+    for s in [-1,1]:
+        x=s*.249*sr
+        p=face(x,1.259)
+        pivot(tag+('_LidL' if s>0 else '_LidR'),p,eyes)
+        ball(p,(.065,.048,.082),'30121a',eye,q(Z,s*.41))
+        ball(V(p)+V((.004*s-.013,-.043,.032)),(.016,.009,.017),'fff9ed',eye,n=12,m=8)
+        use(body)
+        pts=path(lambda t:face(s*sr*(.094+.28*t),1.352+.103*t+.016*sin(pi*t),.021),12)
+        tube(pts,[.005+.041*(sin(pi*i/12)**.41)*(1.14-.48*i/12) for i in range(13)],'481f1b',velvet,12)
+        for j in range(3):
+            x=s*(.338+j*.04)*sr
+            ball(face(x,1.166+.011*sin(j*2),.003),(.009,.008,.009),'ffb58e',skin,n=10,m=6)
+    expressions(tag,body,face,sr)
+    mouth=pivot(tag+'_Mouth',face(0,1.16,0),body)
+    if red:
+        # recessed smile with a curved tongue
+        def smile(i,j):
+            t=i/26*2-1;u=j/10
+            z=1.114+.023*t*t+.077*abs(t)**3+u*.094*(1-t**2)
+            return face(t*.144,z,.012),mix('571c1b','ac2932',1-u)
+        grid('smile',27,10,smile,velvet,False)
+        ball(face(0,1.134,.013),(.073,.013,.022),'ff7368',velvet)
+        use(body)
+        wrapband(1.556,.629,.189,color,.94,.085)
+        ball((-.55,.105,1.527),(.118,.124,.112),color,cloth)
+        pivot(tag+'_Scarf',(-.55,.11,1.525),body)
+        sash((-.55,.11,1.525),-1,color,.96,.20,.095)
+        sash((-.54,.14,1.525),-1,'bc1928',.67,-.086,.067,.9)
+        use(body)
+        wrapband(.725,.687,.177,color,.90,.033)
+        ball((-.287,-.607,.714),(.122,.141,.102),dark,cloth)
+        ball((-.287,-.747,.714),(.077,.021,.073),'ffbd57',copper)
+        ball((-.287,-.765,.714),(.051,.011,.05),'af3218',leather)
+        ball((-.287,-.774,.731),(.034,.011,.016),'ffdd71',copper)
+        ball((-.287,-.774,.705),(.013,.011,.023),'ffdd71',copper)
+        sash((-.295,-.701,.687),-1,color,.44,-.29,.074,2)
+        sash((-.27,-.724,.673),-1,'e42a29',.175,-.27,.056,2)
+    else:
+        tube(path(lambda t:face((t-.5)*.22,1.151+.035*(t-.5)+.017*sin(pi*t),.01),10),[.008]+[.016]*9+[.008],brown,velvet)
+        use(body)
+        wrapband(.958,.575,.222,color,.96,-.065)
+        wrapband(.875,.555,.14,'075863',.98,.075)
+        ball((.49,.003,.953),(.145,.144,.129),color,cloth)
+        pivot(tag+'_Scarf',(.50,.052,.974),body)
+        sash((.50,.052,.974),1,color,1.03,.105,.114)
+        sash((.50,.058,.925),1,'06606a',.86,-.19,.091,.54)
+        use(body)
+        wrapband(.544,.55,.085,'985127',.92)
+        ball((0,-.512,.544),(.082,.021,.078),'ffbd57',copper)
+        ball((0,-.526,.544),(.049,.015,.05),'0b5964',leather)
+        for j in range(5):
+            a=j*tau/5
+            ball((.028*sin(a),-.545,.544+.028*cos(a)),(.013,.008,.013),'ffe3a1',cloth,n=10,m=8)
+    cap=pivot(tag+'_Cap',(0,0,1.67),body)
+    if red:porcini()
+    else:morel()
+    for s in [-1,1]:
+        side='R' if s<0 else 'L'
+        joint=pivot(tag+'_Foot'+side,(s*.37*sr,0,.29),root)
+        ball((s*.383*sr,0,.227),(.176,.17,.22),'f6cf94',skin,q(Y,-s*.32))
+        ball((s*.427*sr,-.077,.121),(.212,.257,.124),'683626',leather,q(Z,.29*s),power=.84)
+        ball((s*.427*sr,-.078,.047),(.209,.247,.049),'43252a',rubber,q(Z,.29*s),power=.79)
+        def stitch(t):
+            return V((s*.427*sr,-.078,.078))+q(Z,.29*s)@V((.206*math.copysign(abs(cos(t))**.84,cos(t)),.25*math.copysign(abs(sin(t))**.84,sin(t)),0))
+        tube(path(lambda t:stitch(t*tau),28),.011,'dc9048',leather,8)
+        for z in [.145,.174]:
+            tube([V((s*.427*sr,-.078,z))+q(Z,.29*s)@V((xx,-.249+.016*(z>.15),-.008*abs(xx)/.09)) for xx in [-.084,0,.084]],.012,'ffcf8a',cloth,8)
+        p=V((s*.524*sr,-.069,.94 if red else .812))
+        joint=pivot(tag+'_Arm'+side,p,body)
+        end=V((s*(.754 if red else .67),-.687 if s==1 else -.612,1.045 if s==1 else 1.005))
+        elbow=V((s*(.796 if red else .68),-.274,.77 if red else .678))
+        tube(path(lambda t:bend(p,elbow,end,t),12),[.143+.027*sin(i*pi/12) for i in range(13)],'ffdda4',skin,20)
+        ball(p,(.143,.145,.145),'ffdda4')
+        axis=(end-elbow).normalized();rot=V(Z).rotation_difference(axis)
+        pivot(tag+'_Glove'+side,end,joint)
+        wrist=end-axis*.215
+        ball(wrist,(.194,.192,.098),dark,leather,rot,power=.64)
+        ball(wrist-axis*.051,(.196,.194,.024),'ffc96c',leather,rot)
+        ball(end,(.251,.238,.262),lambda x,y,z:gain(color,.86+.26*min(1,max(0,(z-end.z+.23)*2.1))),leather,rot,n=48,m=32,power=.82)
+        ball(end+V((-s*.149,-.112,-.091)),(.111,.133,.139),gain(color,.86),leather,q(Y,.5*s))
+        a0=-1.38 if s==1 else pi-.98
+        for j in range(17):
+            a=a0+j*tau/17
+            def seam(t):return end+rot@V((.253*math.copysign(abs(cos(t))**.82,cos(t)),.24*math.copysign(abs(sin(t))**.82,sin(t)),.019))
+            tube([seam(a),seam(a+.10),seam(a+.195)],.007,'ffd091',cloth,6)
+    flush()
+    return root
+if __name__=='__main__':
+    left=fighter(True);right=fighter(False)
+def pose():
+    left.location=(-1.47,0,0);right.location=(1.40,0,0)
+    left.rotation_euler.z=.48;right.rotation_euler.z=-.53
+    bpy.data.objects['Bolete_ArmL'].rotation_euler.x=-.23
+    bpy.data.objects['Morel_ArmR'].rotation_euler.x=-.31
+    bpy.data.objects['Morel_Cap'].rotation_euler.y=-.068
+def look(obj,target):obj.rotation_euler=(V(target)-obj.location).to_track_quat('-Z','Y').to_euler()
+def studio():
+    group('Studio')
+    pivot('Floor')
+    lathe([(-.21,.001),(-.2,2.83),(-.16,2.88),(-.036,2.88),(-.006,2.84),(-.004,.001)],'ffdfac',rubber,156,.73)
+    lathe([(-.19,2.87),(-.179,2.9),(-.081,2.9),(-.069,2.87)],'109394',leather,156,.73)
+    lathe([(-.071,2.88),(-.064,2.89),(-.049,2.89),(-.04,2.88)],'fbb753',copper,156,.73)
+    lathe([(-.002,2.727),(-.001,2.697)],'ca7849',copper,156,.73)
+    lathe([(-.002,2.674),(-.001,2.661)],'ca7849',copper,156,.73)
+    flush()
+    bpy.ops.mesh.primitive_plane_add(size=600,location=(0,0,-.205))
+    floor=bpy.context.object
+    mat=bpy.data.materials.new('Lagoon');mat.use_nodes=True
+    mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value=(*col('70b6be'),1)
+    floor.data.materials.append(mat)
+    cam=bpy.data.cameras.new('Portrait');o=bpy.data.objects.new('Camera',cam);coll.objects.link(o);sc.camera=o
+    o.location=(0,-11,3.77);look(o,(0,0,1.28));cam.lens=55
+    sc.world=bpy.data.worlds.new('Sky');sc.world.use_nodes=True
+    sc.world.node_tree.nodes.get('Background').inputs[0].default_value=(.61,.79,1,1)
+    sc.world.node_tree.nodes.get('Background').inputs[1].default_value=.38
+    def light(name,power,loc,size,tint):
+        ld=bpy.data.lights.new(name,'AREA');ld.energy=power;ld.shape='DISK';ld.size=size;ld.color=col(tint)
+        ob=bpy.data.objects.new(name,ld);coll.objects.link(ob);ob.location=loc;look(ob,(0,0,1))
+    light('Sun',690,(-4,-4,6),4,'ffe6cc')
+    light('Bounce',205,(4,-3,3.5),3,'d2eeff')
+    light('Rim',920,(1,2.5,4.8),3,'ffdfac')
+    light('Catchlight',65,(0,-4,1.9),2,'fff8ef')
+    sc.render.engine='CYCLES';sc.cycles.samples=8;sc.cycles.max_bounces=4
+    sc.cycles.use_denoising=True
+    sc.render.resolution_x=1000;sc.render.resolution_y=600;sc.render.resolution_percentage=100
+    sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - High Contrast'
+    sc.view_settings.exposure=-.67
+    sc.render.filepath=str(base/'work'/'test.png')
+def animate():
+    sc.frame_start=1;sc.frame_end=120;sc.render.fps=30
+    for frame,name in [(1,'Guard'),(26,'Red feint'),(37,'Red jab'),(71,'Teal windup'),(81,'Teal counter'),(106,'Recover')]:
+        sc.timeline_markers.new(name,frame=frame)
+    for tag,s in [('Bolete',1),('Morel',-1)]:
+        arm=bpy.data.objects[tag+('_ArmL' if s==1 else '_ArmR')]
+        body=bpy.data.objects[tag+'_Torso'];cap=bpy.data.objects[tag+'_Cap']
+        for f in [1,10,19,26,32,37,40,46,55,64,71,76,81,84,90,99,110,121]:
+            t=(f-1)*tau/30
+            jab,back=(37,81) if s==1 else (81,37)
+            w=exp(-((f-jab)/4.4)**2);h=exp(-((f-back-2)/5.2)**2);c=exp(-((f-jab+6)/4)**2)
+            body.location.z=.56+.041*sin(t)-.065*c+.04*h
+            body.rotation_euler.y=s*(.025*sin(t)+.137*w-.11*h-.066*c)
+            body.rotation_euler.z=s*(.055*sin(t)-.21*w+.12*c)
+            arm.rotation_euler.x=-.27+.08*sin(t)-.24*w+.16*c
+            arm.scale.y=1+.46*w
+            glove=bpy.data.objects[tag+('_GloveL' if s==1 else '_GloveR')]
+            glove.scale.y=1/arm.scale.y
+            glove.keyframe_insert(data_path='scale',frame=f)
+            ribbon=bpy.data.objects[tag+'_Scarf']
+            ribbon.rotation_euler.y=.12*sin(t)+.38*w-.29*h
+            ribbon.rotation_euler.z=.13*cos(t)+.16*h
+            ribbon.keyframe_insert(data_path='rotation_euler',frame=f)
+            cap.rotation_euler.y=(0 if s==1 else -.068)+.035*sin(t)-.075*h
+            for a,props in [(body,['location','rotation_euler']),(arm,['scale','rotation_euler']),(cap,['rotation_euler'])]:
+                for prop in props:a.keyframe_insert(data_path=prop,frame=f)
+    sc.frame_set(1)
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type=='VIEW_3D':
+                st=area.spaces.active;st.overlay.show_overlays=False;st.shading.color_type='VERTEX'
+                st.shading.show_cavity=True;st.shading.cavity_type='WORLD';st.region_3d.view_perspective='CAMERA'
+                st.region_3d.view_camera_zoom=13
+def pot():
+    group('Hotpot');pivot('Hotpot')
+    lathe([(-1,4.87),(-.72,5.12),(-.4,5.29),(-.198,5.34),(-.16,5.36),(-.13,5.42),(-.08,5.43),(-.03,5.38),(-.044,5.28),(-.12,5.20),(-.49,5.15)],lambda x,y,z,a,j:('f8a95a' if j in [4,6,7,8] else 'a5421b'),copper,192)
+    lathe([(-.24,5.25),(-.24,4.75),(-.24,4.19)],lambda x,y,z,a,j:mix('b1150b','f45112',.48+.34*sin(27*a+j)),rubber,192)
+    lathe([(-.54,4.03),(-.3,4.19),(-.17,4.24),(-.11,4.24),(-.056,4.23),(-.006,4.16),(.001,4.06),(.001,3.99),(.001,3.86),(.001,3.81),(.001,3.77),(.001,2.2),(.001,1.15),(.001,1.10),(.001,.008)],lambda x,y,z,a,j:['763424','ac4726','6e2e21','b9572a','fa9a42','ffe09d','ee9647','9d4020','a44823','ffd075','c26332','e9894c','ffd080','b6522b','ec9954'][j],copper,220)
+    # Inlaid lozenges and a cast mushroom crest. Offset the inlays to prevent z fighting.
+    for i in range(48):
+        a=i*tau/48;u=V((cos(a),sin(a),0));v=V((-sin(a),cos(a),0))
+        p=u*3.93+V((0,0,.012))
+        tube([p+v*.16,p+u*.063,p-v*.16,p-u*.063,p+v*.16],.012,'ffc768',copper,6)
+        ball(p,(.035,.046,.019),'ffe5a1',copper,q(Z,a),n=10,m=6)
+    for s in [-1,1]:
+        tube([V((s*5.21,j*.86,-.32)) for j in [-1]]+path(lambda t:(s*(5.23+.63*sin(pi*t)),.86*(2*t-1),-.29+.56*sin(pi*t)**.4),24),.102,'d68538',copper,20)
+        for j in [-1,1]:
+            ball((s*5.205,j*.86,-.27),(.19,.19,.19),'ffc266',copper,n=16,m=12)
+    tube(path(lambda t:(.944*cos(t*tau),.944*sin(t*tau),.018),68),.021,'ffda8f',copper,8)
+    for line in [[(-.21,.012),(-.25,-.45),(-.18,-.55),(.18,-.55),(.25,-.45),(.21,.012)],
+                 [(-.61,0),(-.55,.29),(-.33,.52),(0,.60),(.33,.52),(.55,.29),(.61,0),(-.61,0)]]:
+        tube([(x,y,.02) for x,y in line],.036,'ffc975',copper,10)
+    for i in range(14):
+        a=tau*(i+.37)/14
+        p=V((4.7*cos(a),4.7*sin(a),-.22))
+        tube(path(lambda t:p+q(Z,a)@V((.142*cos(t*tau),.21*sin(t*tau),.058*cos(t*tau))),18),.047,'89b542',rubber,8)
+        for j in range(3):
+            ball(p+V((.08*j,.11,.02)),(.048,.044,.041),'ffdc85',rubber,n=10,m=6)
+    for i in range(27):
+        a=i*tau/27;u=V((cos(a),sin(a),0));v=V((-sin(a),cos(a),0))
+        p=u*rng.uniform(4.58,4.94)+V((0,0,-.238))
+        if i%3==0:
+            ball(p,(.195,.234,.127),'fff0b6',rubber,n=16,m=10)
+            ball(p+V((0,0,.064)),(.15,.18,.097),'a04c1f',rubber,n=16,m=10)
+        else:
+            tube([p+u*.17-v*.38,p-v*.2,p,p+v*.17,p+v*.25],[.004,.073,.098,.078,.028],'f92616',rubber,12)
+            tube([p+v*.22,p+v*.30,p+v*.37+u*.071],[.049,.037,.014],'558431',rubber,10)
+        for _ in range(3):
+            r=rng.uniform(.038,.106)
+            ball(p+u*rng.uniform(-.27,.19)+v*.426,(r,r,r*.81),'ffad33',rubber,n=12,m=8)
+    flush()
+def export(root,name):
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in [root,*root.children_recursive]:ob.select_set(True)
+    bpy.context.view_layer.objects.active=root
+    bpy.ops.export_scene.gltf(filepath=str(base/'mini'/(name+'.glb')),export_format='GLB',use_selection=True,export_yup=True,export_vertex_color='ACTIVE',export_all_vertex_colors=True,export_animations=False)
+if __name__!='__main__':
+    pass
+elif fast:
+    export(left,'Bolete');export(right,'Morel');pot();export(bpy.data.objects['Hotpot'],'Hotpot')
+else:
+    pose();studio();animate()
+    pot();coll.hide_render=True;coll.hide_viewport=True
+    sc.render.resolution_x=1920;sc.render.resolution_y=1152;sc.cycles.samples=16
+    for obj in sc.objects:
+        if obj.type=='MESH' and obj.parent and obj.parent.name.split('_')[-1].startswith(('Loose','Bruise','Cheek','Drip','Incisor','Grimace')):
+            obj.hide_render=True;obj.hide_set(True)
+    sc.render.filepath='//../art/Duo-v3.png'
+    bpy.ops.wm.save_as_mainfile(filepath=str(base/'models'/'Hotpot-v3.blend'),relative_remap=False)
+    if '--save-only' not in sys.argv:bpy.ops.render.render(write_still=True)
+
+

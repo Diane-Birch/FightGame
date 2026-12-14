@@ -1,0 +1,8 @@
+# The offline bundle embeds JavaScript verbatim.
+*.js text eol=lf
+*.html text eol=lf
+*.blend binary
+*.glb binary
+*.bin binary
+*.png binary
+*.jpg binary

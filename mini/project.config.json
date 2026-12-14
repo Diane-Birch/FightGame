@@ -1,0 +1,11 @@
+{
+  "description": "一拳下锅 · 本地人机对战原型",
+  "projectname": "OnePunchHotpot",
+  "compileType": "game",
+  "appid": "touristappid",
+  "setting": {
+    "es6": true,
+    "minified": false,
+    "urlCheck": true
+  }
+}

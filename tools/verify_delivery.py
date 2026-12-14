@@ -1,0 +1,102 @@
+"""Read-only verification for the four files produced by mobile.py and source.py.
+Run python -B tools/verify_delivery.py Hotpot-v2.2 in their directory.
+The v2 parser handles this test signer only. It is not Android SDK apksigner.
+"""
+from pathlib import Path
+from hashlib import sha256
+import sys,struct,re,plistlib,json,base64
+from zipfile import ZipFile
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes,serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+if not __debug__:raise RuntimeError("Run without -O for verification.")
+def u(n):return struct.pack('<I',n)
+def q(n):return struct.pack('<Q',n)
+def lp(b):return u(len(b))+b
+def sha(b):return sha256(b).digest()
+def digest(*sections):
+ chunks=[]
+ for s in sections:
+  for i in range(0,len(s),1048576):chunks.append(sha(b'\xa5'+lp(s[i:i+1048576])))
+ return sha(b'\x5a'+u(len(chunks))+b''.join(chunks))
+def pos(b,i):return struct.unpack_from('<I',b,i)[0]
+def take(b):
+ n=pos(b,0);assert n<=len(b)-4
+ return b[4:4+n],b[4+n:]
+def only(b):
+ x,tail=take(b);assert not tail;return x
+def cd_offset(e,n):return e[:16]+u(n)+e[20:]
+der=serialization.Encoding.DER
+def public(k):return k.public_bytes(der,serialization.PublicFormat.SubjectPublicKeyInfo)
+alg=u(0x103)
+magic=b'APK Sig Block 42'
+def verify(b):
+ e=b[-22:];end=pos(e,16)
+ assert b[end-16:end]==magic and b[end:end+4]==b'PK\x01\x02'
+ size=struct.unpack_from('<Q',b,end-24)[0]
+ start=end-size-8
+ assert b[start:start+8]==q(size)
+ pair=b[start+16:end-24]
+ assert q(len(pair))==b[start+8:start+16] and pos(pair,0)==0x7109871a
+ sd,rest=take(only(only(pair[4:])))
+ sigs,pk=take(rest)
+ digs,rest=take(sd);certs,attrs=take(rest)
+ assert only(attrs)==b''
+ k=x509.load_der_x509_certificate(only(certs)).public_key()
+ assert public(k)==only(pk)
+ sign=only(sigs);h=only(digs)
+ assert sign[:4]==h[:4]==alg
+ k.verify(only(sign[4:]),sd,padding.PKCS1v15(),hashes.SHA256())
+ assert only(h[4:])==digest(b[:start],b[end:-22],cd_offset(e,start))
+
+def check(prefix):
+ files=[Path(prefix+s) for s in ('.html','-test.apk','-unsigned.ipa','.zip')]
+ html,apk,ipa,src=files
+ body=html.read_bytes()
+ assert not re.search(rb'<script[^>]+src=|https?://',body,re.I)
+ assets=json.loads(re.search(rb'window.pack=(.*?);</script>',body).group(1))
+ with ZipFile(src) as z:
+  assert z.testzip() is None and z.read('Play.html')==body
+  names=z.namelist()
+  assert len(names)==len(set(names))
+  for n in ['NIGHT.md','README.md','mini/project.config.json','mini/game.json',
+            'mini/duel.js','mini/sound.js','mini/game.js','android/ArenaActivity.java',
+            'tools/ios.py','mini/Menu.png','mini/Feast.bin','mini/Boiling.bin','tools/boiling.py','mini/ChargeRing.bin','tools/charge_ring.py','tools/feast.py','mini/Victory.bin','tools/victory.py','mini/Guard.bin','tools/guard.py','mini/Knockout.bin','tools/knockouts.py','mini/Dodge.bin','tools/dodges.py','tools/wakes.py','tools/boot.js']:
+   assert z.getinfo(n).file_size>10,n
+   if n.endswith('.js') and n.startswith('mini/'):assert z.read(n) in body
+  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing'):
+   assert z.getinfo('models/'+name+'.blend').file_size>1000
+  print('WeChat bytes',sum(z.getinfo(n).file_size for n in names if n.startswith('mini/')))
+  for n in names:
+   if n.startswith('mini/') and n.endswith(('.bin','.jpg','.png','.glb')):
+    assert base64.b64decode(assets[n[5:]].split(',')[-1],validate=True)==z.read(n)
+  assert len(assets['sounds'])>=27
+  xml=z.read('android/AndroidManifest.xml').decode()
+  version=re.search('android:versionName="([^"]+)"',xml).group(1)
+  code=re.search('android:versionCode="([0-9]+)"',xml).group(1)
+  assert prefix.endswith('v'+version.removesuffix('.0'))
+ with ZipFile(ipa) as z:
+  root='Payload/Hotpot.app/'
+  assert z.testzip() is None and z.read(root+'Play.html')==body
+  assert not any('CodeSignature' in n for n in z.namelist())
+  info=plistlib.loads(z.read(root+'Info.plist'))
+  assert (info['CFBundleShortVersionString'],info['CFBundleVersion'])==(version,code)
+  assert (z.getinfo(root+'Hotpot').external_attr>>16)&0o111
+  macho=z.read(root+'Hotpot');assert macho[:8]==bytes.fromhex('cffaedfe0c000001')
+  offset=32;commands=[]
+  for _ in range(pos(macho,16)):
+   cmd,size=struct.unpack_from('<II',macho,offset);commands.append(cmd)
+   assert size>=8;offset+=size
+  assert offset==32+pos(macho,20) and 0x1d not in commands and 0x80000028 in commands
+ verify(apk.read_bytes())
+ with ZipFile(apk) as z:
+  assert z.testzip() is None and z.read('assets/Play.html')==body
+  assert z.read('classes.dex').startswith(b'dex\n')
+  manifest=z.read('AndroidManifest.xml')
+  assert version.encode('utf-16le') in manifest and u(0x10000008)+u(int(code)) in manifest
+  for f in z.infolist():
+   if not f.compress_type:assert (f.header_offset+30+len(f.filename)+len(f.extra))%4==0
+ for path in files:print(path,path.stat().st_size,sha256(path.read_bytes()).hexdigest())
+ print('PASS identical HTML across four artifacts, source inventory, ARM64, test v2',version,code)
+
+if __name__=='__main__':check(sys.argv[1])
