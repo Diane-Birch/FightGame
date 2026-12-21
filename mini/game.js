@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Duel,moves,R,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF}=require('./duel.js');
+const {Arena,Duel,moves,R,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF}=require('./duel.js');
 const {Mixer,Bank}=require('./sound.js');
 const {atan2,hypot,sqrt,pow}=Math;
 let W=1280,H=720,C=640;
@@ -52,7 +52,7 @@ function program(v,f){
 
 // Recreate every context-owned handle together. The simulation, snapshot,
 // input bindings, canvases and audio bank survive a GPU context change.
-let meshP,flatP,focusLoc,M,attributes,flatPos,quad,red,blue,pot,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
+let meshP,flatP,focusLoc,M,attributes,flatPos,quad,red,blue,pot,drum,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
 const loc={};
 function buildGraphics(){
  meshP=program(`
@@ -182,7 +182,7 @@ void main(){
  for(const k of ['cam','view','feet','shift','stage','flash','tm','heat','alphaPair','origin','cheek','knuckle','enchant'])loc[k]=uniform(k);
  loc.dentAxes=uniform('dentAxes');
  bg=layer(bg&&bg.surface);ui=layer(ui&&ui.surface);
- red=model('Bolete');blue=model('Morel');pot=model('Hotpot');
+ red=model('Bolete');blue=model('Morel');pot=model('Hotpot');drum=null;
  drawGuard=guardRenderer();drawGallery=gallery();drawPhantoms=phantomRenderer();drawFeast=feastRenderer();drawCharge=ringRenderer();drawBoil=boilRenderer();
  first=true
 }
@@ -300,7 +300,7 @@ function winSide(){
 function setCamera(dt){
  if(cut){directCut();return}
  const [a,b]=duel.p,d=hypot(b.x-a.x,b.z-a.z),mz=(a.z+b.z)/2;
- const v=camera,home=mode==='home'||mode==='settings',end=duel.winner!==null;
+ const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
  v.dist=18;
  const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32);
  const factor=first?1:1-exp(-dt*6.7);
@@ -509,7 +509,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
   const a=f.atk,age=a.age+duel.after;
   f={...f,atk:age<a.m[0]+a.m[1]?{...a,age}:null}
  }
- const id=f.i,sg=id?-1:1,home=mode==='home'||mode==='settings';
+ const id=f.i,sg=id?-1:1,home=mode==='home'||mode==='settings'||mode==='lobby';
  const losing=duel.winner===1-id,won=duel.winner===id;
  const fall=losing?sat(duel.after*1.82):0,out=losing&&duel.reason==='落锅';
  const t=duel.fxTime*5+id*2.1,walk=f.walk;
@@ -533,7 +533,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  const dash=f.dash/DASH;
  let y=f.y+(.032+.047*f.speed)*abs(sin(walk))*f.speed+(upper?.31:kicking?.15:superMove?.42:0)*punch+.48*kickBeat;
  let x=f.x,z=f.z;
- if(home){x=-sg*2.14;z=.02}
+ if(home){x=-sg*(mode==='lobby'?2.76:2.14);z=.02}
  if(out){let r=hypot(x,z);x+=x/r*fall*.65;z+=z/r*fall*.65;y+=sin(PI*fall)*1.26-3.6*fall**3}
  else y+=fall*.54;
  const bob=.032*sin(t)+.023*sin(walk),stride=f.speed*.205;
@@ -1784,6 +1784,13 @@ function world(){
  pot(stageModel);gl.uniform1f(loc.stage,0);
  drawBoil(v,stageModel);
  drawCharge(a,b,v);
+ if(mode==='lobby'){
+  if(!drum)drum=model('Drum');
+  const t=reduced?0:now,scale=.93+(net.page==='queue'?.039*sin(t*8):0);
+  gl.uniform4f(loc.cheek,0,0,0,0);
+  gl.uniform4f(loc.knuckle,0,0,0,0);
+  drum(mat(0,1.53+.057*sin(t*2.8),.34,.24*sin(t*1.75),.04*sin(t*2),-.18,scale,scale,scale))
+ }
  const front=pa.z>pb.z?a:b,back=front===b?a:b;
  if(!flownOut(back))renderFighter(back,back.skin?blue:red,1,back===a?ka:kb);
  if(flownOut(front))return;
@@ -2373,9 +2380,217 @@ function previewArts(page){
  change('showcase')
 }
 let swipes={};
+// Online matches use the page origin. No credentials or persistent account.
+let net=null;
+const own=()=>duel.p[net?net.seat:0];
+function disconnect(){
+ if(!net)return;
+ const old=net;net=null;
+ clearInterval(old.timer);
+ if(old.socket)old.socket.close()
+}
+function lobby(message='',page='menu'){
+ disconnect();home();
+ net={page,message,code:'',seat:0,ping:null};
+ change('lobby')
+}
+function sendNet(data){
+ if(net&&net.socket&&net.socket.readyState===1)net.socket.send(JSON.stringify(data))
+}
+function sendKeys(a){
+ if(!net||net.page!=='fight'||mode!=='play')return;
+ const [x,z]=(net.quit?[0,0]:moveAxis()).map(v=>Math.round(v*100)/100),g=!net.quit&&defending();
+ const sig=[x,z,g].join(),t=Date.now();
+ if(!a&&((sig===net.sig&&t-net.sent<160)||(sig!==net.sig&&t-net.sent<12&&!net.quit&&(x||z))))return;
+ net.sent=t;net.sig=sig;
+ sendNet({type:'input',x,z,g,a})
+}
+function connectArena(type){
+ if(!/^https?:$/.test(location.protocol)||typeof WebSocket==='undefined'){
+  lobby('离线版无法匹配，请在浏览器中打开联机版网址');return
+ }
+ const session=net;
+ session.page='connecting';session.message='';session.last=Date.now();
+ const fail=()=>{if(net===session)lobby('连接中断，请检查网络后重试')};
+ let socket;
+ try{
+  socket=session.socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/arena/v1')
+ }catch{fail();return}
+ function ping(){
+  if(net!==session)return;
+  if(Date.now()-session.last>9000){fail();return}
+  session.pingAt=Date.now();sendNet({type:'ping'})
+ }
+ session.timer=setInterval(ping,2400);
+ socket.onclose=socket.onerror=fail;
+ socket.onopen=()=>{
+  if(net!==session)return;
+  sendNet({type,skin:pref.skin,code:session.code});ping()
+ };
+ socket.onmessage=e=>{
+  if(net!==session)return;
+  session.last=Date.now();
+  receiveArena(JSON.parse(e.data))
+ }
+}
+function receiveArena(m){
+ if(Array.isArray(m)){
+  duel.frame(m);
+  for(const e of duel.events)if(e.type!=='end'&&(e.type!=='empty'||e.i===net.seat))event(e);
+  duel.events.length=0;
+  return
+ }
+ switch(m.type){
+  case 'pong':net.ping=Date.now()-net.pingAt;break;
+  case 'waiting':net.page='queue';break;
+  case 'room':net.page='room';net.code=m.code;break;
+  case 'missing':lobby('房间不存在、已满或已关闭','keypad');break;
+  case 'left':
+   if(m.complete&&done){net.gone=true;net.page='finished'}
+   else lobby('对手已离开，本场对战结束');
+   break;
+  case 'round':
+   Object.assign(net,{seat:m.seat,page:'fight',quit:false,vote:null,sig:null});
+   scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
+   duel=new Arena(m.skins,m.seed);duel.duration=m.duration;
+   change('intro');music('start');break;
+  case 'go':change('play');note(330,660,.24);break;
+  case 'sync':duel.restore(m.state);break;
+  case 'score':
+   scores=m.scores;done=m.done;net.page=done?'finished':'break';
+   net.quit=false;net.resultAt=now;clear();
+   music(duel.winner===net.seat?'win':'loss');break;
+  case 'vote':net.vote=m.seat;break;
+ }
+}
+function arenaAction(id){
+ if(id==='leave'){lobby();return}
+ if(id==='pause'||id==='exit'){
+  if(mode==='lobby'){if(net.page==='menu')home();else lobby()}
+  else if(net.page==='finished')lobby();
+  else if(net.page==='fight'){net.quit=!net.quit;clear();sendKeys()}
+  return
+ }
+ if(mode==='lobby'){
+  if(net.page==='menu'){
+   if(id==='queue'||id==='create')connectArena(id);
+   else if(id==='keypad'){net.page='keypad';net.message=''}
+   else if(id==='swap'){
+    pref.skin=1-pref.skin;save();lobby()
+   }
+  }else if(net.page==='keypad'){
+   if(/^num[0-9]$/.test(id)&&net.code.length<6){net.code+=id.slice(3);net.message=''}
+   if(id==='erase')net.code=net.code.slice(0,-1);
+   if(id==='join'&&net.code.length===6)connectArena('join')
+  }
+ }else if(net.page==='finished'&&id==='again'&&!net.gone)sendNet({type:'again'});
+ else if(!net.quit&&['jab','heavy','dash','super'].includes(id))sendKeys(id)
+}
+function arenaKeys(e){
+ const k=e.code;
+ if(!net||mode!=='lobby')return false;
+ if(!e.repeat){
+  const num=k.match(/^(?:Digit|Numpad)([0-9])$/);
+  if(num)action('num'+num[1]);
+  if(k==='Backspace')action('erase');
+  if(k==='Escape')action('exit');
+  if(k==='Tab')action('swap');
+  if(k==='Enter'||k==='NumpadEnter')action(net.page==='keypad'?'join':'queue')
+ }
+ e.preventDefault();return true
+}
+function arenaMenu(){
+ const page=net.page;
+ rect(c,0,0,W,216,grad(0,216,'#211222b8','#21122200'));
+ rect(c,0,450,W,270,grad(450,270,'#240d1f00','#240d1fe8'));
+ if(page==='keypad'){
+  panel('输入好友房间号',620,646);
+  for(let i=0;i<6;i++){
+   const x=C+(i-2.5)*78;
+   box(x-32,146,64,74,15,'#301928',net.code.length===i?cream:'#dd954f',3);
+   text(x,184,net.code[i]||'·',40,gold)
+  }
+  text(C,249,net.message||'输入朋友分享的六位数字',20,cream);
+  for(let i=1;i<=9;i++)pill('num'+i,C+((i-1)%3-1)*160,308+Math.floor((i-1)/3)*76,143,60,String(i),'paper',30);
+  pill('exit',C-160,536,143,60,'返回','dark');
+  pill('num0',C,536,143,60,'0','paper',30);
+  pill('erase',C+160,536,143,60,'退格','dark');
+  pill('join',C,624,464,64,'加入房间',net.code.length===6?'red':'dark',27);
+  return
+ }
+ pill('exit',106,57,155,51,page==='menu'?'返回首页':'取消','dark',21);
+ const t=reduced?0:sin(now*2.8);
+ c.save();c.translate(C,84+t*3);c.transform(1,-.035,-.09,1,0,0);
+ const label=page==='menu'?'云 上 擂 台':page==='room'?'好 友 房':page==='queue'?'寻 找 对 手':'连 接 中';
+ text(0,6,label,74,ink,ink,18);
+ text(0,0,label,74,redInk,cream,12);
+ text(0,0,label,74,grad(-42,88,'#fffbd8','#ffdf79','#ff9c23'),'#9e291c',7);
+ for(const side of [-1,1])star(side*222,-5,15+t*3,gold);
+ c.restore();
+ box(C-163,142,326,38,19,'#381923f2',gold,2);
+ text(C,161,'真人对战   ·   三局两胜   ·   游客',18,gold);
+ if(net.ping!==null)text(W-39,54,net.ping+' ms',22,cream,ink,4,'right');
+ for(const i of [0,1]){
+  const x=C+(i?322:-322);
+  box(x-110,462,220,45,22,i?'#37202df5':pref.skin?'#006c72':'#aa291a',gold,2);
+  text(x-(!i&&page==='menu'?14:0),484,i?'虚 位 以 待':'我方  ·  '+hero[pref.skin],21,cream);
+  if(!i&&page==='menu'){text(x+84,484,'⇄',22,gold);hot('swap',x,484,220,46)}
+ }
+ if(page==='menu'){
+  pill('create',C-332,590,267,73,'创建房间','teal',29);
+  pill('queue',C,585,337,91,'快速匹配','red',38);
+  pill('keypad',C+332,590,267,73,'加入房间','paper',29);
+  text(C,671,net.message||'点我方名牌切换角色，或和朋友用房间号约战',21,net.message?gold:cream,ink,5)
+ }else{
+  const dots='·'.repeat(1+Math.floor(now*2)%3);
+  if(page==='room'){
+   box(C-260,525,520,96,36,'#381923f5',gold,4);
+   text(C-179,572,'房间号',25,cream);
+   text(C+58,571,net.code.split('').join(' '),54,gold);
+   text(C,666,'把房间号发给朋友，入座后自动开战',22,cream,ink,5)
+  }else{
+   text(C,574,(page==='queue'?'正在寻找对手':'正在连接擂台')+' '+dots,32,gold,ink,7);
+   text(C,641,'可随时取消',20,cream,ink,4)
+  }
+ }
+}
+function arenaOverlay(){
+ if(net.quit){
+  buttons=[];panel('离开对战？',580,308);
+  text(C,349,'联机对局不会暂停，离开将结束本场比赛',21,cream);
+  pill('exit',C-127,440,218,64,'继续战斗','teal');
+  pill('leave',C+127,440,218,64,'离开擂台','dark');
+  return
+ }
+ if(mode==='intro'){
+  text(C,275,round===1?'匹配成功':'第 '+round+' 局',64,gold,ink,11);
+  text(C,366,(net.seat?'右侧':'左侧')+' · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
+  return
+ }
+ if(net.page==='fight'){
+  const f=own(),[x,y]=project(f.x,f.y+2.88,f.z);
+  const top=clamp(y,149,585);
+  text(x,top-14,'我',18,cream,ink,5);
+  poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
+  text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4);
+  return
+ }
+ const won=duel.winner===net.seat,draw=duel.winner<0;
+ if(now-net.resultAt<1.18){
+  text(C,295,duel.reason,67,gold,ink,12);return
+ }
+ panel(draw?'平 局':won?(done?'擂 主！':'拿下一局'):(done?'惜 败':'失去一局'),660,400);
+ text(C,313,scores[net.seat]+'  :  '+scores[1-net.seat],70,gold,ink,7);
+ text(C,385,done?(net.gone?'对手已离开':net.vote===net.seat?'等待对方同意':net.vote!==null?'对手想再来一场':'本场结束'):'下一局即将开始',22,cream);
+ if(done){
+  if(!net.gone&&net.vote!==net.seat)pill('again',C-129,475,229,66,'再战一场','red',26);
+  pill('leave',net.gone||net.vote===net.seat?C:C+129,475,229,66,'回到大厅','teal',25)
+ }
+}
+
 function clear(){
  keys={};fingers={};swipes={};stick=null;last=0;taps.length=0;
- if(duel)duel.clearPlayerInput()
+ if(duel&&!duel.online)duel.clearPlayerInput()
 }
 function defending(){return !!keys.KeyU||Object.values(fingers).includes('guard')}
 let resultPlayers=null;
@@ -2390,6 +2605,7 @@ function change(to){
  }
 }
 function home(){
+ disconnect();
  if(mixer)mixer.stopVoices(false);
  cut=null;first=true;
  duel=new Duel(pref.skin,pref.level);duel.p.forEach((f,i)=>{f.x=i?2.14:-2.14;f.z=.02;f.dir=i?-.54:.54});
@@ -2406,10 +2622,12 @@ function start(training=false,again=false){
  if(training)duel.p[0].chi=100;
  fx=[];kick=0;change(training?'play':'intro');music('start')
 }
-function pause(){if(mode==='play'||mode==='intro'||mode==='cinema'||mode==='showcase'){pausedFrom=mode;pausedAt=timeIn;change('pause')}}
+function pause(){if(net)return;if(mode==='play'||mode==='intro'||mode==='cinema'||mode==='showcase'){pausedFrom=mode;pausedAt=timeIn;change('pause')}}
 let cookbook=false;
 function action(id){
  dirty=true;
+ if(id==='online'&&mode==='home'){lobby();return}
+ if(net&&id!=='audio'){arenaAction(id);return}
  if(lockedFinish()&&['restart','home','layout','start','back'].includes(id))return;
  if(id==='menuBook'&&mode==='home'){cookbook=true;change('help');return}
  if(mode==='help'&&cookbook&&/^sample[0-6]$/.test(id)){start(true);taste(Number(id.slice(-1)));return}
@@ -2495,7 +2713,11 @@ function topTools(){
  pill('settings',127,57,194,55,'游戏设置','paper',23);
  pill('help',127,125,194,49,'招式表','dark',21);
  pill('arts',W-127,57,194,55,'奥义演示','red',22);
- pill('demo',W-127,125,194,49,'特写预览','teal',21)
+ pill('demo',W-127,125,194,49,'特写预览','teal',21);
+ if(!wxMode){
+  pill('online',W-127,191,201,55,'联机对战','red',24);
+  star(W-207,191,10,gold);star(W-47,191,10,gold)
+ }
 }
 function title(){
  const lift=sin(now*2)*3;
@@ -2703,7 +2925,7 @@ function gauge(f){
  if(thumb){c.translate(x,y);c.scale(s*(b?-1:1),1);c.drawImage(thumb,-53,-51,106,106)}
  c.restore();
  const align=right?'right':'left';
- text(x+s*59,33,hero[skin]+'   '+(right?'CPU':'玩家'),22,cream,ink,4,align);
+ text(x+s*59,33,hero[skin]+'   '+(net?(right===net.seat?'我方':'对手'):(right?'CPU':'玩家')),22,cream,ink,4,align);
  if(!duel.training&&f.lifeline&&f.hp>35){
   const ax=x+s*229;
   for(let j=-1;j<=1;j++)line([[ax+9*j,41],[ax+9*j+3,34],[ax+9*j-2,28],[ax+9*j,22]],'#ffe892',3)
@@ -2886,7 +3108,7 @@ function pad(){
  const u=(j.dx||0)*55,v=(j.dz||0)*55;
  circle(c,u,v+3,38,'#36191c85');circle(c,u,v,37,'#fff3cd');circle(c,u,v,33,grad(v-34,66,'#fff4d7','#d49868'));
  c.restore();
- const f=duel.p[0];
+ const f=own();
  for(let i=1;i<items.length;i++){
   const {id,tag,key,x,y,r}=items[i];
   const ready=id==='super'&&(editor||f.chi>=100),down=Object.values(fingers).includes(id);
@@ -2912,7 +3134,7 @@ function coaching(){
  else if(t.phase==='windup'){
   const move=duel.p[1].atk,remain=move?move.m[0]-move.age:.335;
   line=remain>.135?'等拳靠近…':'现在按防或闪！'
- }else if(t.phase==='reply')line=duel.p[0].atk?'反击出手':'按拳追击  '+duel.p[0].perfect.toFixed(2)+' 秒';
+ }else if(t.phase==='reply')line=own().atk?'反击出手':'按拳追击  '+own().perfect.toFixed(2)+' 秒';
  else if(t.phase==='success'){
   const ms=Math.round(1000*t.press);
   line=t.defense+'反击命中   ·   '+(ms<0?'提前按拳 '+(-ms)+' 毫秒':ms?'按拳用时 '+ms+' 毫秒':'同帧按拳')
@@ -2939,7 +3161,7 @@ function hud(){
  }
  if(mode==='play'&&duel.winner===null){
   pill('audio',C-99,67,55,42,pref.audio?'声':'静','dark',19);
-  pill('pause',C+99,67,55,42,'Ⅱ','dark',21);pad();
+  pill('pause',C+99,67,55,42,net?'退':'Ⅱ','dark',21);pad();
   dinnerCall();
   if(duel.practice===2)coaching();
   else if(duel.practice===1&&(!drill||now>=drill.until))text(C,137,'按住防再按拳，或从防键上滑破防',20,gold,ink,5);
@@ -2947,7 +3169,7 @@ function hud(){
   if(duel.training&&!duel.tasting&&duel.practice!==2){
    const line=tapLabel();if(line)text(C,165,line,17,'#baffee',ink,4)
   }
-  if(!mobile)text(C,691,'WASD 移动   J 连拳   K 重击   L 闪避   U 格挡   I 满圈放奥义   Esc 暂停',17,cream,ink,4);
+  if(!mobile)text(C,691,'WASD 移动   J 连拳   K 重击   L 闪避   U 格挡   I 满圈放奥义   Esc '+(net?'离开':'暂停'),17,cream,ink,4);
   else if(duel.practice===2)text(C,673,'精准闪避或格挡后，点拳反击',18,cream,ink,4);
   else if(duel.training)text(C,673,'摇杆移动  ·  自动面向对手  ·  拳拳重  ·  满圈点绝',18,cream,ink,4)
  }
@@ -3132,7 +3354,7 @@ function effects(){
   const s=1+.3*sat((f.comboTime-.97)*5);c.scale(s,s);
   text(-31,0,String(f.combo),71,gold,ink,8);text(22,4,'连击',29,cream,ink,6);c.restore()
  }
- const msg=duel.p[0].guardLock>1?'护盾碎裂！':active('rescue',.81)?'蒸汽救场！':duel.p[0].perfect?'按拳反击':active('feint',.45)?'闪取消':active('perfect',.62)?(active('block',.62)?'精准格挡！':'精准闪避！'):active('empty',.46)?'气力不足':active('resetDummy',.5)?'陪练归位':'';
+ const msg=own().guardLock>1?'护盾碎裂！':active('rescue',.81)?'蒸汽救场！':own().perfect?'按拳反击':active('feint',.45)?'闪取消':active('perfect',.62)?(active('block',.62)?'精准格挡！':'精准闪避！'):active('empty',.46)?'气力不足':active('resetDummy',.5)?'陪练归位':'';
  if(msg&&duel.practice!==2)text(C,534,msg,30,gold,ink,6)
 }
 function ambient(){
@@ -3159,18 +3381,20 @@ function overlay(){
   return
  }
  ambient();
+ if(mode==='lobby'){arenaMenu();return}
  if(mode==='home'){title();return}
  if(mode==='settings'){settingsPanel();return}
  if(mode==='help'){if(cookbook)menuBook();else help();return}
  if(mode==='showcase'){
   effects();
   rect(c,0,0,W,59,'#160f21e8');rect(c,661,W,59,'#160f21e8');
-  text(38,31,'奥义演示    '+(artPage+1)+' / 2    '+hero[duel.p[0].skin]+'  ·  '+skill[duel.p[0].skin],22,gold,null,0,'left');
+  text(38,31,'奥义演示    '+(artPage+1)+' / 2    '+hero[own().skin]+'  ·  '+skill[own().skin],22,gold,null,0,'left');
   text(W-36,691,mobile?'轻触退出':'空格退出',19,cream,null,0,'right');
-  rect(c,0,661,W*(artPage+sat(timeIn/2.26))*.5,3,duel.p[0].skin?'#18ffe7':'#ffb837');
+  rect(c,0,661,W*(artPage+sat(timeIn/2.26))*.5,3,own().skin?'#18ffe7':'#ffb837');
   return
  }
  effects();hud();
+ if(net){arenaOverlay();return}
  if(mode==='intro'){
   const t=timeIn<.72?'第 '+round+' 局':'开 锅！';
   text(C,318,t,78,gold,ink,14)
@@ -3181,7 +3405,7 @@ function overlay(){
  }
 }
 function resolveGuardSwipe(id){
- const f=duel.p[0],g=swipes[id];
+ const f=own(),g=swipes[id];
  if(!g||!g.pending)return;
  if(f.hit||f.dash||f.atk||f.buffer||duel.winner!==null){g.pending=false;return}
  if(f.perfect||f.guard>=.14){
@@ -3197,11 +3421,11 @@ function pointer(id,x,y,kind){
   const wasGuard=fingers[id]==='guard';
   delete fingers[id];delete swipes[id];
   if(stick&&stick.id===id)stick=null;
-  if(kind===-2&&wasGuard&&!defending())duel.p[0].guardTap=0;
+  if(!net&&kind===-2&&wasGuard&&!defending())own().guardTap=0;
   return
  }
  if(kind===0&&swipes[id]&&mode==='play'){
-  const g=swipes[id],up=g.y-Y,f=duel.p[0];
+  const g=swipes[id],up=g.y-Y,f=own();
   // Accept a deliberate swipe up to 60 ms before break readiness.
   // It stays armed only while held above the threshold with this finger.
   g.pending=up>g.threshold&&abs(X-g.x)<up*.85&&(f.perfect||f.guard>=.08);
@@ -3219,7 +3443,7 @@ function pointer(id,x,y,kind){
   }
   const b=buttons.find(b=>abs(X-b.x)<b.w/2+3&&abs(Y-b.y)<b.h/2+3);
   if(b){fingers[id]=b.id;note(522,670,.095);action(b.id);return}
-  if(mode!=='play'||duel.winner!==null)return;
+  if(mode!=='play'||duel.winner!==null||net&&net.quit)return;
   const items=currentPad(),base=items[0],i=closestPad(items,X,Y);
   if(i>0){
    const hit=items[i].id;
@@ -3227,7 +3451,7 @@ function pointer(id,x,y,kind){
    fingers[id]=hit;
    if(hit==='guard'){
     // A very short tap must survive a display frame with zero physics ticks.
-    recordTap('guard');duel.p[0].guardTap=.067;
+    recordTap('guard');if(net)sendKeys('guard');else own().guardTap=.067;
     swipes[id]={x:X,y:Y,threshold:max(30,items[i].r*.92)}
    }else action(hit);
    return
@@ -3265,7 +3489,7 @@ if(typeof screen.addEventListener==='function'){
 }
 function blur(){
  if(editor){arrange(currentPad(),editor.selected);editor.drag=null}
- pause();clear();mixLevels()
+ pause();clear();if(net)sendKeys();mixLevels()
 }
 if(wxMode){
  const input=kind=>e=>{
@@ -3296,13 +3520,14 @@ if(wxMode){
   if(portrait||hidden||graphicsLost)return;
   const map={Space:'start',Enter:'start',Tab:'swap',KeyT:'train',KeyG:'practice',KeyJ:'jab',KeyK:'heavy',KeyL:'dash',KeyI:'super',KeyP:'pause',Escape:'pause',KeyM:'audio',KeyH:'help',KeyR:'restart'};
   const k=e.code;
+  if(arenaKeys(e))return;
   if(mode==='layout'){
    if(k==='Escape'||k==='Enter'){e.preventDefault();if(!e.repeat)leaveEditor(k==='Enter')}
    return
   }
   if(!map[k]&&!['KeyU','KeyA','KeyD','KeyW','KeyS','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(k))return;
   e.preventDefault();if(e.repeat)return;audioOn();keys[k]=true;
-  if(k==='KeyU'&&mode==='play'){recordTap('guard');duel.p[0].guardTap=.067}
+  if(k==='KeyU'&&mode==='play'){recordTap('guard');if(net)sendKeys('guard');else duel.p[0].guardTap=.067}
   if(mode==='showcase'){if(k==='Space'||k==='Enter'||k==='Escape')home();return}
   if(mode==='cinema'){
    if((k==='Space'||k==='Enter')&&(cut.demo||cut.replay&&cut.t>.31))closeCut();
@@ -3335,6 +3560,18 @@ function update(dt){
  if(portrait||hidden||graphicsLost)return;
  if(mode==='pause'||mode==='settings'||mode==='help'||mode==='result'||mode==='layout')return;
  now+=dt;timeIn+=dt;kick=max(0,kick-dt*4.6);
+ if(net){
+  if(mode==='lobby')duel.fxTime+=dt;
+  else if(mode==='play'){
+   if(net.page==='fight'){
+    if(!net.quit)sendKeys();
+    for(const id in swipes)if(swipes[id].pending)resolveGuardSwipe(id)
+   }else{duel.advance(dt);for(const e of duel.events)event(e);duel.events.length=0}
+   groove()
+  }
+  fx=fx.filter(e=>now-e.born<1.5);
+  return
+ }
  if(mode==='cinema'){stepCut(dt);return}
  if(mode==='showcase'){
   if(timeIn>=2.26){if(!artPage)previewArts(1);else home();return}
@@ -3374,6 +3611,7 @@ if(!wxMode)window.hotpotBack=()=>{
  if(mode==='layout'){leaveEditor(false);return true}
  if(mode==='settings'){action('back');return true}
  if(mode==='home')return false;
+ if(net){action('exit');return true}
  if(mode==='pause'&&lockedFinish())action('pause');
  else if(mode==='help'||mode==='pause'||mode==='result')home();else pause();
  return true

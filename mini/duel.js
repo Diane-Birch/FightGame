@@ -83,11 +83,11 @@ class Duel{
   // Only dodges remember the stick. Buffered punches pick up the target
   // at the start of each move, even if it moved during hit-stop.
   const entry={id,guarded,issued:this.fxTime,ttl:.195,axis:id==='dash'&&axis?[axis[0],axis[1]]:null};
-  if(!i&&id==='dash'&&f.cd>.095)return;
-  if(!i&&id==='super'&&f.chi<100&&head){this.event('empty',f);return}
+  if((!i||this.online)&&id==='dash'&&f.cd>.095)return;
+  if((!i||this.online)&&id==='super'&&f.chi<100&&head){this.event('empty',f);return}
   // Buffer only legal continuations of the two light attacks. The second
   // press cannot erase the first when they arrive before the same fixed tick.
-  if(!i&&(id==='jab'||id==='heavy')&&!f.hit&&!f.perfect&&!f.dash){
+  if((!i||this.online)&&(id==='jab'||id==='heavy')&&!f.hit&&!f.perfect&&!f.dash){
    const a=f.atk;
    if(head&&(head.id==='dash'||head.id==='heavy'&&head.parent))return;
    if(head&&head.id==='jab'&&(!a||a.id==='jab'||a.id==='hook')){
@@ -332,7 +332,7 @@ class Duel{
    this.event('dash',f);return;
   }
   if(id==='super'){
-   if(f.chi<100){if(!f.i)this.event('empty',f);return}
+   if(f.chi<100){if(!f.i||this.online)this.event('empty',f);return}
    id=f.skin?'cyclone':'flare';f.chi=0;f.iframes=.25;
    this.event('super',f,{id,focus:this.focus(0)});this.freeze=.11;
   }else if(id==='jab'){
@@ -532,8 +532,8 @@ class Duel{
   this.time+=dt;
   if(this.practice)this.train(dt);
   const [a,b]=this.p;
-  const cpu=this.intent(b,a,dt);
-  this.motion(a,b,input[0],input[1],dt,input[2]);this.motion(b,a,cpu[0],cpu[1],dt);
+  const cpu=this.online?input[3]:this.intent(b,a,dt);
+  this.motion(a,b,input[0],input[1],dt,input[2]);this.motion(b,a,cpu[0],cpu[1],dt,cpu[2]);
   // Separate in the ground plane. During a dodge characters can slip past each other.
   const dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz),limit=a.dash||b.dash?1.08:1.68;
   if(d<limit){
@@ -584,5 +584,37 @@ class Duel{
   while(this.acc+1e-9>=STEP){this.tick(STEP,input);this.acc-=STEP}
  }
 }
-module.exports={Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
+// Both endpoints consume ordered input frames. Only the server advances
+// the clock and declares wins. Never consume platform random numbers here.
+class Arena extends Duel{
+ constructor(skins,seed){
+  super(skins[0]);
+  this.p[1].skin=skins[1];this.online=true;this.cpu=this.focusEnabled=false;
+  this.seed=seed;
+  this.foodRandom=this.cosmetic=this.rand=()=>{
+   this.seed=(Math.imul(1664525,this.seed)+1013904223)>>>0;
+   return this.seed/4294967296
+  }
+ }
+ frame(pair){
+  for(let i=0;i<2;i++){
+   const axis=pair[i];
+   for(const id of axis.slice(3)){
+    if(id==='guard')this.p[i].guardTap=.067;
+    else this.input(id,i,axis,!!axis[2])
+   }
+  }
+  this.advance(2*STEP,[...pair[0].slice(0,3),pair[1]])
+ }
+ restore(snapshot){
+  const {p,...state}=snapshot;
+  Object.assign(this,state);
+  p.forEach((f,i)=>{
+   // Preserve identity for the renderer and the buffered combo's attack.
+   if(f.buffer&&f.buffer.parent)f.buffer.parent=f.atk;
+   Object.assign(this.p[i],f)
+  })
+ }
+}
+module.exports={Arena,Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
 

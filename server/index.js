@@ -1,0 +1,170 @@
+'use strict';
+const http = require('node:http');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {gzipSync} = require('node:zlib');
+const {randomInt} = require('node:crypto');
+const {WebSocketServer} = require('ws');
+const {Arena} = require('../mini/duel');
+
+function createServer({intro=2000, interval=2800, duration=60}={}) {
+  const page = readFileSync(join(__dirname, '../Play.html'));
+  const gzip = gzipSync(page);
+  const server = http.createServer((req,res)=>{
+    if(!/^[a-z0-9.:[\]-]+$/i.test(req.headers.host||''))return res.writeHead(400).end();
+    if(req.method!=='GET' && req.method!=='HEAD') return res.writeHead(405).end();
+    if(req.url==='/health') return res.writeHead(200,{'Content-Type':'text/plain'}).end('hotpot-v1');
+    if(!['/','/Play.html'].includes(req.url)) return res.writeHead(404).end();
+    const compressed = /\bgzip\b/.test(req.headers['accept-encoding']||'');
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache',
+      'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
+      'Content-Security-Policy':"default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ws://"+req.headers.host+"; frame-ancestors 'none'",
+      'Vary':'Accept-Encoding',...(compressed?{'Content-Encoding':'gzip'}:{})});
+    res.end(compressed?gzip:page);
+  });
+  const sockets = new WebSocketServer({noServer:true,maxPayload:256,perMessageDeflate:false});
+  const guests=new Set(), rooms=new Map(), matches=new Set(), queue=new Set(), limits=new Map();
+  const actions=new Set(['jab','heavy','dash','super','guard']);
+  function send(p,msg) {
+    if(p.ws.readyState!==1) return;
+    if(p.ws.bufferedAmount>65536) return p.ws.terminate();
+    p.ws.send(JSON.stringify(msg));
+  }
+  function both(m,msg){ for(const p of m.players) send(p,msg) }
+  function release(p) {
+    queue.delete(p);
+    if(p.code) rooms.delete(p.code);
+    p.code=null;
+    const m=p.match;
+    if(!m)return;
+    matches.delete(m);
+    for(const q of m.players) {
+      q.match=null;
+      if(q!==p)send(q,{type:'left',complete:m.phase==='done'});
+    }
+  }
+  function round(m) {
+    m.phase='intro';
+    m.next=performance.now()+intro;
+    m.frame=0;
+    const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
+    m.game=new Arena(skins,seed);
+    m.game.duration=duration;
+    m.players.forEach((p,seat)=>{
+      p.keys=[0,0,false];p.ready=false;
+      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration})
+    });
+  }
+  function pair(a,b) {
+    release(a);release(b);
+    const m={players:[a,b],scores:[0,0],round:1};
+    matches.add(m);a.match=b.match=m;
+    round(m);
+  }
+  function tick(m,now) {
+    if(m.phase==='done'||now<m.next)return;
+    if(m.phase==='break')return round(m);
+    if(m.phase==='intro') {
+      m.phase='play';
+      both(m,{type:'go'});
+    }
+    const game=m.game;
+    // Send 60 input frames/s, two 120 Hz physics steps each. Cap catch-up.
+    m.next=Math.max(m.next,now-100);
+    while(m.next<=now) {
+      m.next+=1000/60;
+      const inputs=m.players.map(p=>{
+        if(now-p.inputAt>500)p.keys=[0,0,false];
+        const keys=p.keys;
+        p.keys=keys.slice(0,3);
+        return keys;
+      });
+      game.frame(inputs);
+      game.events.length=0;
+      both(m,inputs);
+      if(++m.frame%120===0||game.winner!==null)both(m,{type:'sync',state:game});
+      if(game.winner===null)continue;
+      if(game.winner>=0)m.scores[game.winner]++;
+      const done=m.scores.includes(2);
+      both(m,{type:'score',scores:m.scores,done});
+      m.phase=done?'done':'break';
+      m.next=now+interval;m.round++;
+      return;
+    }
+  }
+  function handle(p,msg,now) {
+    if(!msg || typeof msg!=='object')return;
+    if(msg.type==='ping')return send(p,{type:'pong'});
+    const m=p.match;
+    if(m) {
+      if(msg.type==='again'&&m.phase==='done'){
+        p.ready=true;
+        if(m.players.every(q=>q.ready)){
+          m.scores=[0,0];m.round=1;round(m)
+        }else both(m,{type:'vote',seat:m.players.indexOf(p)});
+      }
+      if(msg.type!=='input'||m.phase!=='play')return;
+      const {x,z,g,a}=msg;
+      if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||typeof g!=='boolean')return;
+      p.keys[0]=x;p.keys[1]=z;p.keys[2]=g;p.inputAt=now;
+      if(actions.has(a)&&p.keys.length<6)p.keys.push(a);
+      return;
+    }
+    if(p.code||queue.has(p)||![0,1].includes(msg.skin))return;
+    p.skin=msg.skin;
+    switch(msg.type) {
+      case 'queue': {
+        const first=queue.values().next().value;
+        if(first)return pair(first,p);
+        queue.add(p);return send(p,{type:'waiting'});
+      }
+      case 'create':
+        do {p.code=String(randomInt(100000,1000000))} while(rooms.has(p.code));
+        rooms.set(p.code,p);
+        return send(p,{type:'room',code:p.code});
+      case 'join': {
+        const host=rooms.get(msg.code);
+        if(!host)return send(p,{type:'missing'});
+        return pair(host,p);
+      }
+    }
+  }
+  server.on('upgrade',(req,socket,head)=>{
+    const ip=req.socket.remoteAddress;
+    const origin=req.headers.origin;
+    if(req.url!=='/arena/v1'||!['http://','https://'].some(s=>origin===s+req.headers.host)
+      ||guests.size>=100||(limits.get(ip)||0)>=30)return socket.destroy();
+    limits.set(ip,(limits.get(ip)||0)+1);
+    sockets.handleUpgrade(req,socket,head,ws=>{
+      const p={ws,created:performance.now(),last:performance.now(),since:performance.now(),count:0};
+      guests.add(p);
+      ws.on('error',()=>ws.terminate());
+      ws.on('close',()=>{guests.delete(p);release(p)});
+      ws.on('message',(data,binary)=>{
+        const now=performance.now();
+        if(now-p.since>=1000){p.since=now;p.count=0}
+        if(binary||++p.count>110)return ws.terminate();
+        p.last=now;
+        let msg;
+        try{msg=JSON.parse(data)}catch{return ws.close(1007)}
+        handle(p,msg,now);
+      });
+    });
+  });
+  const clock=setInterval(()=>{
+    const now=performance.now();
+    for(const m of matches)tick(m,now);
+  },8);
+  const watchdog=setInterval(()=>{
+    const now=performance.now();
+    for(const p of guests)if(now-p.last>12000||(!p.match&&now-p.created>600000)||(p.match?.phase==='done'&&now-p.match.next>120000)) p.ws.terminate();
+  },1000);
+  const reset=setInterval(()=>limits.clear(),60000);
+  server.on('close',()=>[clock,watchdog,reset].forEach(clearInterval));
+  return server;
+}
+if(require.main===module){
+  const port=Number(process.env.PORT||process.argv[2]||8787);
+  createServer().listen(port,process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
+}
+module.exports={createServer};

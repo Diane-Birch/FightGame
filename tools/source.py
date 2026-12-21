@@ -20,6 +20,8 @@ for file,web in [(prefix+'-unsigned.ipa','Payload/Hotpot.app/Play.html'),(prefix
         assert z.testzip() is None and z.read(web)==game
 print('Identical HTML embedded in APK, IPA and browser',sha256(game).hexdigest())
 picked=[Path(p) for p in ['NIGHT.md','README.md','Play.html','models/Hotpot-v3.blend','models/Ringside.blend','models/Phantoms.blend','models/Impacts.blend','models/Feast.blend','models/BoilingPot.blend','models/ChargeRing.blend','models/Victory.blend','models/Guard.blend','models/Knockouts.blend','models/Dodges.blend','models/Wakes.blend','art/Impact.png','art/Phantoms.png','art/Icon.png','art/Duo-v2.png']]
+picked.append(Path('models/Drum.blend'))
+picked.extend(sorted(f for f in Path('server').glob('*') if f.suffix in {'.js','.json','.md'}))
 picked+=sorted(Path('art').glob('*-v6.*'))+sorted(Path('art').glob('*-v7.*'))
 picked+=sorted(Path('qa').glob('v*/*.png'))
 for d in ['mini','android','tools']:

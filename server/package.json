@@ -1,0 +1,1 @@
+{"name":"hotpot-arena","private":true,"scripts":{"start":"node index.js","test":"node --test test.js"},"dependencies":{"ws":"8.23.4"}}

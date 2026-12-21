@@ -60,11 +60,12 @@ def check(prefix):
   names=z.namelist()
   assert len(names)==len(set(names))
   for n in ['NIGHT.md','README.md','mini/project.config.json','mini/game.json',
+            'mini/Drum.glb','tools/drum.py','server/index.js','server/package.json','server/package-lock.json','server/test.js',
             'mini/duel.js','mini/sound.js','mini/game.js','android/ArenaActivity.java',
             'tools/ios.py','mini/Menu.png','mini/Feast.bin','mini/Boiling.bin','tools/boiling.py','mini/ChargeRing.bin','tools/charge_ring.py','tools/feast.py','mini/Victory.bin','tools/victory.py','mini/Guard.bin','tools/guard.py','mini/Knockout.bin','tools/knockouts.py','mini/Dodge.bin','tools/dodges.py','tools/wakes.py','tools/boot.js']:
    assert z.getinfo(n).file_size>10,n
    if n.endswith('.js') and n.startswith('mini/'):assert z.read(n) in body
-  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing'):
+  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing','Drum'):
    assert z.getinfo('models/'+name+'.blend').file_size>1000
   print('WeChat bytes',sum(z.getinfo(n).file_size for n in names if n.startswith('mini/')))
   for n in names:
