@@ -1,7 +1,7 @@
 // Client-only motion prediction. Game is always the confirmed Arena; view is
 // read by paint only. Never feed a speculative hit, pickup, RNG or score back.
 'use strict';
-const {Arena,STEP,holdInput}=require('./duel.js');
+const {Arena,STEP,holdInput,interruptsBite}=require('./duel.js');
 const {max,min,round,exp,hypot}=Math;
 const clamp=(x,a,b)=>max(a,min(b,x));
 // Keep a bounded history for jitter and high RTT. Stop on a 200 ms loss of traffic.
@@ -27,6 +27,7 @@ class Preview extends Arena{
  }
  reset(game){
   this.time=game.time;this.fxTime=game.fxTime;this.duration=game.duration;
+  this.biteCancel=game.biteCancel;
   this.freeze=game.freeze;this.seed=game.seed;this.nextBoil=game.nextBoil;
   this.events.length=0;this.winner=null;this.finishShot=null;this.after=0;
   this.lastContact=game.lastContact.slice();
@@ -226,8 +227,9 @@ class Netplay{
   // jitter buffer after a stall rather than accumulating input delay.
   this.cursor=clamp(this.cursor+steps,max(0,this.received-6),this.received);
   const past=this.history[this.cursor%WINDOW];
+  const discard=here.eat&&this.game.biteCancel!==false&&this.pending.some(c=>interruptsBite(here,c.id));
   let f;
-  if(here.hit||here.eat)f=past[i].hit?past[i]:motion(here);
+  if(here.hit||here.eat&&!discard)f=past[i].hit?past[i]:motion(here);
   else if(gap===0)f=this.history[(this.clock+this.lead)%WINDOW][i];
   else f=this.predict(gap,steps);
   if(emit){
@@ -235,6 +237,7 @@ class Netplay{
    if(f.atk&&!sameMove(f.atk,me.atk))emit({i,type:'start',id:f.atk.id,x:me.x,z:me.z})
   }
   Object.assign(me,here,f);
+  if(discard)me.eat=null;
   Object.assign(them,there,past[1-i]);
   this.view.fxTime=this.clock*STEP
  }

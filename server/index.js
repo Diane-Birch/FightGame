@@ -7,6 +7,12 @@ const {randomInt} = require('node:crypto');
 const {WebSocketServer} = require('ws');
 const {Arena,ArenaInput} = require('../mini/duel');
 
+function releaseBites(game,inputs) {
+  const first=game.abandonBite(0,inputs[0][3]);
+  const second=game.abandonBite(1,inputs[1][3]);
+  return first||second;
+}
+
 function createServer({intro=2000, interval=2800, duration=60}={}) {
   const page = readFileSync(join(__dirname, '../Play.html'));
   const gzip = gzipSync(page);
@@ -52,7 +58,7 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true})
+      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true})
     });
   }
   function pair(a,b) {
@@ -74,6 +80,10 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
     while(m.next<=now) {
       m.next+=1000/60;
       const inputs=m.players.map((p,i)=>p.controls.sample(game.p[i],now));
+      // Precede the action with a standard v1 snapshot on a cancelled
+      // bite. Older clients then simulate the punch/roll from the same
+      // free stance, without awarding food or waiting for a periodic sync.
+      if(releaseBites(game,inputs))both(m,{type:'sync',state:game,cause:'biteCancel'});
       game.frame(inputs);
       game.events.length=0;
       both(m,inputs);
@@ -161,4 +171,4 @@ if(require.main===module){
   const port=Number(process.env.PORT||process.argv[2]||8787);
   createServer().listen(port,process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
 }
-module.exports={createServer};
+module.exports={createServer,releaseBites};

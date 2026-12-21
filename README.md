@@ -1,6 +1,11 @@
-# 一拳下锅 · 苍山擂台 2.5
+# 一拳下锅 · 苍山擂台 2.5.1
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
+
+## v2.5.1 · 出招优先
+
+- 单机和联机均可用轻拳、重拳或可用的闪避打断进食。按下后直接出招，放弃本次食材，不回血、不回气、不叠加效果，也不会将食材丢回场内。已经生效的其他增益不受影响。
+- 格挡、未就绪的闪避不会浪费食材。进食中被对手击中仍会吐出食材。联机支持 v2.4、v2.5 客户端同房，旧客户端收到服务器校正后出招，更新到本版才有即时打断的本地反馈。
 
 ## v2.5 · 联机动作响应
 
@@ -45,8 +50,8 @@ node server/index.js 8787
 ## 试玩
 
 - 浏览器直接打开 Play.html，资源和脚本已内嵌，可离线运行。
-- iPhone 测试包为 Hotpot-v2.5-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
-- Android 测试包为 Hotpot-v2.5-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
+- iPhone 测试包为 Hotpot-v2.5.1-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
+- Android 测试包为 Hotpot-v2.5.1-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
 - 微信开发者工具选择小游戏，导入 mini 目录。当前为游客标识。正式预览或发布按目标账号配置真实小游戏 AppID。
 - 进入标题页可切换角色和难度。自由训练提供无限气力，陪练出局后自动归位。首页左上角可打开「游戏设置」「招式表」和「食材图鉴」。暂停时可以调节总声音和配乐。选项与战绩保存在设备本地，无需登录。
 
@@ -92,7 +97,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 
 - 正式对战第 3 秒首次判断出锅。此后每隔 4–7 秒判断一次，每次有 70% 的机会弹出一份食材。成功出锅时金色松茸占 5%，其余六种均分剩余概率。上限两份，正在咀嚼的也计入。
 - 食材落地后弹两下，靠近即可自动拾取。攻击、防御、闪避或受击期间暂缓拾取。若两人同时到达，离食材近的一方先拿到。落地 6 秒未捡会消失。
-- 吞咽需 0.35 秒，期间只能缓慢走动。吃完前受击会把原食材打回场上，双方都能重抢。暂停、命中停顿与慢放同时影响食材和增益计时。
+- 吞咽需 0.35 秒，期间可以缓慢走动；出拳或使出闪避会放弃这口食材。吃完前受击会把原食材打回场上，双方都能重抢。暂停、命中停顿与慢放同时影响食材和增益计时。
 - 血条下方显示食材图标和倒计时。同类增益刷新至 5 秒，异类增益可共存。辣椒和金色松茸的普通攻击加成相加，最终伤害按整数取整。生命与能量上限分别为 125 和 100。回合结束清空全部效果。
 
 | 食材 | 效果 | 视觉反馈 |
@@ -284,7 +289,7 @@ node tools/audioqa.js
 node tools/mixcheck.js
 # 将示例地址改为实际联机服务的根网址。不要填宝塔管理地址。
 $env:HOTPOT_ORIGIN='https://arena.example.org'
-Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.5.html
+Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.5.1.html
 python tools/ios.py
 .\tools\android.ps1
 python tools/source.py
@@ -294,9 +299,9 @@ python tools/source.py
 
 安卓构建脚本默认使用本机 Android Studio 的 JBR、ANDROID_HOME、build-tools 36.0.0 和 android-34。可通过 -Jdk 与 -Sdk 覆盖路径。脚本在 work/android 生成本地测试签名，正式发行需要单独配置受保护的签名。测试密钥未打包。换一台电脑重新生成测试签名后，可能无法直接覆盖旧包。
 
-## v2.5 验证范围
+## v2.5.1 验证范围
 
-- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.5`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
+- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.5.1`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
 - Android 14 模拟器通过开房、加入、快速匹配及实际出招测试。未验证安卓和 iPhone 真机表现。iOS 包签名后还需验证 WKWebView 联机。
 - 两个平台使用同一 HOTPOT_ORIGIN；改地址后须重建安装包。示例域名仅作占位。HTTP 测试地址仅为该主机添加例外，正式环境建议改用 HTTPS/WSS。
 

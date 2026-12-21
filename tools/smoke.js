@@ -685,16 +685,18 @@ const online=`
   const k=fit[2],width=ui.surface.width;
   for(let i=0;i<70;i++)pace(1/30);
   check(quality.tier===3&&fit[2]===k&&ui.surface.width===width,'adaptive resolution keeps touch targets');
-  receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true});
+  receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true});
   receiveArena({type:'go'});
   const sent=[],pad=currentPad();
   net.socket={readyState:1,send(raw){sent.push(JSON.parse(raw))},close(){}};
   const thumb=pad[0],tap=(i,p,offset=0)=>pointer(i,fit[0]+fit[2]*p.x,fit[1]+fit[2]*(p.y+offset),1);
   const quick=id=>{tap(92,pad.find(p=>p.id===id));pointer(92,0,0,-1)};
+  own().eat={k:3,x:own().x,z:own().z,left:BITE};
   tap(91,thumb,thumb.r*.78);quick('dash');pointer(91,0,0,-1);quick('jab');
   check(sent.length===2&&sent[0].a==='dash'&&sent[0].z===1&&sent[1].a==='jab'&&sent[1].z===0,'tap inputs preserve axes');
   update(1/120);render(1/120);
   check(controlPose().dash&&net.pressed.jab>now&&net.pressed.dash>now,'short taps visible with ordered server');
+  check(!controlPose().eat&&own().eat,'interrupt eating without mutating the confirmed bite');
   quick('dash');update(1/120);render(1/120);
   check(net.coolUntil>now,'early roll shows remaining cooldown');
   home()

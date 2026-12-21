@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {Arena,ArenaInput,STEP,DASH}=require('../mini/duel.js');
 const {Netplay}=require('../mini/netplay.js');
+const {releaseBites}=require('../server/index.js');
 
 const still=[0,0,false],plain=game=>JSON.parse(JSON.stringify(game));
 const close=(x,y,msg)=>assert.ok(Math.abs(x-y)<1e-7,msg+' '+x+' != '+y);
@@ -144,6 +145,46 @@ test('remote animation uses both physics substeps under packet jitter and snapsh
  assert.equal(jab.length,34);
  dash.forEach((d,k)=>close(d,DASH-k*STEP,'remote roll'));
  jab.forEach((a,k)=>close(a,(k+1)*STEP,'remote punch'))
+});
+
+test('both seats can cancel a bite on the first paint; the v1 correction must precede the action',()=>{
+ for(const seat of [0,1])for(const id of ['jab','heavy','dash']){
+  const {server,client,play,render,sounds,deliver}=rig(seat,35,true);
+  const axis=id==='dash'?[0,1,false]:still;
+  for(const g of [server,client]){
+   const f=g.p[seat];f.hp=65;f.chi=15;
+   f.eat={left:.35,x:f.x,z:f.z,k:6}
+  }
+  play.press(id,axis);
+  const view=render(axis);
+  assert.equal(view.eat,null);
+  assert.equal(id==='dash'?!!view.dash:view.atk?.id===id,true);
+  assert.ok(client.p[seat].eat,'preview mutated the reserved dish');
+  for(let t=0;t<3;t++){deliver([still,still]);render();render()}
+  const pair=[still,still];pair[seat]=[...axis,id];
+  assert.equal(releaseBites(server,pair),true);
+  assert.equal(server.p[seat].eat,null);
+  play.sync(plain(server));deliver(pair);render();render();
+  for(let t=0;t<27;t++){deliver([still,still]);render();render()}
+  assert.deepEqual(sounds.map(e=>e.id||e.type),[id]);
+  const f=server.p[seat];
+  assert.ok(!f.eat&&!f.flavour&&!f.buff.some(Boolean));
+  assert.equal(f.hp,65);assert.equal(f.chi,15);
+  assert.equal(server.slots(),0)
+ }
+});
+
+test('clients of a legacy server respect its full eating lock',()=>{
+ const {server,client,play,render,deliver,sounds}=rig();
+ for(const g of [server,client]){
+  g.biteCancel=false;
+  g.p[0].eat={left:.35,x:0,z:0,k:3}
+ }
+ play.press('jab',still);
+ assert.ok(render().eat);
+ deliver([[...still,'jab'],still]);render();
+ assert.ok(client.p[0].eat&&!client.p[0].atk);
+ assert.equal(sounds.length,0)
 });
 
 test('no unconfirmed HP, shield, food, score, charge, combo or hit events from preview',()=>{

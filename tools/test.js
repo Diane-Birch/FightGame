@@ -628,6 +628,31 @@ test('all dishes, both fighters, last bite tick, buffs expire, no extra stacks, 
   g.advance(BUFF);assert(!a.buff.some(Boolean))
  }
 });
+test('punch or roll forfeits any of the seven dishes on any bite tick without a buff or drop',()=>{
+ for(let k=0;k<7;k++)for(let tick=0;tick<42;tick++)for(const id of ['jab','heavy','dash']){
+  const g=kitchen(4),f=g.p[0];f.hp=75;f.chi=18;
+  readyDish(g,k,f);g.advance(tick*STEP);
+  assert.ok(f.eat);
+  g.input(id,0,[0,1]);g.advance(STEP);
+  assert.equal(f.eat,null);assert.equal(g.slots(),0);
+  if(id==='dash')assert.ok(f.dash&&f.dz===1);
+  else assert.equal(f.atk.id,id);
+  g.advance(.4);
+  assert.equal(f.hp,75);assert.equal(f.chi,18);
+  assert.ok(!f.flavour&&!f.buff.some(Boolean));
+  assert.ok(!g.events.some(e=>e.type==='swallow'||e.type==='spit'))
+ }
+});
+test('no food is lost on guard, insufficient energy or a roll rejected by cooldown',()=>{
+ for(const id of ['guard','super','dash']){
+  const g=kitchen(4),f=g.p[0];f.hp=75;f.chi=0;
+  readyDish(g,3,f);f.cd=.6;
+  if(id!=='guard')g.input(id);
+  g.advance(BITE,[0,0,id==='guard']);
+  assert.equal(f.hp,95);
+  assert.equal(g.events.filter(e=>e.type==='swallow').length,1)
+ }
+});
 test('hits interrupt through tick 42, no premature buff, dropped food can change owner',()=>{
  for(const who of [0,1])for(const k of [0,1,2,3,4,5,6])for(const n of [0,19,41,42]){
   const g=kitchen(),a=g.p[who],b=g.p[1-who];readyDish(g,k,a);g.advance(n*STEP);

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const WebSocket=require('ws');
 const {Arena}=require('../mini/duel');
-const {createServer}=require('./index');
+const {createServer,releaseBites}=require('./index');
 
 async function fixture(t,opts={}){
   const server=createServer({intro:60,interval:100,...opts});
@@ -86,7 +86,8 @@ test('a burst preserves the original stick, guard and all four button edges on t
   const a=await connect(),b=await connect();
   a.send('create');const {code}=await a.read('room');
   b.send('join',{code});
-  assert.equal((await a.read('round')).ordered,true);
+  const init=await a.read('round');
+  assert.equal(init.ordered,true);assert.equal(init.biteCancel,true);
   await b.read('go');
   const edges=[[0,1,false,'dash'],[0,0,false,'jab'],[0,0,true,'guard'],[-1,0,false,'heavy']];
   for(const [x,z,g,action] of edges)b.send('input',{x,z,g,a:action});
@@ -99,6 +100,22 @@ test('a burst preserves the original stick, guard and all four button edges on t
   }
   assert.deepEqual(got,edges);
   assert.deepEqual((await a.read('frame'))[1],[0,0,false])
+});
+
+test('one v1 sync clears both interrupted bites without touching pending HP, RNG or cooldown',()=>{
+  const game=new Arena([0,1],27);
+  for(const f of game.p)f.eat={left:.35,k:6,x:f.x,z:f.z};
+  game.p[0].cd=.3;
+  assert.equal(releaseBites(game,[[0,0,false,'dash'],[0,0,true,'guard']]),false);
+  assert.equal(game.slots(),2);
+  const pair=[[0,0,false,'heavy'],[0,-1,false,'dash']];
+  assert.equal(releaseBites(game,pair),true);
+  assert.equal(game.slots(),0);assert.equal(game.seed,27);assert.equal(game.p[0].cd,.3);
+  const old=new Arena([0,1],27);old.biteCancel=false;
+  old.restore(JSON.parse(JSON.stringify(game)));old.frame(pair);
+  game.frame(pair);
+  assert.equal(old.p[0].atk.id,'heavy');assert.ok(old.p[1].dash);
+  assert.deepEqual(JSON.parse(JSON.stringify(old.p)),JSON.parse(JSON.stringify(game.p)))
 });
 
 test('snapshot restores combo pointers, deterministic drops and guard for seat 2',()=>{

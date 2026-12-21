@@ -7,7 +7,7 @@ if(Test-Path -LiteralPath "$llvmHome\bin"){
  $env:Path="$llvmHome\bin;"+$env:Path
  if(!$env:HOTPOT_LLD){$env:HOTPOT_LLD="$llvmHome\libexec\julia\lld.exe"}
 }
-$version=[regex]::Match([IO.File]::ReadAllText("$PWD\tools\ios.py"),'Hotpot-v(\d+\.\d+)\.html').Groups[1].Value
+$version=[regex]::Match([IO.File]::ReadAllText("$PWD\tools\ios.py"),'Hotpot-v(\d+\.\d+(?:\.\d+)?)\.html').Groups[1].Value
 if(!$version){throw 'Check tools/ios.py'}
 function Assert-GameBuildStep {if($LASTEXITCODE){throw "Failed with code $LASTEXITCODE"}}
 New-Item -ItemType Directory -Path work -Force | Out-Null

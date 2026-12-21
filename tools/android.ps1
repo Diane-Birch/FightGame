@@ -6,7 +6,7 @@ $work=Join-Path $PWD 'work\android'
 $bt=Join-Path $Sdk 'build-tools\36.0.0'
 $jar=Join-Path $Sdk 'platforms\android-34\android.jar'
 $java=Join-Path $Jdk 'bin\java.exe'
-$apk=Join-Path $PWD 'Hotpot-v2.5-test.apk'
+$apk=Join-Path $PWD 'Hotpot-v2.5.1-test.apk'
 function Assert-BuildStep { if ($LASTEXITCODE -ne 0) {throw "Build command failed ($LASTEXITCODE)"} }
 New-Item -ItemType Directory -Force -Path "$work\res\drawable-nodpi","$work\assets","$work\classes" | Out-Null
 Copy-Item -LiteralPath art\Icon.png -Destination "$work\res\drawable-nodpi\hotpot.png"

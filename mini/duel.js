@@ -17,6 +17,11 @@ const dishes=[
 ];
 const BITE=.35,BUFF=5,PLATE=.94;
 function flavour(roll){return roll<.05?6:min(5,Math.floor((roll-.05)*6/.95))}
+// Voluntary cancellation consumes the reserved serving, not its benefits.
+// A rejected roll shouldn't cost a dish. Getting hit still uses spit().
+function interruptsBite(f,id){
+ return !!f.eat&&!f.hit&&(id==='jab'||id==='heavy'||id==='dash'&&f.cd<=.095)
+}
 function canEat(f){return !f.eat&&!f.hit&&!f.atk&&!f.dash&&!f.guardHeld&&!f.iframes&&f.y<.06&&f.hp>0}
 function looseDish(k,sx,sy,sz,x,z,toss=false){
  const r=max(1,hypot(x,z)/(R-.79));
@@ -77,8 +82,15 @@ class Duel{
   if(!a.atk)a.dir=bearing(a,b);
   if(!b.atk)b.dir=bearing(b,a)
  }
+ abandonBite(i,id){
+  const f=this.p[i];
+  if(this.biteCancel===false||!interruptsBite(f,id))return false;
+  f.eat=null;f.buffer=null;
+  return true
+ }
  input(id,i=0,axis=null,guarded=false){
   if(this.winner!==null||!['jab','heavy','dash','super'].includes(id))return;
+  this.abandonBite(i,id);
   const f=this.p[i],head=f.buffer;
   // Only dodges remember the stick. Buffered punches pick up the target
   // at the start of each move, even if it moved during hit-stop.
@@ -654,5 +666,5 @@ class Arena extends Duel{
   })
  }
 }
-module.exports={Arena,ArenaInput,holdInput,Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
+module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
 

@@ -2487,7 +2487,10 @@ function sendKeys(a){
  if(a){
   // Keep even a tap shorter than one display frame visible on the pad.
   net.pressed[a]=now+.08;
-  if(a==='dash')net.coolUntil=controlPose().cd>(net.play.ordered ? .18 : .095)?now+.48:0;
+  if(a==='dash'){
+   const f=controlPose();
+   net.coolUntil=f.cd>(net.play.ordered&&!f.eat ? .18 : .095)?now+.48:0
+  }
   net.play.press(a,net.axis)
  }
  // Older v1 servers coalesce stick samples within a packet. Releasing the
@@ -2553,6 +2556,7 @@ function receiveArena(m){
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
    duel=new Arena(m.skins,m.seed);duel.duration=m.duration;
+   if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
   case 'go':change('play');note(330,660,.24);break;
@@ -2929,7 +2933,7 @@ function menuIcon(k,x,y,size){
 }
 function menuBook(){
  panel('沸腾开饭',1020,656);
- text(C,144,'靠近自动拾取  ·  吞咽需 0.35 秒，挨打会吐出食材  ·  同类效果刷新时间',20,cream);
+ text(C,144,'靠近自动拾取  ·  吞咽需 0.35 秒  ·  出拳或闪避会放弃食材，挨打会吐出  ·  同类效果刷新时间',20,cream);
  for(let k=0;k<7;k++){
   const [name,label,hint,col]=dishes[k],rare=k===6,instant=k===3||k===4;
   const x=C-470+(rare?0:k%2*476),y=173+Math.floor(k/2)*99;

@@ -1,5 +1,5 @@
 """Read-only checks for the four release files.
-Run python -B tools/verify_delivery.py Hotpot-v2.5 in their directory.
+Run python -B tools/verify_delivery.py Hotpot-v2.5.1 in their directory.
 Online builds require Android SDK apksigner; the legacy v2 parser is offline only.
 """
 from pathlib import Path
