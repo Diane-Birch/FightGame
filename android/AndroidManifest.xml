@@ -1,8 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.cangshan.hotpot.test" android:versionCode="22" android:versionName="2.2.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.cangshan.hotpot.arena" android:versionCode="23" android:versionName="2.3.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:glEsVersion="0x00020000" android:required="true"/>
     <application android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:allowBackup="false"
-        android:hardwareAccelerated="true" android:usesCleartextTraffic="false" android:icon="@drawable/hotpot" android:label="一拳下锅">
+        android:networkSecurityConfig="@xml/arena_network" android:hardwareAccelerated="true"
+        android:usesCleartextTraffic="false" android:icon="@drawable/hotpot" android:label="一拳下锅·联机">
         <activity android:name=".ArenaActivity" android:exported="true" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize">
             <intent-filter>

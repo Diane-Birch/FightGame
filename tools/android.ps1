@@ -6,11 +6,13 @@ $work=Join-Path $PWD 'work\android'
 $bt=Join-Path $Sdk 'build-tools\36.0.0'
 $jar=Join-Path $Sdk 'platforms\android-34\android.jar'
 $java=Join-Path $Jdk 'bin\java.exe'
-$apk=Join-Path $PWD 'Hotpot-v2.2-test.apk'
+$apk=Join-Path $PWD 'Hotpot-v2.3-test.apk'
 function Assert-BuildStep { if ($LASTEXITCODE -ne 0) {throw "Build command failed ($LASTEXITCODE)"} }
 New-Item -ItemType Directory -Force -Path "$work\res\drawable-nodpi","$work\assets","$work\classes" | Out-Null
 Copy-Item -LiteralPath art\Icon.png -Destination "$work\res\drawable-nodpi\hotpot.png"
 Copy-Item -LiteralPath Play.html -Destination "$work\assets\Play.html"
+python tools/arena_origin.py
+Assert-BuildStep
 & "$bt\aapt2.exe" compile --dir "$work\res" -o "$work\res.zip"
 Assert-BuildStep
 & "$bt\aapt2.exe" link -o "$work\raw.apk" -I $jar --manifest android\AndroidManifest.xml -A "$work\assets" "$work\res.zip"

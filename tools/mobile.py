@@ -1,4 +1,4 @@
-"""Repackage unchanged v0.7 WebView wrappers from a local directory.
+"""Legacy offline builds only. Repackage unchanged v0.7 WebView wrappers from a local directory.
 Usage from source root: python tools/mobile.py ../base
 No SDK or private key is shipped. Use android.ps1 for a persistent test signer.
 """
@@ -13,6 +13,8 @@ from verify_delivery import u,q,lp,digest,pos,cd_offset,der,alg,public,verify,ma
 base=Path(sys.argv[1])
 version=re.search('android:versionName="([^"]+)"',Path('android/AndroidManifest.xml').read_text()).group(1)
 code=int(re.search('android:versionCode="(\\d+)"',Path('android/AndroidManifest.xml').read_text()).group(1))
+if code >= 23:
+ raise SystemExit('Online builds require new native wrappers. Set HOTPOT_ORIGIN and run tools/release.ps1.')
 prefix='Hotpot-v'+version.removesuffix('.0')
 assert prefix!='Hotpot-v0.7' and len(version)==5
 html=Path('Play.html').read_bytes()

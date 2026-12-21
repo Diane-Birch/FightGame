@@ -1,10 +1,10 @@
-# 一拳下锅 · 苍山擂台 2.2
+# 一拳下锅 · 苍山擂台 2.3
 
-横屏 3D 格斗测试版。支持浏览器双人联机、三档电脑难度和自由训练。未发布到商店或微信。
+横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
 
-## 云上擂台 · 浏览器联机
+## 云上擂台 · 跨端联机
 
-从运行中的游戏服务器打开首页，点右上角「联机对战」。无需注册，点击我方名牌可切换角色，双方可以选同一个角色。
+启动「一拳下锅·联机」或在浏览器中打开运行中的游戏服务器首页，点右上角「联机对战」。无需注册，点击我方名牌可切换角色，双方可以选同一个角色。
 
 - **快速匹配**：按进入队列的顺序配对，不会自动补电脑。等待时可取消。
 - **好友房**：一方创建房间，把六位房间号发给另一方。朋友打开同一网址，点「加入房间」输入号码。第二人入座即开战，房号随即失效。
@@ -22,7 +22,7 @@ npm test --prefix server
 node server/index.js 8787
 ```
 
-用两个浏览器窗口打开 [本机游戏](http://127.0.0.1:8787/)。同一局域网的其他设备请使用运行服务那台机器的局域网地址。修改游戏或资源后重新打包并重启服务，两个客户端都要刷新。双击离线文件仍可单机游玩；现有移动安装包和小游戏未接入联机服务。
+用两个浏览器窗口打开 [本机游戏](http://127.0.0.1:8787/)。同一局域网的其他设备请使用运行服务那台机器的局域网地址。修改游戏或资源后重新打包并重启服务，两个客户端都要刷新。双击离线文件仍可单机游玩；移动端可离线单机，联机使用打包时配置的服务器。微信小游戏暂未接入。
 
 - [服务端说明](server/README.md) 包含部署、协议和测试方法。网页端只与当前站点建立连接。
 - 大厅的战鼓、鼓槌、菌菇浮雕、铆钉和流苏见 [Blender 工程](models/Drum.blend)，使用顶点色和游戏实时光照，不增加贴图。运行 `blender -b --factory-startup --python-exit-code 2 -P tools/drum.py` 会重新创建工程和 `mini/Drum.glb`，请先另存手工修改。
@@ -30,8 +30,8 @@ node server/index.js 8787
 ## 试玩
 
 - 浏览器直接打开 Play.html，资源和脚本已内嵌，可离线运行。
-- iPhone 测试包为 Hotpot-v2.2-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
-- Android 测试包为 Hotpot-v2.2-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.test。安装与流畅度尚未在真机验证。
+- iPhone 测试包为 Hotpot-v2.3-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
+- Android 测试包为 Hotpot-v2.3-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
 - 微信开发者工具选择小游戏，导入 mini 目录。当前为游客标识。正式预览或发布按目标账号配置真实小游戏 AppID。
 - 进入标题页可切换角色和难度。自由训练提供无限气力，陪练出局后自动归位。首页左上角可打开「游戏设置」「招式表」和「食材图鉴」。暂停时可以调节总声音和配乐。选项与战绩保存在设备本地，无需登录。
 
@@ -240,7 +240,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 - models/Ringside.blend 是整座擂台的可编辑场景。按空格预览 120 帧动画，按 F12 渲染。可在大纲视图分别展开 Ringside、Gallery、Hotpot、Bolete 和 Morel。工具脚本 tools/stands.py 同时生成该工程与 mini/Gallery.bin，游戏从后者读取两种观众网格、看台及座位数据，在运行时按对战事件驱动动作。直接编辑 .blend 不会自动改变游戏。
 - models/Hotpot-v3.blend 为 Blender 5.3.1 可编辑工程。按空格预览 120 帧展示动作，F12 渲染。Hotpot 集合默认隐藏，可在大纲视图单独启用查看铜锅。若模型显示为灰色，实体显示颜色选顶点。
 - Blender 中默认显示健康表情。展开 Bolete 或 Morel 的 Torso，隐藏 Mouth 下的网格，打开 Grimace、Incisor、CheekL/R 和 BruiseL/R 下的网格可查看受伤表情。隐藏 Incisor 即为缺牙，打开 Drip 可查看鼻血。Loose 是单独的飞牙。渲染时也要切换相机图标。特写运镜、表情切换和飞牙的动态轨迹在 mini/game.js 里实现。阈值在 mini/duel.js 的 marks 中。
-- art 包含 Blender 渲染图、图标与浏览器实机截图。android 目录提供本地离线容器源码。安卓包与网页版共用游戏资源。
+- art 包含 Blender 渲染图、图标与浏览器实机截图。android 目录提供安卓端容器源码。安卓包与网页版共用游戏资源。
 
 ## 重新构建
 
@@ -267,20 +267,26 @@ node tools/stress.js
 node tools/decode.js
 node tools/audioqa.js
 node tools/mixcheck.js
-Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.2.html
+# 将示例地址改为实际联机服务的根网址。不要填宝塔管理地址。
+$env:HOTPOT_ORIGIN='https://arena.example.org'
+Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.3.html
 python tools/ios.py
 .\tools\android.ps1
 python tools/source.py
 ~~~
 
-本机完整构建也可运行 .\tools\release.ps1。可用 .\tools\check.ps1 自动在 Edge 无头模式下运行键盘、模拟微信触摸、布局、奥义和音频测试。
+本机安装服务端依赖并设置 HOTPOT_ORIGIN 后，完整构建可运行 .\tools\release.ps1。可用 .\tools\check.ps1 自动在 Edge 无头模式下运行键盘、模拟微信触摸、布局、奥义和音频测试。
 
 安卓构建脚本默认使用本机 Android Studio 的 JBR、ANDROID_HOME、build-tools 36.0.0 和 android-34。可通过 -Jdk 与 -Sdk 覆盖路径。脚本在 work/android 生成本地测试签名，正式发行需要单独配置受保护的签名。测试密钥未打包。换一台电脑重新生成测试签名后，可能无法直接覆盖旧包。
 
-## v2.2 验证范围
+## v2.3 验证范围
 
-- 在四件套目录运行 `python -B 解压目录/tools/verify_delivery.py Hotpot-v2.2`。需要 Python cryptography。此脚本只读检查 HTML、源码和两个移动包的一致性、压缩包结构及散列值，签名检查适用于 tools/mobile.py 输出的测试包。
-- 本次打包采用 `node tools/pack.js`、`python -B tools/mobile.py ..` 和 `python -B tools/source.py`。mobile.py 使用上层目录 v0.7 的两个原生容器，替换游戏内容和版本号。安卓一次性测试签名经 Android SDK apksigner 验证，无法直接覆盖不同签名的旧包。IPA 未签名。
+- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.3`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
+- Android 14 模拟器通过开房、加入、快速匹配及实际出招测试。未验证安卓和 iPhone 真机表现。iOS 包签名后还需验证 WKWebView 联机。
+- 两个平台使用同一 HOTPOT_ORIGIN；改地址后须重建安装包。示例域名仅作占位。HTTP 测试地址仅为该主机添加例外，正式环境建议改用 HTTPS/WSS。
+
+## v2.2 历史测试记录
+
 - `node tools/test.js` 通过 77 组逻辑和资源检查，包含 1,620 次闪避命中时机验证和 576 种招式、对手方位和移动输入组合。`node tools/combo.js` 通过 256 组连招。`node tools/stress.js` 的 2,400 局中，1,624 局落锅，776 局击倒，均有终结快照。未发现慢放冷却期内连播。触发 2,453 次出锅、1,520 次拾取及 347 次进食打断。模拟输入的平均用时为 9.24 秒，不含赛前倒计时和终结镜头，不能代表真人时长。
 - `node tools/boot.js`、`node tools/state.js`、`node tools/decode.js` 和 Edge 无头测试分别检查启动、交互、14 份二进制资源与实际 WebGL 绘制。Edge 使用 SwiftShader，10 组测试通过。关闭特写后模拟双方角色、12 个方向和三类攻击共 144 种击倒情形。验证 16 种获胜组合、8 次回放、暂停、时间到和平局。验证 7 种食材的图鉴点击、试吃、暂停、打断和重抢。验证光环朝向、汤泡蓄起、食材抛物线、暂停和减少动效。重新打开 BoilingPot.blend，逐字节核对导出。微信接口采用模拟。
 - `node tools/audioqa.js`、`node tools/mixcheck.js` 通过音频调度和混音检查。未测试手机安装、真机帧率、扬声器听感或微信开发者工具。未上架。qa/v1.9 下保存的是早期方向箭头的历史画面。

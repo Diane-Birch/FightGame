@@ -1,4 +1,4 @@
-package studio.cangshan.hotpot.test;
+package studio.cangshan.hotpot.arena;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -32,15 +32,18 @@ public final class ArenaActivity extends Activity {
         prefs.setDomStorageEnabled(true);
         prefs.setAllowContentAccess(false);
         prefs.setAllowFileAccess(false);
-        prefs.setBlockNetworkLoads(true);
+        prefs.setBlockNetworkLoads(false);
         game.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {return true;}
         });
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("Play.html"), "UTF-8"))) {
-            StringBuilder html = new StringBuilder(4200000);
+        // Bundle the entire game for offline play, retaining the configured
+        // site's origin for the arena WebSocket. Never load remote scripts.
+        try (BufferedReader site = new BufferedReader(new InputStreamReader(getAssets().open("arena.url"), "UTF-8"));
+             BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("Play.html"), "UTF-8"))) {
+            StringBuilder html = new StringBuilder(10100000);
             char[] chunk = new char[16384];
             for(int n; (n = in.read(chunk)) != -1;) html.append(chunk,0,n);
-            game.loadDataWithBaseURL("https://hotpot.invalid/",html.toString(),"text/html","UTF-8",null);
+            game.loadDataWithBaseURL(site.readLine(),html.toString(),"text/html","UTF-8",null);
         } catch(IOException err) {throw new IllegalStateException(err);}
     }
     @Override public void onWindowFocusChanged(boolean focused) {

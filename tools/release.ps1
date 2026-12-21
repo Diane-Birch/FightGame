@@ -1,6 +1,7 @@
-# Offline test packages. Run from the project root on the Windows development PC.
+# Bundled game + online arena. Run from the project root on Windows.
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+if(!$env:HOTPOT_ORIGIN){throw 'Set HOTPOT_ORIGIN to the HTTP(S) origin running the arena server.'}
 $llvmHome='D:\SOFTWARE\Anaconda\envs\torch_gpu\julia_env\pyjuliapkg\install'
 if(Test-Path -LiteralPath "$llvmHome\bin"){
  $env:Path="$llvmHome\bin;"+$env:Path
@@ -10,6 +11,8 @@ $version=[regex]::Match([IO.File]::ReadAllText("$PWD\tools\ios.py"),'Hotpot-v(\d
 if(!$version){throw 'Check tools/ios.py'}
 function Assert-GameBuildStep {if($LASTEXITCODE){throw "Failed with code $LASTEXITCODE"}}
 New-Item -ItemType Directory -Path work -Force | Out-Null
+node --test server/test.js
+Assert-GameBuildStep
 node tools/test.js
 Assert-GameBuildStep
 node tools/combo.js

@@ -1,10 +1,11 @@
-"""Read-only verification for the four files produced by mobile.py and source.py.
-Run python -B tools/verify_delivery.py Hotpot-v2.2 in their directory.
-The v2 parser handles this test signer only. It is not Android SDK apksigner.
+"""Read-only checks for the four release files.
+Run python -B tools/verify_delivery.py Hotpot-v2.3 in their directory.
+Online builds require Android SDK apksigner; the legacy v2 parser is offline only.
 """
 from pathlib import Path
 from hashlib import sha256
-import sys,struct,re,plistlib,json,base64
+import sys,struct,re,plistlib,json,base64,os,subprocess
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes,serialization
@@ -89,15 +90,35 @@ def check(prefix):
    cmd,size=struct.unpack_from('<II',macho,offset);commands.append(cmd)
    assert size>=8;offset+=size
   assert offset==32+pos(macho,20) and 0x1d not in commands and 0x80000028 in commands
- verify(apk.read_bytes())
+ online=int(code)>=23
+ if online:
+  jar=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0/lib/apksigner.jar'
+  java=Path(os.environ.get('JAVA_HOME',r'D:\SOFTWARE\Android-Studio\jbr'))/'bin/java.exe'
+  subprocess.run([str(java) if java.exists() else 'java','-jar',str(jar),'verify','--verbose',str(apk)],check=True)
+  assert b'loadSimulatedRequest:responseHTMLString:' in macho and b'/arena/v1' in body
+ else:verify(apk.read_bytes())
  with ZipFile(apk) as z:
   assert z.testzip() is None and z.read('assets/Play.html')==body
   assert z.read('classes.dex').startswith(b'dex\n')
   manifest=z.read('AndroidManifest.xml')
+  if online:
+   origin=z.read('assets/arena.url')
+   assert origin+b'\0' in macho
+   assert 'android.permission.INTERNET'.encode('utf-16le') in manifest
+   assert info['CFBundleIdentifier'].encode('utf-16le') in manifest
+   assert 'res/xml/arena_network.xml' in z.namelist()
+   url=urlsplit(origin.decode('ascii'))
+   exceptions=info['NSAppTransportSecurity'].get('NSExceptionDomains',{})
+   assert exceptions==({url.hostname:{'NSExceptionAllowsInsecureHTTPLoads':True}} if url.scheme=='http' else {})
   assert version.encode('utf-16le') in manifest and u(0x10000008)+u(int(code)) in manifest
-  for f in z.infolist():
-   if not f.compress_type:assert (f.header_offset+30+len(f.filename)+len(f.extra))%4==0
+  # zipalign can pad the local header without changing the central directory.
+  with apk.open('rb') as stream:
+   for f in z.infolist():
+    if f.compress_type or f.is_dir():continue
+    stream.seek(f.header_offset+26)
+    name_len,extra_len=struct.unpack('<HH',stream.read(4))
+    assert (f.header_offset+30+name_len+extra_len)%4==0,f.filename
  for path in files:print(path,path.stat().st_size,sha256(path.read_bytes()).hexdigest())
- print('PASS identical HTML across four artifacts, source inventory, ARM64, test v2',version,code)
+ print('PASS identical HTML across four artifacts, source inventory, ARM64, Android signature',version,code)
 
 if __name__=='__main__':check(sys.argv[1])

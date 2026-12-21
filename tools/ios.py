@@ -5,15 +5,17 @@ No Apple credentials are read. Signing is a separate step.
 from pathlib import Path
 import os, subprocess, shutil, plistlib, zipfile, hashlib, stat, re
 from llvmlite import binding as llvm, ir
+from arena_origin import arena_origin
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "work" / "ios"
 OUT.mkdir(parents=True,exist_ok=True)
 TRIPLE = "arm64-apple-ios15.0"
 NAME = "Hotpot"
-GAME = ROOT / "Hotpot-v2.2.html"
-VERSION = "2.2.0"
-IPA = ROOT / "Hotpot-v2.2-unsigned.ipa"
+GAME = ROOT / "Hotpot-v2.3.html"
+VERSION = "2.3.0"
+IPA = ROOT / "Hotpot-v2.3-unsigned.ipa"
+ORIGIN, HOST, CLEAR = arena_origin()
 
 # Link-time export lists for the public APIs used by the host.
 # All implementation code for these symbols lives on the iPhone.
@@ -109,7 +111,12 @@ def register(name,base,protocols,methods):
 def load_file(web):
     bundle=msg(cls("NSBundle"),"mainBundle")
     url=msg(bundle,"URLForResource:withExtension:",ns("Play"),ns("html"))
-    msg(web,"loadFileURL:allowingReadAccessToURL:",url,url)
+    # Supply the bundled page as a simulated response (iOS 15+), so that
+    # location.host and the WebSocket Origin match without fetching the page.
+    html=msg(cls("NSString"),"stringWithContentsOfURL:encoding:error:",url,U(4),nil)
+    site=msg(cls("NSURL"),"URLWithString:",ns(ORIGIN))
+    request=msg(cls("NSURLRequest"),"requestWithURL:",site)
+    msg(web,"loadSimulatedRequest:responseHTMLString:",request,html)
 
 def build_host():
     global mod
@@ -239,14 +246,17 @@ def info_dict():
     orientations=["UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]
     iconfiles=["AppIcon60x60","AppIcon40x40","AppIcon29x29"]
     return {
-        "CFBundleDisplayName":"一拳下锅",
+        "CFBundleDisplayName":"一拳下锅·联机",
+        "NSAppTransportSecurity":{"NSExceptionDomains":{
+            HOST:{"NSExceptionAllowsInsecureHTTPLoads":True}
+        }} if CLEAR else {},
         "CFBundleName":NAME,
         "CFBundleExecutable":NAME,
-        "CFBundleIdentifier":"studio.cangshan.hotpot.test",
+        "CFBundleIdentifier":"studio.cangshan.hotpot.arena",
         "CFBundleInfoDictionaryVersion":"6.0",
         "CFBundleDevelopmentRegion":"zh_CN",
         "CFBundleShortVersionString":VERSION,
-        "CFBundleVersion":"22",
+        "CFBundleVersion":"23",
         "CFBundlePackageType":"APPL",
         "CFBundleSupportedPlatforms":["iPhoneOS"],
         "MinimumOSVersion":"15.0",
@@ -284,6 +294,8 @@ def verify_binary():
     assert {x.symbol.name for x in obj.dyld_info.bindings}==set(
         libraries["/usr/lib/libSystem.B.dylib"]+libraries["/usr/lib/libobjc.A.dylib"]+libraries["/System/Library/Frameworks/UIKit.framework/UIKit"])
     assert (OUT/NAME).read_bytes().find(b"HotpotScene\0")>0
+    assert ORIGIN.encode() in (OUT/NAME).read_bytes()
+    assert b'loadSimulatedRequest:responseHTMLString:' in (OUT/NAME).read_bytes()
     print("Mach-O ARM64, device iOS 15+, LC_MAIN, PIE, system imports and signing space verified")
 
 def icons():

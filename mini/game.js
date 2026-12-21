@@ -8,10 +8,12 @@ const PI=Math.PI,T=PI*2,{max,min,cos,sin,exp,abs}=Math;
 const stageScale=R/4.08,stageModel=mat(0,0,0,0,0,0,stageScale,1,stageScale);
 const clamp=(v,l,h)=>min(h,max(l,v)),sat=x=>clamp(x,0,1),mix=(l,r,t)=>l+(r-l)*t;
 const wxMode=typeof wx!=='undefined'&&typeof wx.createCanvas==='function';
-const mobile=wxMode||navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
+const androidView=!wxMode&&/Android/i.test(navigator.userAgent);
+const mobile=wxMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+ navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
 const canvas=()=>wxMode?wx.createCanvas():document.createElement('canvas');
 const screen=wxMode?canvas():document.querySelector('#game');
-const gl=screen.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:false});
+const gl=screen.getContext('webgl',{antialias:!androidView,alpha:false,preserveDrawingBuffer:false});
 if(!gl)throw Error('需要支持 WebGL 的浏览器或设备');
 let fit,first=true,ui,bg,portrait=false,graphicsLost=false;
 function resize(event){
