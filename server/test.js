@@ -28,7 +28,7 @@ async function fixture(t,opts={}){
       async read(type){
         const end=Date.now()+4000;
         while(Date.now()<end){
-          const i=pending.findIndex(m=>m.type===type);
+          const i=pending.findIndex(m=>type==='frame'?Array.isArray(m):m.type===type);
           if(i!==-1)return pending.splice(i,1)[0];
           await new Promise(r=>setTimeout(r,8));
         }
@@ -79,6 +79,26 @@ test('queue, identical mirror picks, real 2P hit, best-of-three and mutual remat
   }
   a.send('again');assert.equal((await b.read('vote')).seat,0);
   b.send('again');assert.deepEqual((await b.read('round')).scores,[0,0]);
+});
+
+test('a burst preserves the original stick, guard and all four button edges on the v1 wire',async t=>{
+  const connect=await fixture(t);
+  const a=await connect(),b=await connect();
+  a.send('create');const {code}=await a.read('room');
+  b.send('join',{code});
+  assert.equal((await a.read('round')).ordered,true);
+  await b.read('go');
+  const edges=[[0,1,false,'dash'],[0,0,false,'jab'],[0,0,true,'guard'],[-1,0,false,'heavy']];
+  for(const [x,z,g,action] of edges)b.send('input',{x,z,g,a:action});
+  b.send('input',{x:0,z:0,g:false});
+  const got=[];
+  for(let frame=0;frame<36&&got.length<edges.length;frame++){
+    const pair=await a.read('frame');
+    assert.deepEqual(await b.read('frame'),pair);
+    if(pair[1].length>3)got.push(pair[1])
+  }
+  assert.deepEqual(got,edges);
+  assert.deepEqual((await a.read('frame'))[1],[0,0,false])
 });
 
 test('snapshot restores combo pointers, deterministic drops and guard for seat 2',()=>{

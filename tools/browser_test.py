@@ -6,7 +6,7 @@ subprocess.run(['node','tools/smoke.js'],check=True)
 failed=[]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'])
- for name in sys.argv[1:] or ('touch','keys','layout','timing','gestures','arena','victory','feast','arts','audio'):
+ for name in sys.argv[1:] or ('touch','keys','layout','timing','gestures','arena','victory','feast','arts','audio','online'):
   page=b.new_page(viewport={'width':1030,'height':663},offline=True)
   logs=[];errors=[]
   page.on('console',lambda m:logs.append(m.text))

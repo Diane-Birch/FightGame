@@ -8,7 +8,7 @@ version=re.search(r'Hotpot-v([0-9.]+)\.html',Path('tools/ios.py').read_text(enco
 prefix='Hotpot-v'+version
 game=read(prefix+'.html')
 assert read('Play.html')==game
-assert read('mini/game.js') in game and read('mini/duel.js') in game and read('mini/sound.js') in game
+assert read('mini/netplay.js') in game and read('mini/game.js') in game and read('mini/duel.js') in game and read('mini/sound.js') in game
 assets=json.loads(re.search(b'window.pack=(.*?);</script>',game).group(1))
 assert len(assets['sounds'])>=27 and {'slip','drive'}<=assets['sounds'].keys()
 assert all(len(base64.b64decode(s,validate=True))%2==0 for s in assets['sounds'].values())

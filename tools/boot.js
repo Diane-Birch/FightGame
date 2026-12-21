@@ -12,9 +12,16 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
   clear(){draws++;labels.clear()},uniformMatrix4fv(l,t,m){assert(m.every(Number.isFinite),'matrix')},
   uniform4f(l,...v){assert(v.every(Number.isFinite),'uniform')}});
- const ctx2=stub({createLinearGradient:()=>stub({}),createRadialGradient:()=>stub({}),
-  measureText:x=>({width:String(x).length*16}),fillText(v){labels.add(String(v))}});
- const canvas=()=>({style:{},addEventListener:bind,getContext:t=>t==='webgl'?gl:ctx2});
+ // A cached Canvas2D layer contributes its labels again on drawImage,
+ // even though its text was only rasterized on a previous frame.
+ const canvas=()=>{
+  const drawn=new Set();
+  const ctx2=stub({createLinearGradient:()=>stub({}),createRadialGradient:()=>stub({}),
+   measureText:x=>({width:String(x).length*16}),clearRect(){drawn.clear()},
+   fillText(v){drawn.add(String(v));labels.add(String(v))},
+   drawImage(image){if(image.drawn)for(const s of image.drawn)labels.add(s)}});
+  return {drawn,style:{},addEventListener:bind,getContext:t=>t==='webgl'?gl:ctx2}
+ };
  const screen=canvas(),storage=()=>bad?'{"skin":9,"played":7,"level":99,"best":null,"wins":"oops","pad":{"jab":false}}':'{';
  const save=()=>{throw Error('simulated quota')};
  class Image{set src(url){images.push(url);this.onload()}}
@@ -74,5 +81,6 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
  const background=draws;advance(50);assert.equal(draws,background);
  if(wxMode)handlers.Show();else{ctx.document.hidden=false;handlers.visibilitychange()}
  advance();seen('继续游戏');tap(751,490);advance();seen('自由训练');
- tap(640,566);advance(85);seen('第 1 局');assert.equal(queue.length,1)
+ tap(640,566);advance(85);seen('第 1 局');assert.equal(queue.length,1);
+ tap(739,67);advance();seen('继续游戏')
 }

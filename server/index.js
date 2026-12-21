@@ -5,7 +5,7 @@ const {join} = require('node:path');
 const {gzipSync} = require('node:zlib');
 const {randomInt} = require('node:crypto');
 const {WebSocketServer} = require('ws');
-const {Arena} = require('../mini/duel');
+const {Arena,ArenaInput} = require('../mini/duel');
 
 function createServer({intro=2000, interval=2800, duration=60}={}) {
   const page = readFileSync(join(__dirname, '../Play.html'));
@@ -51,8 +51,8 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
     m.game=new Arena(skins,seed);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
-      p.keys=[0,0,false];p.ready=false;
-      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration})
+      p.controls=new ArenaInput();p.ready=false;
+      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true})
     });
   }
   function pair(a,b) {
@@ -73,12 +73,7 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
     m.next=Math.max(m.next,now-100);
     while(m.next<=now) {
       m.next+=1000/60;
-      const inputs=m.players.map(p=>{
-        if(now-p.inputAt>500)p.keys=[0,0,false];
-        const keys=p.keys;
-        p.keys=keys.slice(0,3);
-        return keys;
-      });
+      const inputs=m.players.map((p,i)=>p.controls.sample(game.p[i],now));
       game.frame(inputs);
       game.events.length=0;
       both(m,inputs);
@@ -106,8 +101,7 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
       if(msg.type!=='input'||m.phase!=='play')return;
       const {x,z,g,a}=msg;
       if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||typeof g!=='boolean')return;
-      p.keys[0]=x;p.keys[1]=z;p.keys[2]=g;p.inputAt=now;
-      if(actions.has(a)&&p.keys.length<6)p.keys.push(a);
+      p.controls.push(x,z,g,actions.has(a)?a:null,now);
       return;
     }
     if(p.code||queue.has(p)||![0,1].includes(msg.skin))return;

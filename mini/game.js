@@ -2,6 +2,7 @@
 (function(){
 const {Arena,Duel,moves,R,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF}=require('./duel.js');
 const {Mixer,Bank}=require('./sound.js');
+const {Netplay}=require('./netplay.js');
 const {atan2,hypot,sqrt,pow}=Math;
 let W=1280,H=720,C=640;
 const PI=Math.PI,T=PI*2,{max,min,cos,sin,exp,abs}=Math;
@@ -1562,10 +1563,11 @@ function feastRenderer(){
 let chargeBytes;
 const ringHistory=new WeakMap();
 function ringState(f,t){
- let s=ringHistory.get(f);
+ const key=net?.play?net.play.game.p[f.i]:f;
+ let s=ringHistory.get(key);
  if(!s){
   s={target:f.chi,from:f.chi,units:f.chi,at:t-1,span:0,cast:-10};
-  ringHistory.set(f,s)
+  ringHistory.set(key,s)
  }
  const gap=f.chi-s.target;
  if(gap){
@@ -1868,7 +1870,8 @@ function world(){
  renderFighter(front,front.skin?blue:red,fade?.41:1,front===a?ka:kb)
 }
 
-const c=ui.ctx,ink='#482228',gold='#ffe49d',cream='#fff6db';
+let c=ui.ctx;
+const ink='#482228',gold='#ffe49d',cream='#fff6db';
 const redInk='#bf3424',teal='#087d7a',palette=['#ff6034','#18d4c6'];
 const read=()=>{try{return JSON.parse(wxMode?wx.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}};
 function loadSettings(){
@@ -2477,10 +2480,23 @@ function sendNet(data){
 }
 function sendKeys(a){
  if(!net||net.page!=='fight'||mode!=='play')return;
- const [x,z]=(net.quit?[0,0]:moveAxis()).map(v=>Math.round(v*100)/100),g=!net.quit&&defending();
- const sig=[x,z,g].join(),t=Date.now();
- if(!a&&((sig===net.sig&&t-net.sent<160)||(sig!==net.sig&&t-net.sent<12&&!net.quit&&(x||z))))return;
- net.sent=t;net.sig=sig;
+ let [x,z]=net.quit?[0,0]:moveAxis();
+ x=Math.round(x*100)/100;z=Math.round(z*100)/100;
+ const g=!net.quit&&defending(),t=Date.now(),prev=net.axis;
+ if(x!==prev[0]||z!==prev[1]||g!==prev[2])net.axis=[x,z,g];
+ if(a){
+  // Keep even a tap shorter than one display frame visible on the pad.
+  net.pressed[a]=now+.08;
+  if(a==='dash')net.coolUntil=controlPose().cd>(net.play.ordered ? .18 : .095)?now+.48:0;
+  net.play.press(a,net.axis)
+ }
+ // Older v1 servers coalesce stick samples within a packet. Releasing the
+ // thumb right after tapping dash must not change a forward roll to a backstep.
+ if(!net.play.ordered&&a==='dash'&&controlPose().cd<=.095)net.roll={x,z,until:t+25};
+ if(net.roll&&!net.quit&&t<net.roll.until){x=net.roll.x;z=net.roll.z}
+ const w=net.wire,unchanged=w&&w[0]===x&&w[1]===z&&w[2]===g;
+ if(!a&&w&&t-net.sent<(unchanged?160:!net.quit&&(x||z)?12:0))return;
+ net.sent=t;net.wire=[x,z,g];
  sendNet({type:'input',x,z,g,a})
 }
 function connectArena(type){
@@ -2513,10 +2529,13 @@ function connectArena(type){
 }
 function receiveArena(m){
  if(Array.isArray(m)){
-  for(const f of duel.p)savePose(net.poses[f.i],f);
-  net.phase=0;
-  duel.frame(m);
-  for(const e of duel.events)if(e.type!=='end'&&(e.type!=='empty'||e.i===net.seat))event(e);
+  net.play.receive(m);
+  for(const e of duel.events){
+   if(e.type==='end'||e.type==='empty'&&e.i!==net.seat)continue;
+   // The local slide/whoosh already plays at visual startup, not on echo.
+   if(e.i===net.seat&&(e.type==='dash'||e.type==='start'))continue;
+   event(e)
+  }
   duel.events.length=0;
   return
  }
@@ -2530,14 +2549,14 @@ function receiveArena(m){
    else lobby('对手已离开，本场对战结束');
    break;
   case 'round':
-   Object.assign(net,{seat:m.seat,page:'fight',quit:false,vote:null,sig:null});
+   Object.assign(net,{seat:m.seat,page:'fight',quit:false,vote:null,wire:null,roll:null,pressed:{},coolUntil:0});
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   net.poses=[{},{}];net.phase=1;
    duel=new Arena(m.skins,m.seed);duel.duration=m.duration;
+   net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
   case 'go':change('play');note(330,660,.24);break;
-  case 'sync':duel.restore(m.state);net.phase=1;break;
+  case 'sync':net.play.sync(m.state);break;
   case 'score':
    scores=m.scores;done=m.done;net.page=done?'finished':'break';
    net.quit=false;net.resultAt=now;clear();
@@ -2652,10 +2671,16 @@ function arenaOverlay(){
  if(net.page==='fight'){
   const f=own(),[x,y]=project(f.x,f.y+2.88,f.z);
   const top=clamp(y,149,585);
-  text(x,top-14,'我',18,cream,ink,5);
-  poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
-  if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
-  text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4);
+  c.save();c.translate(x,top);
+  cachedArt('marker',1,-18,-32,36,46,()=>{
+   text(0,-14,'我',18,cream,ink,5);
+   poly(c,[[-9,0],[9,0],[0,10]],gold)
+  });
+  c.restore();
+  cachedArt('metrics',C+':'+quality.fps+':'+net.ping,C-150,90,300,34,()=>{
+   if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
+   text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4)
+  });
   return
  }
  const won=duel.winner===net.seat,draw=duel.winner<0;
@@ -3013,7 +3038,11 @@ function gauge(f){
   const ax=x+s*229;
   for(let j=-1;j<=1;j++)line([[ax+9*j,41],[ax+9*j+3,34],[ax+9*j-2,28],[ax+9*j,22]],'#ffe892',3)
  }
+ for(let i=0;i<2;i++)star(x+s*(w-11-i*28),33,12,i<scores[f.i]?'#ffdf4b':'#401d27',4,0,.72)
+}
+function shieldMeter(f){
  if(duel.winner===null&&(f.guard||f.shield<100)){
+  const right=hudRight(f.i),s=right?-1:1,x=right?W-82:82,w=min(C-248,548);
   const lock=f.guardLock>0,q=lock?1-f.guardLock/GUARD_LOCK:f.shield/100;
   const tint=lock?'#ff6b51':q<=.40?'#ffb347':'#62f2cf';
   const gx=x+s*(w-148),left=right?gx-140:gx;
@@ -3021,7 +3050,6 @@ function gauge(f){
   if(q>0)box(left+2+(right?136*(1-q):0),121,136*q,6,3,tint);
   text(gx-s*8,124,lock?'破防 '+f.guardLock.toFixed(1)+'s':'盾 '+Math.ceil(f.shield),16,tint,ink,4,right?'left':'right')
  }
- for(let i=0;i<2;i++)star(x+s*(w-11-i*28),33,12,i<scores[f.i]?'#ffdf4b':'#401d27',4,0,.72)
 }
 // The editor and combat share the same geometry in 720-unit landscape space.
 // Preserve distances to either edge for thumb controls on other aspect ratios.
@@ -3180,34 +3208,65 @@ function layoutScreen(){
   circle(c,x,y,5.8,ringCol);circle(c,x,y,3,'#fffdf4')
  }
 }
-function pad(){
- const items=currentPad(),base=items[0],j=stick||base;
- c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
+// The labels, strokes and gradients are relatively expensive in mobile
+// Canvas2D. Cache only bounded pieces of our own vector UI at HUD resolution.
+// Keep the live thumb, cooldown arcs, flashes and combat effects per-frame.
+const hudArt=new Map();
+function cachedArt(id,key,x,y,w,h,draw){
+ if(wxMode||editor||cut){draw();return}
+ let slot=hudArt.get(id);
+ if(!slot){
+  const image=canvas();
+  slot={image,ctx:image.getContext('2d')};hudArt.set(id,slot)
+ }
+ const image=slot.image;
+ if(slot.key!==key){
+  if(image.width!==w)image.width=w;
+  if(image.height!==h)image.height=h;
+  const main=c,before=buttons.length;
+  c=slot.ctx;c.clearRect(0,0,w,h);c.save();c.translate(-x,-y);
+  try{draw()}finally{c.restore();c=main}
+  slot.key=key;slot.hot=buttons.slice(before)
+ }else if(slot.hot.length)buttons.push(...slot.hot);
+ c.drawImage(image,x,y)
+}
+function stickPlate(){
  circle(c,0,0,91,'#241b2a74');circle(c,0,0,82,'#fff6d72b');
  for(let i=0;i<8;i++){
   const t=PI*i/4;c.save();c.translate(70*cos(t),70*sin(t));c.rotate(t);
   poly(c,[[7,0],[-3,-7],[-3,7]],'#fffbe6ba');c.restore()
  }
+}
+function pad(){
+ const items=currentPad(),base=items[0],j=stick||base;
+ c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
+ cachedArt('stick',1,-93,-93,186,186,stickPlate);
  const u=(j.dx||0)*55,v=(j.dz||0)*55;
  circle(c,u,v+3,38,'#36191c85');circle(c,u,v,37,'#fff3cd');circle(c,u,v,33,grad(v-34,66,'#fff4d7','#d49868'));
  c.restore();
  const f=own();
  for(let i=1;i<items.length;i++){
   const {id,tag,key,x,y,r}=items[i];
-  const ready=id==='super'&&(editor||f.chi>=100),down=Object.values(fingers).includes(id);
+  const ready=id==='super'&&(editor||f.chi>=100);
+  const down=Object.values(fingers).includes(id)||net?.pressed?.[id]>now;
+  const cooling=id==='dash'&&net?.coolUntil>now&&f.cd>0;
   const dark=id==='super'&&!ready;
   if(ready&&!editor)circle(c,x,y,r+11+5*sin(now*9),'#ffbf418a');
-  circle(c,x,y+4,r+3,'#42212aec');circle(c,x,y,r+1,ready?'#fff6aa':'#ffecafed');
-  circle(c,x,y,r-3,grad(y-r,2*r,...(id==='jab'?['#ff8746','#d92e20dc']:id==='heavy'?['#c64c24','#762128ed']:id==='dash'?['#209999','#105262ed']:ready?['#ffcc39','#fa5612']:['#674438','#382333'])));
+  const prompt=!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect?'反':f.guard>=.14?'破':''):'';
+  const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
+  const edge=Math.ceil(2*r+22);
+  cachedArt(id,[x,y,r,ready,prompt,sub].join(),Math.floor(x-r-10),Math.floor(y-r-10),edge,edge,()=>{
+   circle(c,x,y+4,r+3,'#42212aec');circle(c,x,y,r+1,ready?'#fff6aa':'#ffecafed');
+   circle(c,x,y,r-3,grad(y-r,2*r,...(id==='jab'?['#ff8746','#d92e20dc']:id==='heavy'?['#c64c24','#762128ed']:id==='dash'?['#209999','#105262ed']:ready?['#ffcc39','#fa5612']:['#674438','#382333'])));
+   text(x,y-(editor||mobile&&!dark&&!cooling?0:min(7,.15*r)),prompt||tag,r*.61,cream,ink,3);
+   if(sub)text(x,y+r*.49,sub,min(18,r*.36),gold)
+  });
   if(!editor&&(id==='super'||id==='dash')){
    const k=id==='super'?f.chi/100:1-f.cd/f.dashCooldown;
    c.beginPath();c.arc(x,y,r-3,-PI/2,T*k-PI/2);c.lineWidth=6;c.strokeStyle=id==='super'?'#ffca39':'#89fff0';c.stroke()
   }
   if(down)circle(c,x,y,r-5,'#ffffbb55');
-  const prompt=!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect?'反':f.guard>=.14?'破':''):'';
   if(prompt)ring(x,y,r+4,1,f.perfect?'#73fff2':'#ffcd54',4);
-  text(x,y-(editor||mobile&&!dark?0:min(7,.15*r)),prompt||tag,r*.61,cream,ink,3);
-  if(!editor&&(!mobile||dark))text(x,y+r*.49,dark?Math.floor(f.chi)+'%':key,min(18,r*.36),gold)
  }
 }
 function coaching(){
@@ -3229,9 +3288,9 @@ function coaching(){
  text(C,137,line,23,t.phase==='success'?'#87ffdf':gold,ink,5);
  text(C,166,'来拳 '+r.attempts+'    精准 '+r.perfect+'    反击命中 '+r.converts+'    最佳连续 '+r.best,17,cream,ink,4)
 }
-function hud(){
+function scoreboard(){
  rect(c,0,0,W,143,grad(0,143,'#23173198','#35153000'));
- duel.p.forEach(gauge);duel.p.forEach(buffet);
+ duel.p.forEach(gauge);
  circle(c,C,69,54,ink);circle(c,C,69,51,gold);circle(c,C,69,47,grad(22,94,'#773731','#351928'));
  const sec=max(0,Math.ceil(duel.duration-duel.time));
  if(duel.training){
@@ -3244,8 +3303,22 @@ function hud(){
  }
  if(mode==='play'&&duel.winner===null){
   pill('audio',C-99,67,55,42,pref.audio?'声':'静','dark',19);
-  pill('pause',C+99,67,55,42,net?'退':'Ⅱ','dark',21);pad();
-  dinnerCall();
+  pill('pause',C+99,67,55,42,net?'退':'Ⅱ','dark',21)
+ }
+}
+function hud(){
+ const [a,b]=duel.p;
+ const active=mode==='play'&&duel.winner===null;
+ if(active&&!wxMode&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
+  const held=Object.values(fingers);
+  const key=[W,leftSeat,a.skin,b.skin,a.hp,b.hp,a.lifeline,b.lifeline,...scores,
+   !!files['Bolete.png'],!!files['Morel.png'],round,Math.ceil(duel.duration-duel.time),
+   net?net.seat:-1,pref.audio,held.includes('audio'),held.includes('pause')].join();
+  cachedArt('score',key,0,0,W,144,scoreboard)
+ }else scoreboard();
+ duel.p.forEach(shieldMeter);duel.p.forEach(buffet);
+ if(active){
+  pad();dinnerCall();
   if(duel.practice===2)coaching();
   else if(duel.practice===1&&(!drill||now>=drill.until))text(C,137,'按住防再按拳，或从防键上滑破防',20,gold,ink,5);
   else if(duel.training&&!duel.tasting&&drill&&now<drill.until)text(C,137,drill.label,20,cream,ink,5);
@@ -3441,12 +3514,16 @@ function effects(){
  if(msg&&duel.practice!==2)text(C,534,msg,30,gold,ink,6)
 }
 function ambient(){
- for(let i=0;i<29;i++){
+ const light=quality.tier>=2&&mode==='play';
+ c.save();
+ for(let i=0;i<(light?13:29);i++){
   const a=(now*.29+i*.47)%1,sg=i%2?1:-1;
   let x=C+sg*(C*.79+sin(i*3.1)*61+sin(5*a+i)*31);
-  circle(c,x,460+123*sin(i*63)-a*164,4+30*a,'rgba(255,249,222,'+(.18*sin(PI*a))+')')
+  c.globalAlpha=.18*sin(PI*a);
+  circle(c,x,460+123*sin(i*63)-a*164,4+30*a,'#fff9de')
  }
- for(let j=0;j<22;j++){
+ c.restore();
+ for(let j=0;j<(light?10:22);j++){
   const x=(j*977+now*26)%(W+80)-40,y=(j*229+now*34)%570;
   c.save();c.translate(x+sin(now+j)*18,y);c.rotate(now*1.7+j);c.scale(1,.43);
   circle(c,0,0,j%2?5:7,'#ffccdfce');c.restore()
@@ -3487,8 +3564,9 @@ function overlay(){
   text(tagX,300,duel.reason==='落锅'?'下 锅！':duel.reason==='击倒'?'K.O.':'时间到',85,gold,ink,14)
  }
 }
+const controlPose=()=>net?.play?net.play.view.p[net.seat]:own();
 function resolveGuardSwipe(id){
- const f=own(),g=swipes[id];
+ const f=controlPose(),g=swipes[id];
  if(!g||!g.pending)return;
  if(f.hit||f.dash||f.atk||f.buffer||duel.winner!==null){g.pending=false;return}
  if(f.perfect||f.guard>=.14){
@@ -3508,7 +3586,7 @@ function pointer(id,x,y,kind){
   return
  }
  if(kind===0&&swipes[id]&&mode==='play'){
-  const g=swipes[id],up=g.y-Y,f=own();
+  const g=swipes[id],up=g.y-Y,f=controlPose();
   // Accept a deliberate swipe up to 60 ms before break readiness.
   // It stays armed only while held above the threshold with this finger.
   g.pending=up>g.threshold&&abs(X-g.x)<up*.85&&(f.perfect||f.guard>=.08);
@@ -3563,7 +3641,7 @@ function loseGraphics(e){
 }
 function restoreGraphics(){
  if(!graphicsLost)return;
- buildGraphics();resize();clear();graphicsLost=false;
+ hudArt.clear();buildGraphics();resize();clear();graphicsLost=false;
  // Keep paused until the player explicitly resumes. Do not start a second loop.
 }
 if(typeof screen.addEventListener==='function'){
@@ -3648,6 +3726,7 @@ function update(dt){
   else if(mode==='play'){
    if(net.page==='fight'){
     if(!net.quit)sendKeys();
+    net.play.advance(dt,net.axis,net.ping,event);
     for(const id in swipes)if(swipes[id].pending)resolveGuardSwipe(id)
    }else{duel.advance(dt);for(const e of duel.events)event(e);duel.events.length=0}
    groove()
@@ -3682,35 +3761,12 @@ function update(dt){
  }else duel.fxTime+=dt;
  fx=fx.filter(e=>now-e.born<1.5);
 }
-// The server confirms one pair of inputs per 1/60 s. A 120 Hz screen can
-// present the half step too. Interpolate only visual fields and restore them
-// before accepting any input, snapshot or physics tick.
-function savePose(p,f){
- p.x=f.x;p.y=f.y;p.z=f.z;p.walk=f.walk;p.dir=f.dir;
- p.attack=f.atk;p.age=f.atk&&f.atk.age
-}
-const confirmed=[{},{}];
 function render(dt){
  if(graphicsLost)return;
- if(!net||mode!=='play'||net.page!=='fight'||duel.winner!==null||net.phase>=1)return paint(dt);
- const phase=net.phase=min(1,net.phase+dt*60);
- if(phase>=1)return paint(dt);
- for(const f of duel.p){
-  const p=net.poses[f.i];
-  savePose(confirmed[f.i],f);
-  f.x=mix(p.x,f.x,phase);f.y=mix(p.y,f.y,phase);f.z=mix(p.z,f.z,phase);
-  f.walk=mix(p.walk,f.walk,phase);
-  const angle=f.dir-p.dir;
-  f.dir=p.dir+atan2(sin(angle),cos(angle))*phase;
-  if(f.atk&&p.attack===f.atk)f.atk.age=mix(p.age,f.atk.age,phase)
- }
- try{paint(dt)}finally{
-  for(const f of duel.p){
-   const p=confirmed[f.i];
-   f.x=p.x;f.y=p.y;f.z=p.z;f.walk=p.walk;f.dir=p.dir;
-   if(f.atk)f.atk.age=p.age
-  }
- }
+ if(!net||mode!=='play'||net.page!=='fight'||duel.winner!==null)return paint(dt);
+ const game=duel;
+ duel=net.play.view;
+ try{paint(dt)}finally{duel=game}
 }
 function paint(dt){
  setCamera(dt);

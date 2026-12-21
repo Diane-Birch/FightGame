@@ -11,7 +11,7 @@ $version=[regex]::Match([IO.File]::ReadAllText("$PWD\tools\ios.py"),'Hotpot-v(\d
 if(!$version){throw 'Check tools/ios.py'}
 function Assert-GameBuildStep {if($LASTEXITCODE){throw "Failed with code $LASTEXITCODE"}}
 New-Item -ItemType Directory -Path work -Force | Out-Null
-node --test server/test.js
+node --test server/test.js tools/netplay.test.js
 Assert-GameBuildStep
 node tools/test.js
 Assert-GameBuildStep

@@ -1,5 +1,5 @@
 """Read-only checks for the four release files.
-Run python -B tools/verify_delivery.py Hotpot-v2.4 in their directory.
+Run python -B tools/verify_delivery.py Hotpot-v2.5 in their directory.
 Online builds require Android SDK apksigner; the legacy v2 parser is offline only.
 """
 from pathlib import Path
@@ -76,6 +76,9 @@ def check(prefix):
   xml=z.read('android/AndroidManifest.xml').decode()
   version=re.search('android:versionName="([^"]+)"',xml).group(1)
   code=re.search('android:versionCode="([0-9]+)"',xml).group(1)
+  if int(code)>=25:
+   assert z.read('mini/netplay.js') in body
+   assert 'tools/netplay.test.js' in names
   assert prefix.endswith('v'+version.removesuffix('.0'))
  with ZipFile(ipa) as z:
   root='Payload/Hotpot.app/'

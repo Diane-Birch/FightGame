@@ -584,6 +584,41 @@ class Duel{
   while(this.acc+1e-9>=STEP){this.tick(STEP,input);this.acc-=STEP}
  }
 }
+// A light press during the last part of a roll, or a roll just before
+// cooldown, can arrive a few ticks before Duel.input can buffer it. Keep
+// only this short edge; act() still enforces the normal recovery and hits.
+function holdInput(f,id,age){
+ if(age>=.22||f.hit||f.eat||id==='guard'||id==='super')return false;
+ // A buffered roll may be waiting for its last few cooldown ticks.
+ // Do not let the next punch overwrite it or expire during the roll.
+ if(id!=='dash'&&(f.buffer?.id==='dash'||f.dash>.18))return true;
+ if(age>=.15)return false;
+ if(id==='dash'&&f.cd>.095)return f.cd<=.18;
+ const a=f.atk;
+ if(!a)return false;
+ if(id==='dash'&&a.id==='heavy'&&a.age<.155)return false; // feint
+ if((a.id==='jab'||a.id==='hook')&&(a.connected||id!=='dash'&&!a.fired))return false;
+ const left=a.m[0]+a.m[1]-a.age;
+ return left>.18&&left<=.29
+}
+// Transport state, never part of an Arena snapshot. Coalesce held movement,
+// not button-down edges. A v1 client still receives [x,z,guard,action?].
+class ArenaInput{
+ constructor(){
+  this.held=[0,0,false];this.at=0;this.queue=[]
+ }
+ push(x,z,g,id,now){
+  this.held=[x,z,g];this.at=now;
+  if(id&&this.queue.length<8)this.queue.push({keys:[x,z,g,id],at:now})
+ }
+ sample(f,now){
+  const q=this.queue;
+  while(q.length&&now-q[0].at>250)q.shift();
+  if(q.length&&!holdInput(f,q[0].keys[3],(now-q[0].at)/1000))return q.shift().keys;
+  if(now-this.at>500)this.held=[0,0,false];
+  return this.held
+ }
+}
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
@@ -596,7 +631,7 @@ class Arena extends Duel{
    return this.seed/4294967296
   }
  }
- frame(pair){
+ controls(pair){
   for(let i=0;i<2;i++){
    const axis=pair[i];
    for(const id of axis.slice(3)){
@@ -604,7 +639,10 @@ class Arena extends Duel{
     else this.input(id,i,axis,!!axis[2])
    }
   }
-  this.advance(2*STEP,[...pair[0].slice(0,3),pair[1]])
+  return [pair[0][0],pair[0][1],pair[0][2],pair[1]]
+ }
+ frame(pair){
+  this.advance(2*STEP,this.controls(pair))
  }
  restore(snapshot){
   const {p,...state}=snapshot;
@@ -616,5 +654,5 @@ class Arena extends Duel{
   })
  }
 }
-module.exports={Arena,Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
+module.exports={Arena,ArenaInput,holdInput,Duel,moves,R,STEP,marks,MAX_HP,DASH,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
 

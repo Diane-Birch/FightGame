@@ -1,11 +1,19 @@
-# 一拳下锅 · 苍山擂台 2.4
+# 一拳下锅 · 苍山擂台 2.5
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
 
-## v2.4 · 高刷新率与对战界面
+## v2.5 · 联机动作响应
+
+- 本地移动、闪避、格挡和出拳不再等服务器回包才起手。客户端按单机的 120 Hz 物理步长预演动作，收到确认后重算未确认的短时间段。命中、扣血、食材收益、能量和比分仍以服务器为准。
+- 按下时记录方向和格挡状态。服务端把连点拆成有序的输入帧，避免松摇杆覆盖翻滚方向或两个动作抢同一个输入槽。翻滚接拳、拳接翻滚和冷却快结束时的提前按键会短暂保留，仍须等到原规则允许才能执行。闪避太早时按钮短暂显示剩余冷却。
+- 对手的画面从连续的物理姿势中取样，不再每收到一个网络包就重置动画。保留命中时设计的短暂停顿。网络拥堵时会有纠正；长时间断流会停止预测，不会在本地继续判胜。
+- 沿用原有联机协议，可与 v2.4 玩家对战。新版服务端为双方保留按键顺序；即时预演仅在使用新版客户端的一端生效。手机端的游戏内容随应用打包，请安装新版，或在浏览器刷新联机页。
+- 回归测试：`node --test server/test.js tools/netplay.test.js`，再运行 `node tools/state.js online`。覆盖两个座位、快速连按、方向锁定、冷却、按键回显、网络抖动、同步快照、连招、断流恢复及确认状态隔离。
+
+## 高刷新率与对战界面
 
 - 1P 从左侧、2P 从右侧出场。交叉后，血条、头像、标识、胜场和状态一起换边。两人横向重叠时保留上次左右顺序，防止闪跳。只有自己脚下显示奥义光环。
-- 目标 120 FPS，实际取决于屏幕、系统、浏览器或 WebView 与 GPU。联机时钟旁显示最近一秒的绘制帧率和往返延迟。服务器每秒同步 60 次，每次计算两步物理；高刷客户端仅在画面上插值，不改变判定。
+- 目标 120 FPS，实际取决于屏幕、系统、浏览器或 WebView 与 GPU。联机时钟旁显示最近一秒的绘制帧率和往返延迟。服务器每秒同步 60 次，每次计算两步物理；本地预演只影响显示和起手反馈，不改变判定。
 - 3D 场景按帧耗时自动调节分辨率、模型细节和沸腾粒子，触控范围与界面清晰度独立。微信小游戏仍为单机模式。
 - 修改角色、擂台或看台模型后，在仓库根目录运行 `npm ci --prefix tools`、`node tools/lod.js` 重建 `mini/Detail.bin`，再运行 `node tools/pack.js`。日常打包使用仓库中已有的数据，无需安装模型工具。
 
@@ -37,8 +45,8 @@ node server/index.js 8787
 ## 试玩
 
 - 浏览器直接打开 Play.html，资源和脚本已内嵌，可离线运行。
-- iPhone 测试包为 Hotpot-v2.4-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
-- Android 测试包为 Hotpot-v2.4-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
+- iPhone 测试包为 Hotpot-v2.5-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
+- Android 测试包为 Hotpot-v2.5-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
 - 微信开发者工具选择小游戏，导入 mini 目录。当前为游客标识。正式预览或发布按目标账号配置真实小游戏 AppID。
 - 进入标题页可切换角色和难度。自由训练提供无限气力，陪练出局后自动归位。首页左上角可打开「游戏设置」「招式表」和「食材图鉴」。暂停时可以调节总声音和配乐。选项与战绩保存在设备本地，无需登录。
 
@@ -276,7 +284,7 @@ node tools/audioqa.js
 node tools/mixcheck.js
 # 将示例地址改为实际联机服务的根网址。不要填宝塔管理地址。
 $env:HOTPOT_ORIGIN='https://arena.example.org'
-Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.4.html
+Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.5.html
 python tools/ios.py
 .\tools\android.ps1
 python tools/source.py
@@ -286,9 +294,9 @@ python tools/source.py
 
 安卓构建脚本默认使用本机 Android Studio 的 JBR、ANDROID_HOME、build-tools 36.0.0 和 android-34。可通过 -Jdk 与 -Sdk 覆盖路径。脚本在 work/android 生成本地测试签名，正式发行需要单独配置受保护的签名。测试密钥未打包。换一台电脑重新生成测试签名后，可能无法直接覆盖旧包。
 
-## v2.4 验证范围
+## v2.5 验证范围
 
-- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.4`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
+- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.5`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
 - Android 14 模拟器通过开房、加入、快速匹配及实际出招测试。未验证安卓和 iPhone 真机表现。iOS 包签名后还需验证 WKWebView 联机。
 - 两个平台使用同一 HOTPOT_ORIGIN；改地址后须重建安装包。示例域名仅作占位。HTTP 测试地址仅为该主机添加例外，正式环境建议改用 HTTPS/WSS。
 
