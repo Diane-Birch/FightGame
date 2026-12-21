@@ -1,5 +1,5 @@
 """Read-only checks for the four release files.
-Run python -B tools/verify_delivery.py Hotpot-v2.3 in their directory.
+Run python -B tools/verify_delivery.py Hotpot-v2.4 in their directory.
 Online builds require Android SDK apksigner; the legacy v2 parser is offline only.
 """
 from pathlib import Path
@@ -83,6 +83,9 @@ def check(prefix):
   assert not any('CodeSignature' in n for n in z.namelist())
   info=plistlib.loads(z.read(root+'Info.plist'))
   assert (info['CFBundleShortVersionString'],info['CFBundleVersion'])==(version,code)
+  if int(code)>=24:
+   assert info['CADisableMinimumFrameDurationOnPhone'] is True
+   assert 'Detail.bin' in assets
   assert (z.getinfo(root+'Hotpot').external_attr>>16)&0o111
   macho=z.read(root+'Hotpot');assert macho[:8]==bytes.fromhex('cffaedfe0c000001')
   offset=32;commands=[]

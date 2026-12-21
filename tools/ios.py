@@ -12,9 +12,9 @@ OUT = ROOT / "work" / "ios"
 OUT.mkdir(parents=True,exist_ok=True)
 TRIPLE = "arm64-apple-ios15.0"
 NAME = "Hotpot"
-GAME = ROOT / "Hotpot-v2.3.html"
-VERSION = "2.3.0"
-IPA = ROOT / "Hotpot-v2.3-unsigned.ipa"
+GAME = ROOT / "Hotpot-v2.4.html"
+VERSION = "2.4.0"
+IPA = ROOT / "Hotpot-v2.4-unsigned.ipa"
 ORIGIN, HOST, CLEAR = arena_origin()
 
 # Link-time export lists for the public APIs used by the host.
@@ -256,7 +256,8 @@ def info_dict():
         "CFBundleInfoDictionaryVersion":"6.0",
         "CFBundleDevelopmentRegion":"zh_CN",
         "CFBundleShortVersionString":VERSION,
-        "CFBundleVersion":"23",
+        "CFBundleVersion":"24",
+        "CADisableMinimumFrameDurationOnPhone":True,
         "CFBundlePackageType":"APPL",
         "CFBundleSupportedPlatforms":["iPhoneOS"],
         "MinimumOSVersion":"15.0",

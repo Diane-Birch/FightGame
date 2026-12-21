@@ -1,6 +1,13 @@
-# 一拳下锅 · 苍山擂台 2.3
+# 一拳下锅 · 苍山擂台 2.4
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
+
+## v2.4 · 高刷新率与对战界面
+
+- 1P 从左侧、2P 从右侧出场。交叉后，血条、头像、标识、胜场和状态一起换边。两人横向重叠时保留上次左右顺序，防止闪跳。只有自己脚下显示奥义光环。
+- 目标 120 FPS，实际取决于屏幕、系统、浏览器或 WebView 与 GPU。联机时钟旁显示最近一秒的绘制帧率和往返延迟。服务器每秒同步 60 次，每次计算两步物理；高刷客户端仅在画面上插值，不改变判定。
+- 3D 场景按帧耗时自动调节分辨率、模型细节和沸腾粒子，触控范围与界面清晰度独立。微信小游戏仍为单机模式。
+- 修改角色、擂台或看台模型后，在仓库根目录运行 `npm ci --prefix tools`、`node tools/lod.js` 重建 `mini/Detail.bin`，再运行 `node tools/pack.js`。日常打包使用仓库中已有的数据，无需安装模型工具。
 
 ## 云上擂台 · 跨端联机
 
@@ -30,8 +37,8 @@ node server/index.js 8787
 ## 试玩
 
 - 浏览器直接打开 Play.html，资源和脚本已内嵌，可离线运行。
-- iPhone 测试包为 Hotpot-v2.3-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
-- Android 测试包为 Hotpot-v2.3-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
+- iPhone 测试包为 Hotpot-v2.4-unsigned.ipa（ARM64，目标 iOS 15 及以上）。需要用自己的证书和描述文件签名后安装。构建和验证说明见 tools/ios-notes.md。尚未在 iPhone 真机上验证。
+- Android 测试包为 Hotpot-v2.4-test.apk。使用本地 WebView 渲染同一版游戏，测试签名，最低 API 26，目标 API 34。包名 studio.cangshan.hotpot.arena。与 v2.2 测试包可并存，设置和单机战绩独立。
 - 微信开发者工具选择小游戏，导入 mini 目录。当前为游客标识。正式预览或发布按目标账号配置真实小游戏 AppID。
 - 进入标题页可切换角色和难度。自由训练提供无限气力，陪练出局后自动归位。首页左上角可打开「游戏设置」「招式表」和「食材图鉴」。暂停时可以调节总声音和配乐。选项与战绩保存在设备本地，无需登录。
 
@@ -59,7 +66,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 ## 脚下的奥义光环
 
 - 角色脚下有 20 格红色光环。最亮的一格指向正前方，空能量时也有一圈亮边。移动、停步、转身时光环和角色保持一致，出招时指向本次攻击的方向。
-- 每格代表 5 点奥义。能量从正前方往两边同时积攒，白金色向两侧逐渐转为深琥珀色。未满一格的部分也会亮起。双方独立显示，光环会被身体自然遮挡。血条下方原有的能量条已移除。
+- 每格代表 5 点奥义。能量从正前方往两边同时积攒，白金色向两侧逐渐转为深琥珀色。未满一格的部分也会亮起。只显示自己脚下的光环，不显示对方的蓄力进度或满气提示。光环会被身体自然遮挡。血条下方原有的能量条已移除。
 - 满圈金光会缓慢明灭，周围有少量金色星光。按 I 或点「绝」即可释放，光环向外扩散一次。普通对局消耗能量后恢复红色，自由训练仍会自动补满。关闭「震屏与动效」保留渐变和进度，停用呼吸、星光和扩散。
 - 近景对照见 qa/v2.0/ChargeRing.png。上排从左到右为 0%、45%、100%，下排为向右 25%、向左 65%、背身 55%。这是游戏引擎按指定朝向和能量渲染的对照图。
 - Blender 工程在 models/ChargeRing.blend。第 1、20、52、86、112 帧分别预览空环、15%、50%、满环和释放后的材质。调整 Enamel 材质的 Golden falloff 色带后保存，在项目目录运行 `blender -b models/ChargeRing.blend --python-exit-code 2 -P tools/charge_ring.py` 导出 mini/ChargeRing.bin，再运行 `node tools/pack.js` 更新离线 HTML。给 Blender 命令追加 `-- --verify` 只校验导出，追加 `-- --build` 会按脚本重建工程。
@@ -269,7 +276,7 @@ node tools/audioqa.js
 node tools/mixcheck.js
 # 将示例地址改为实际联机服务的根网址。不要填宝塔管理地址。
 $env:HOTPOT_ORIGIN='https://arena.example.org'
-Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.3.html
+Copy-Item -LiteralPath Play.html -Destination Hotpot-v2.4.html
 python tools/ios.py
 .\tools\android.ps1
 python tools/source.py
@@ -279,9 +286,9 @@ python tools/source.py
 
 安卓构建脚本默认使用本机 Android Studio 的 JBR、ANDROID_HOME、build-tools 36.0.0 和 android-34。可通过 -Jdk 与 -Sdk 覆盖路径。脚本在 work/android 生成本地测试签名，正式发行需要单独配置受保护的签名。测试密钥未打包。换一台电脑重新生成测试签名后，可能无法直接覆盖旧包。
 
-## v2.3 验证范围
+## v2.4 验证范围
 
-- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.3`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
+- 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.4`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
 - Android 14 模拟器通过开房、加入、快速匹配及实际出招测试。未验证安卓和 iPhone 真机表现。iOS 包签名后还需验证 WKWebView 联机。
 - 两个平台使用同一 HOTPOT_ORIGIN；改地址后须重建安装包。示例域名仅作占位。HTTP 测试地址仅为该主机添加例外，正式环境建议改用 HTTPS/WSS。
 

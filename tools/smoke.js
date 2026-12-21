@@ -644,7 +644,45 @@ const feast=`
  }
  console.log('7 menu picks, 7 pauses, 7 retrials, interrupt, replay, stacks '+full+', reduced '+low+', dodge '+clipsSeen);
 `;
-for(let [name,s] of Object.entries({touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast})){
+const online=`
+ pref.audio=false;
+ for(const seat of [0,1]){
+  lobby();
+  receiveArena({type:'round',seat,skins:[1,1],scores:[1,0],round:2,seed:24,duration:60});
+  const [a,b]=duel.p,other=duel.p[1-seat];
+  other.chi=100;own().chi=37;
+  render(1/120);
+  check(a.x<0&&b.x>0&&leftSeat===0&&own().i===seat,'spawn and seat');
+  check(ringHistory.has(own())&&!ringHistory.has(other),'local meter only');
+  receiveArena({type:'go'});
+  const before=a.x;
+  receiveArena([[1,0,false],[-1,0,false]]);
+  const state=JSON.stringify(duel.p),after=a.x;
+  const draw=drawCharge;
+  let position;
+  drawCharge=(f,...rest)=>{position=f.x;draw(f,...rest)};
+  render(1/120);
+  check(after>before&&abs(position-(before+after)/2)<1e-7,'120 Hz halfway pose');
+  check(JSON.stringify(duel.p)===state,'unchanged simulation');
+  render(1/120);
+  check(position===after,'120 Hz confirmed pose');
+  drawCharge=draw;
+  a.x=1;b.x=-1;render(1/60);
+  check(hudRight(a.i)&&!hudRight(b.i)&&own().i===seat&&scores[0]===1,'swap bars not seats');
+  a.x=-.01;b.x=.01;render(1/60);
+  check(leftSeat===1,'overlap hysteresis');
+  event({type:'super',i:other.i});
+  render(1/60);
+  check(!ringHistory.has(other),'no remote meter flash');
+  for(let i=0;i<125;i++)pace(1/120);
+  check(quality.hz===120&&quality.fps===120,'120 Hz pacing');
+  const k=fit[2],width=ui.surface.width;
+  for(let i=0;i<70;i++)pace(1/30);
+  check(quality.tier===3&&fit[2]===k&&ui.surface.width===width,'adaptive resolution keeps touch targets');
+  home()
+ }
+`;
+for(let [name,s] of Object.entries({touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online})){
  const qa=`function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
  ${s}

@@ -24,6 +24,20 @@ public final class ArenaActivity extends Activity {
         super.onCreate(state);
         fullscreen();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Request the fastest mode up to 120 Hz without switching resolution.
+        android.view.Display display = getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode current = display.getMode();
+        float hz = 0f;
+        for (android.view.Display.Mode m : display.getSupportedModes()) {
+            if (m.getPhysicalWidth() == current.getPhysicalWidth() &&
+                m.getPhysicalHeight() == current.getPhysicalHeight() &&
+                m.getRefreshRate() <= 120.5f) hz = Math.max(hz, m.getRefreshRate());
+        }
+        if (hz > 60.5f) {
+            WindowManager.LayoutParams params = getWindow().getAttributes();
+            params.preferredRefreshRate = hz;
+            getWindow().setAttributes(params);
+        }
         game = new WebView(this);
         setContentView(game);
         game.setBackgroundColor(0xff251723);

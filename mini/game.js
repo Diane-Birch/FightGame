@@ -13,9 +13,43 @@ const mobile=wxMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)|
  navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
 const canvas=()=>wxMode?wx.createCanvas():document.createElement('canvas');
 const screen=wxMode?canvas():document.querySelector('#game');
-const gl=screen.getContext('webgl',{antialias:!androidView,alpha:false,preserveDrawingBuffer:false});
+const gl=screen.getContext('webgl',{antialias:!mobile,alpha:false,preserveDrawingBuffer:false});
 if(!gl)throw Error('需要支持 WebGL 的浏览器或设备');
 let fit,first=true,ui,bg,portrait=false,graphicsLost=false;
+// Scale only the 3D surface: the control layout and the HUD stay at 720 units.
+const quality={tier:mobile?1:0,elapsed:0,frames:0,fast:0,fps:0,hz:60,quick:0};
+if(wxMode&&wx.setPreferredFramesPerSecond){
+ try{wx.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
+}
+let display;
+function sizeScene(){
+ const {w,h,k,native}=display,r=min(native,[1.55,1.04,.85,.69][quality.tier]);
+ const width=Math.round(w*r/k),height=Math.round(h*r/k);
+ if(screen.width!==width)screen.width=width;
+ if(screen.height!==height)screen.height=height;
+ const gw=Math.round(W*r),gh=Math.round(H*r);
+ gl.viewport((width-gw)>>1,(height-gh)>>1,gw,gh)
+}
+function pace(dt){
+ const q=quality;
+ // Infer the actual callback ceiling, not the reported display capabilities.
+ if(dt>=.004&&dt<.0125){
+  if(++q.quick>=5)q.hz=max(q.hz,dt<.0097?120:90)
+ }else q.quick=0;
+ if(dt<=0||dt>.12||portrait||mode!=='play'||cut||duel.winner!==null){
+  q.elapsed=q.frames=q.fast=0;return
+ }
+ q.frames++;q.elapsed+=dt;
+ if(q.elapsed<1)return;
+ const ms=1000*q.elapsed/q.frames,prev=q.tier;
+ q.fps=Math.round(1000/ms);
+ const budget=1000/q.hz;
+ q.fast=ms<budget*1.055?q.fast+1:0;
+ if(ms>budget*1.14)q.tier=min(3,q.tier+(ms>budget*1.8?2:1));
+ else if(q.fast>=5){q.tier=max(mobile?1:0,q.tier-1);q.fast=0}
+ if(prev!==q.tier)sizeScene();
+ q.elapsed=q.frames=0
+}
 function resize(event){
  const info=wxMode?(wx.getWindowInfo?wx.getWindowInfo():wx.getSystemInfoSync()):window;
  const size=wxMode&&event&&event.size||info;
@@ -27,10 +61,9 @@ function resize(event){
  portrait=h>w;
  if(ui&&portrait)blur();
  W=2*Math.round(clamp(w/h,16/9,2.35)*360);C=W/2;
- const k=min(w/W,h/H),r=min(1.55,k*((wxMode?info.pixelRatio:devicePixelRatio)||1));
- screen.width=Math.round(w*r/k);screen.height=Math.round(h*r/k);
- const gw=Math.round(W*r),gh=Math.round(H*r);
- gl.viewport((screen.width-gw)>>1,(screen.height-gh)>>1,gw,gh);
+ const k=min(w/W,h/H);
+ display={w,h,k,native:k*((wxMode?info.pixelRatio:devicePixelRatio)||1)};
+ sizeScene();
  fit=[(w-W*k)/2,(h-H*k)/2,k];
  if(ui){
   if(editor&&editor.drag){arrange(currentPad(),editor.selected);editor.drag=null}
@@ -184,6 +217,8 @@ void main(){
  for(const k of ['cam','view','feet','shift','stage','flash','tm','heat','alphaPair','origin','cheek','knuckle','enchant'])loc[k]=uniform(k);
  loc.dentAxes=uniform('dentAxes');
  bg=layer(bg&&bg.surface);ui=layer(ui&&ui.surface);
+ if(detail.getUint32(0)!==0x4c4f4431)throw Error('Detail format');
+ cursor=4;
  red=model('Bolete');blue=model('Morel');pot=model('Hotpot');drum=null;
  drawGuard=guardRenderer();drawGallery=gallery();drawPhantoms=phantomRenderer();drawFeast=feastRenderer();drawCharge=ringRenderer();drawBoil=boilRenderer();
  first=true
@@ -218,7 +253,17 @@ function mul(a,b,out=new Float32Array(16)){
  for(let i=0;i<16;i+=4)for(let k=0;k<4;k++)out[i+k]=a[k]*b[i]+a[k+4]*b[i+1]+a[k+8]*b[i+2]+a[k+12]*b[i+3];
  return out;
 }
+// Detail.bin stores only alternate triangle indices, sharing all vertex buffers.
+const detail=new DataView(assetBytes('Detail.bin'));
+let cursor;
+function detailMesh(count){
+ const source=detail.getUint32(cursor,true),n=detail.getUint32(cursor+4,true);
+ if(source!==count)throw Error('Rebuild Detail.bin with node tools/lod.js');
+ cursor+=8+n*2;
+ return n?{bytes:new Uint8Array(detail.buffer,cursor-n*2,n*2),count:n,type:gl.UNSIGNED_SHORT}:null
+}
 function model(name){
+ const vao=gl.getExtension('OES_vertex_array_object');
  const b=assetBytes(name+'.glb');
  const len=new DataView(b).getUint32(12,true),j=JSON.parse(String.fromCharCode.apply(null,new Uint8Array(b,20,len)));
  const get=i=>{
@@ -227,15 +272,29 @@ function model(name){
  };
  const meshes=j.meshes.map(m=>{
   const p=m.primitives[0],idx=get(p.indices);
-  const elements=buffer(idx.bytes,gl.ELEMENT_ARRAY_BUFFER);
+  const lite=name==='Drum'?null:detailMesh(idx.count);
   const attrs=['POSITION','NORMAL','COLOR_0'].map(id=>{const a=get(p.attributes[id]);return {buf:buffer(a.bytes),type:a.type};});
+  function prepare(index){
+   const elements=buffer(index.bytes,gl.ELEMENT_ARRAY_BUFFER);
+   const layout=vao&&vao.createVertexArrayOES&&vao.createVertexArrayOES();
+   function bind(){
+    for(let i=0;i<3;i++){
+     gl.bindBuffer(gl.ARRAY_BUFFER,attrs[i].buf);
+     gl.enableVertexAttribArray(attributes[i]);
+     gl.vertexAttribPointer(attributes[i],i===2?4:3,attrs[i].type,i===2,0,0)
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements)
+   }
+   if(layout){vao.bindVertexArrayOES(layout);bind();vao.bindVertexArrayOES(null)}
+   return ()=>{
+    if(layout)vao.bindVertexArrayOES(layout);else bind();
+    gl.drawElements(gl.TRIANGLES,index.count,index.type,0)
+   }
+  }
+  const full=prepare(idx),compact=lite&&prepare(lite);
   return function(transform){
    gl.uniformMatrix4fv(M,false,transform);
-   for(let i=0;i<3;i++){
-    gl.bindBuffer(gl.ARRAY_BUFFER,attrs[i].buf);
-    gl.vertexAttribPointer(attributes[i],i===2?4:3,attrs[i].type,i===2,0,0)
-   }
-   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);gl.drawElements(gl.TRIANGLES,idx.count,idx.type,0);
+   if(compact&&quality.tier&&!cut&&mode!=='result')compact();else full()
   };
  });
  // Each node owns its scratch matrices. A child never overwrites its parent.
@@ -260,8 +319,8 @@ function model(name){
   if(rigid)gl.uniform4f(loc.cheek,...pose.dent)
  }
  const drawRig=(root,pose=neutral,hand=0)=>{
-  for(let k=0;k<3;k++)gl.enableVertexAttribArray(attributes[k]);
   visit(rootIndex,root,pose);
+  if(vao&&vao.bindVertexArrayOES)vao.bindVertexArrayOES(null);
   if(hand)return gloves[hand>0?0:1].world
  };
  drawRig.rig={};for(const n of nodes)drawRig.rig[n.part]=n;
@@ -573,7 +632,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  const scale=home?1.03:.97;
  expression(pose,f.hp,f.sore,hurt);
  gl.uniform1f(loc.flash,f.flash*4.8);
- gl.uniform2f(loc.alphaPair,alpha,superMove?.85:f.buff[6]?.12:f.chi>=100?.22+.11*sin(2*t):0);
+ gl.uniform2f(loc.alphaPair,alpha,superMove?.85:f.buff[6]?.12:f===own()&&f.chi>=100?.22+.11*sin(2*t):0);
  let root=mat(x,y,z,dir+spin,fall*sg*1.64-.08*hand*hurt,.17*sin(dash*PI)-.12*hurt,
   scale*(1+.06*hurt),scale*(1-.25*sin(PI*dash)-.065*wind-.09*hurt),scale);
  if(f.guard&&!home&&duel.winner===null){
@@ -637,8 +696,9 @@ function gallery(){
  const geom=Array.from({length:3},()=>{
   const count=data.getUint32(offset,true),n=data.getUint32(offset+4,true);offset+=8;
   const vertices=buffer(new Uint8Array(src,offset,count*20));offset+=count*20;
-  const indices=buffer(new Uint8Array(src,offset,n*2),gl.ELEMENT_ARRAY_BUFFER);offset+=n*2;
-  return {vertices,indices,n,seats:[]}
+  const lite=detailMesh(n);
+  const indices=buffer(lite?lite.bytes:new Uint8Array(src,offset,n*2),gl.ELEMENT_ARRAY_BUFFER);offset+=n*2;
+  return {vertices,indices,n:lite?lite.count:n,seats:[]}
  });
  const colors=['e63731','07968d','fd9428','4d79d2','9e55ce','ec5b92','74a33a','b86432'].map(hex=>[0,2,4].map(n=>parseInt(hex.slice(n,n+2),16)/255));
  while(offset<src.byteLength){
@@ -901,11 +961,18 @@ function boilRenderer(){
  batches[3].push([7,0,0,0,0,0,0],[10,0,0,0,0,0,0]);
  batches[4].push([6,0,0,0,0,0,0]);
  const packed=batches.map(group=>{
-  let n=0,m=0;
-  for(const [type] of group){n+=meshes[type].n;m+=meshes[type].m}
+  // A deterministic prefix keeps soup, bursts and large bubbles at every tier.
+  const seen=new Uint16Array(11),stride=[1,2,4,5,2,2];
+  const rank=group.map(item=>({item,skip:seen[item[0]]++%(stride[item[0]]||1)}));
+  rank.sort((a,b)=>a.skip-b.skip);
+  let n=0,m=0,compact=0;
+  for(const {item:[type],skip} of rank){
+   n+=meshes[type].n;m+=meshes[type].m;
+   if(!skip)compact+=meshes[type].m
+  }
   if(n>65535)throw Error('Boiling index range');
   const v=new Float32Array(n*14),ix=new Uint16Array(m);n=m=0;
-  for(const [type,x,z,r,phase,cycles,high] of group){
+  for(const {item:[type,x,z,r,phase,cycles,high]} of rank){
    const mesh=meshes[type];
    for(let j=0;j<mesh.n;j++){
     const a=(n+j)*14,b=j*7;
@@ -916,7 +983,7 @@ function boilRenderer(){
    for(const j of mesh.ids)ix[m++]=j+n;
    n+=mesh.n
   }
-  return {vb:buffer(v),ib:buffer(ix,gl.ELEMENT_ARRAY_BUFFER),m}
+  return {vb:buffer(v),ib:buffer(ix,gl.ELEMENT_ARRAY_BUFFER),m,compact}
  });
  const p=program(`
  attribute vec4 point,facet,site;
@@ -1048,7 +1115,7 @@ function boilRenderer(){
   const b=packed[i];
   gl.bindBuffer(gl.ARRAY_BUFFER,b.vb);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b.ib);
   for(let j=0;j<4;j++)gl.vertexAttribPointer(attr[j],j===3?2:4,gl.FLOAT,false,56,j*16);
-  gl.drawElements(gl.TRIANGLES,b.m,gl.UNSIGNED_SHORT,0)
+  gl.drawElements(gl.TRIANGLES,quality.tier?b.compact:b.m,gl.UNSIGNED_SHORT,0)
  }
  function draw(v,world,cover=false){
   if(cover&&(cut||!duel.food.length||!duel.food.some(d=>!d.toss&&d.age<popTime+.04)))return;
@@ -1066,7 +1133,7 @@ function boilRenderer(){
    if(d)gl.uniform3f(pocket,d.sx/stageScale,d.sz/stageScale,smooth(0,.13,d.age)*(1.-smooth(.34,.62,d.age)));
    else gl.uniform3f(pocket,0,0,0);
    gl.disable(gl.BLEND);gl.depthMask(true);batch(0);
-   if(!reduced)batch(1)
+   if(!reduced&&quality.tier<3)batch(1)
   }
   if(cover){
    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -1635,7 +1702,7 @@ function ringRenderer(){
  return (a,b,v)=>{
   if(duel.winner!==null||cut||!['play','intro','showcase','pause'].includes(mode))return;
   const t=duel.time;
-  // Tuck the rims in at close range so the two meters stay distinct.
+  // Tuck the local rim under its owner in close quarters.
   const size=clamp((hypot(a.x-b.x,a.z-b.z)-.024)/2.054,.77,1);
   gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -1643,8 +1710,8 @@ function ringRenderer(){
   gl.uniform2f(shift,v.sx/C,-v.sy/360);
   gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(ramp,0);
   for(const slot of attr)gl.enableVertexAttribArray(slot);
-  for(const f of duel.p){
-   const s=ringState(f,t);
+  {
+   const f=own(),s=ringState(f,t);
    gl.uniform4f(base,f.x,f.z,sin(s.dir),cos(s.dir));
    gl.uniform4f(level,s.units*.1,s.ready?1:0,s.pulse,s.flash);
    gl.depthMask(false);
@@ -1781,7 +1848,7 @@ function world(){
  gl.uniform2f(loc.origin,0,0);
  const ka=arenaKO(a),kb=arenaKO(b),pa=ka||a,pb=kb||b;
  gl.uniform4f(loc.feet,pa.x,pa.z,pb.x,pb.z);
- gl.uniform2f(loc.heat,flownOut(a)||ka&&ka.air?-1:a.chi/100,flownOut(b)||kb&&kb.air?-1:b.chi/100);
+ gl.uniform2f(loc.heat,flownOut(a)||ka&&ka.air?-1:0,flownOut(b)||kb&&kb.air?-1:0);
  gl.uniform2f(loc.alphaPair,1,0);gl.uniform1f(loc.flash,0);gl.uniform1f(loc.stage,1);
  pot(stageModel);gl.uniform1f(loc.stage,0);
  drawBoil(v,stageModel);
@@ -2339,7 +2406,7 @@ function event(e){
  else if(e.type==='block'&&!e.parry)sound('block',.63);
  else if(e.type==='rescue'){note(220,990,.29,.15,'triangle');note(4400,750,.36,.12,'noise')}
  else if(e.type==='super'){
-  ringState(duel.p[e.i],duel.time).cast=duel.time;
+  if(e.i===own().i)ringState(own(),duel.time).cast=duel.time;
   const boot=duel.p[e.i].skin;
   sound(boot?'wind':'flame',.69);
   if(boot){for(let i=0;i<3;i++){note(5500,370,.21,.11,'noise',.14+i*.104);note(490+i*178,1380,.19,.04,'sine',.14+i*.104)}}
@@ -2385,6 +2452,15 @@ let swipes={};
 // Online matches use the page origin. No credentials or persistent account.
 let net=null;
 const own=()=>duel.p[net?net.seat:0];
+// Position belongs to the current view; seat, score and inputs never change hands.
+let sideDuel,leftSeat=0;
+const hudRight=i=>i!==leftSeat;
+function alignHud(){
+ const [a,b]=duel.p;
+ const gap=project(b.x,b.y,b.z)[0]-project(a.x,a.y,a.z)[0];
+ if(sideDuel!==duel||abs(gap)>12)leftSeat=gap<0?1:0;
+ sideDuel=duel
+}
 function disconnect(){
  if(!net)return;
  const old=net;net=null;
@@ -2437,6 +2513,8 @@ function connectArena(type){
 }
 function receiveArena(m){
  if(Array.isArray(m)){
+  for(const f of duel.p)savePose(net.poses[f.i],f);
+  net.phase=0;
   duel.frame(m);
   for(const e of duel.events)if(e.type!=='end'&&(e.type!=='empty'||e.i===net.seat))event(e);
   duel.events.length=0;
@@ -2454,10 +2532,12 @@ function receiveArena(m){
   case 'round':
    Object.assign(net,{seat:m.seat,page:'fight',quit:false,vote:null,sig:null});
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
+   quality.fps=quality.elapsed=quality.frames=quality.fast=0;
+   net.poses=[{},{}];net.phase=1;
    duel=new Arena(m.skins,m.seed);duel.duration=m.duration;
    change('intro');music('start');break;
   case 'go':change('play');note(330,660,.24);break;
-  case 'sync':duel.restore(m.state);break;
+  case 'sync':duel.restore(m.state);net.phase=1;break;
   case 'score':
    scores=m.scores;done=m.done;net.page=done?'finished':'break';
    net.quit=false;net.resultAt=now;clear();
@@ -2566,7 +2646,7 @@ function arenaOverlay(){
  }
  if(mode==='intro'){
   text(C,275,round===1?'匹配成功':'第 '+round+' 局',64,gold,ink,11);
-  text(C,366,(net.seat?'右侧':'左侧')+' · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
+  text(C,366,(hudRight(net.seat)?'右侧':'左侧')+' · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
   return
  }
  if(net.page==='fight'){
@@ -2574,6 +2654,7 @@ function arenaOverlay(){
   const top=clamp(y,149,585);
   text(x,top-14,'我',18,cream,ink,5);
   poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
+  if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
   text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4);
   return
  }
@@ -2582,7 +2663,7 @@ function arenaOverlay(){
   text(C,295,duel.reason,67,gold,ink,12);return
  }
  panel(draw?'平 局':won?(done?'擂 主！':'拿下一局'):(done?'惜 败':'失去一局'),660,400);
- text(C,313,scores[net.seat]+'  :  '+scores[1-net.seat],70,gold,ink,7);
+ text(C,313,scores[leftSeat]+'  :  '+scores[1-leftSeat],70,gold,ink,7);
  text(C,385,done?(net.gone?'对手已离开':net.vote===net.seat?'等待对方同意':net.vote!==null?'对手想再来一场':'本场结束'):'下一局即将开始',22,cream);
  if(done){
   if(!net.gone&&net.vote!==net.seat)pill('again',C-129,475,229,66,'再战一场','red',26);
@@ -2809,7 +2890,7 @@ function panelMenu(){
  }else{
   const r=duel.winner,t=r<0?'平 局':done?(r===0?'擂 主 诞 生':'惜 败'):(r===0?'本局胜利':'本局落败');
   panel(t,600,pref.finishCam&&duel.finishShot?482:420);
-  text(C,306,scores[0]+'  :  '+scores[1],82,cream,'#6f2626',5);
+  text(C,306,scores[leftSeat]+'  :  '+scores[1-leftSeat],82,cream,'#6f2626',5);
   text(C,390,duel.reason+'     /     第 '+round+' 局     /     最高 '+stats+' 连击',21,gold);
   pill('home',C-144,493,178,59,'返回首页');
   pill('start',C+96,491,238,68,done?'再来一场':r<0?'加赛':'下一局','red',29);
@@ -2854,7 +2935,7 @@ function taste(k){
 }
 function buffet(f){
  if(duel.winner!==null)return;
- const s=f.i?-1:1;let x=f.i?W-137:137;
+ const right=hudRight(f.i),s=right?-1:1;let x=right?W-137:137;
  const info=f.flavour,age=info?duel.time-info.at:Infinity;
  let shown=0;
  for(let i=0;i<7;i++){
@@ -2862,7 +2943,7 @@ function buffet(f){
   if(!left&&!flash)continue;
   const col=dishes[i][3],end=x+s*76;
   const inc=flash?(i===3?info.hp:Math.round(info.chi)):0;
-  const label=left?dishes[i][4]+' '+Math.ceil(left):inc?'+'+inc:'已满';
+  const label=left?dishes[i][4]+' '+Math.ceil(left):i===4&&f!==own()?'回气':inc?'+'+inc:'已满';
   const y=shown>=3?207:160;
   box(min(x,end)-19,y-18,112,38,18,'#281323e9',col,1.8);
   menuIcon(i,x,y,43);text(x+49*s,y,label,18,cream);
@@ -2871,7 +2952,7 @@ function buffet(f){
  }
  if(f.eat||age<1.02){
   const k=f.eat?f.eat.k:info.k,[name,label,,col]=dishes[k];
-  const X=f.i?W-193:193,Y=shown>3?255:shown?210:161;
+  const X=right?W-193:193,Y=shown>3?255:shown?210:161;
   const tag=f.eat?'吃'+name:label;
   box(X-77,Y-18,154,36,18,'#351a26f2',col,2);
   menuIcon(k,X-53,Y,38);text(X+14,Y,tag,19,col);
@@ -2911,7 +2992,7 @@ function dinnerCall(){
  }
 }
 function gauge(f){
- let right=f.i,skin=f.skin,b=skin===1,s=right?-1:1,x=right?W-82:82,y=73;
+ let right=hudRight(f.i),skin=f.skin,b=skin===1,s=right?-1:1,x=right?W-82:82,y=73;
  c.save();c.translate(x,y);c.scale(s,1);
  const w=min(C-248,548),p=f.hp/MAX_HP;
  box(12,-20,w+7,37,14,'#40202b',gold,3);
@@ -2927,7 +3008,7 @@ function gauge(f){
  if(thumb){c.translate(x,y);c.scale(s*(b?-1:1),1);c.drawImage(thumb,-53,-51,106,106)}
  c.restore();
  const align=right?'right':'left';
- text(x+s*59,33,hero[skin]+'   '+(net?(right===net.seat?'我方':'对手'):(right?'CPU':'玩家')),22,cream,ink,4,align);
+ text(x+s*59,33,hero[skin]+'   '+(net?(f.i===net.seat?'我方':'对手'):(f.i?'CPU':'玩家')),22,cream,ink,4,align);
  if(!duel.training&&f.lifeline&&f.hp>35){
   const ax=x+s*229;
   for(let j=-1;j<=1;j++)line([[ax+9*j,41],[ax+9*j+3,34],[ax+9*j-2,28],[ax+9*j,22]],'#ffe892',3)
@@ -3339,7 +3420,7 @@ function effects(){
    c.restore()
   }
   if(e.type==='super'&&age<.86&&mode!=='showcase'){
-   const d=e.i?-1:1,h=e.skin?'#47ffe9':'#ffbd42',swipe=smooth(0,.112,age);
+   const d=hudRight(e.i)?-1:1,h=e.skin?'#47ffe9':'#ffbd42',swipe=smooth(0,.112,age);
    const bg=e.skin?'#073d70':'#90111d';
    c.save();c.translate(C-d*(C-226)-d*154*(1-swipe),149);c.transform(1,-.044,-.16,1,0,0);
    c.globalAlpha=swipe*(1-smooth(.53,.86,age));
@@ -3351,7 +3432,7 @@ function effects(){
   }
  }
  for(let f of duel.p)if(f.combo>=2&&f.comboTime>0){
-  let x=f.i?W-142:142;
+  let x=hudRight(f.i)?W-142:142;
   c.save();c.translate(x,202);c.rotate(-.113);
   const s=1+.3*sat((f.comboTime-.97)*5);c.scale(s,s);
   text(-31,0,String(f.combo),71,gold,ink,8);text(22,4,'连击',29,cream,ink,6);c.restore()
@@ -3601,9 +3682,39 @@ function update(dt){
  }else duel.fxTime+=dt;
  fx=fx.filter(e=>now-e.born<1.5);
 }
+// The server confirms one pair of inputs per 1/60 s. A 120 Hz screen can
+// present the half step too. Interpolate only visual fields and restore them
+// before accepting any input, snapshot or physics tick.
+function savePose(p,f){
+ p.x=f.x;p.y=f.y;p.z=f.z;p.walk=f.walk;p.dir=f.dir;
+ p.attack=f.atk;p.age=f.atk&&f.atk.age
+}
+const confirmed=[{},{}];
 function render(dt){
  if(graphicsLost)return;
+ if(!net||mode!=='play'||net.page!=='fight'||duel.winner!==null||net.phase>=1)return paint(dt);
+ const phase=net.phase=min(1,net.phase+dt*60);
+ if(phase>=1)return paint(dt);
+ for(const f of duel.p){
+  const p=net.poses[f.i];
+  savePose(confirmed[f.i],f);
+  f.x=mix(p.x,f.x,phase);f.y=mix(p.y,f.y,phase);f.z=mix(p.z,f.z,phase);
+  f.walk=mix(p.walk,f.walk,phase);
+  const angle=f.dir-p.dir;
+  f.dir=p.dir+atan2(sin(angle),cos(angle))*phase;
+  if(f.atk&&p.attack===f.atk)f.atk.age=mix(p.age,f.atk.age,phase)
+ }
+ try{paint(dt)}finally{
+  for(const f of duel.p){
+   const p=confirmed[f.i];
+   f.x=p.x;f.y=p.y;f.z=p.z;f.walk=p.walk;f.dir=p.dir;
+   if(f.atk)f.atk.age=p.age
+  }
+ }
+}
+function paint(dt){
  setCamera(dt);
+ alignHud();
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
  bg.draw(first,cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):0);world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();overlay();if(wxMode)ui.draw(true);first=false
@@ -3629,7 +3740,7 @@ function frame(ms){
   // redraw every mesh on each high-refresh callback while the match is idle.
   if(!still||dirty||first||ms<lastPaint||ms-lastPaint>=200){
    dirty=false;lastPaint=ms;
-   const dt=last?clamp((ms-last)/1000,0,.12):0;last=ms;update(dt);render(dt)
+   const dt=last?clamp((ms-last)/1000,0,.12):0;pace(dt);last=ms;update(dt);render(dt)
   }
  }
  requestAnimationFrame(frame)

@@ -13,8 +13,8 @@ class KeyboardEvent{constructor(type,e){this.type=type;this.code=e.code}preventD
 const voice=()=>stub({gain:stub(),playbackRate:stub(),frequency:stub(),start:finite});
 class AudioContext{constructor(){this.currentTime=0;this.sampleRate=48000;this.createGain=this.createOscillator=this.createBufferSource=this.createBiquadFilter=voice}
  createBuffer(c,n){let a=new Float32Array(n);return {getChannelData:()=>a}}}
-for(const name of process.argv.slice(2).length?process.argv.slice(2):['keys','arts','touch','layout','audio','timing','gestures','arena','victory','feast']){
- const listeners={},store={},ctx={console,innerWidth:1030,innerHeight:663,devicePixelRatio:1,atob,Image,HTMLImageElement:Image,
+for(const name of process.argv.slice(2).length?process.argv.slice(2):['keys','arts','touch','layout','audio','timing','gestures','arena','victory','feast','online']){
+ const listeners={},store={},ctx={console,clearInterval:noop,innerWidth:1030,innerHeight:663,devicePixelRatio:1,atob,Image,HTMLImageElement:Image,
  navigator:{maxTouchPoints:0},document:{createElement:canvas,querySelector:canvas,body:{appendChild:noop},addEventListener:noop},
  localStorage:{getItem:k=>store[k],setItem:(k,v)=>store[k]=v},KeyboardEvent,AudioContext,
  addEventListener:(k,f)=>listeners[k]=f,dispatchEvent:e=>listeners[e.type]?.(e),requestAnimationFrame:noop};

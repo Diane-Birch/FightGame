@@ -45,7 +45,7 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
  advance();seen('自由训练');
  if(!baseline)assert(![...labels].some(v=>/undefined|NaN|null|oops/.test(v)),'corrupt storage surfaced in UI');
- assert.equal(images.length,baseline?3:4);assert.equal(files.length,wxMode?(baseline?7:14):0);
+ assert.equal(images.length,baseline?3:4);assert.equal(files.length,wxMode?(baseline?7:15):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
   seen('游戏设置');tap(127,57);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
@@ -67,7 +67,7 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
  handlers.webglcontextlost({preventDefault:noop});const stopped=draws;
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');
- assert.equal(screens,wxMode?0:1);assert.equal(files.length,wxMode?22:0);
+ assert.equal(screens,wxMode?0:1);assert.equal(files.length,wxMode?23:0);
   for(const name of ['ChargeRing.bin','Boiling.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
  tap(640,387);advance();seen('持防');
  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}
