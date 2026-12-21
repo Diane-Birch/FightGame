@@ -2,6 +2,8 @@
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
 
+首次开发请先看[环境安装与测试](docs/environment.md)、[分支协作与提交](CONTRIBUTING.md)和 [Codex 开发约定](AGENTS.md)。Windows x64 在项目根目录依次运行 `.\dev.cmd setup`、`.\dev.cmd test`、`.\dev.cmd start`。
+
 ## v2.5.1 · 出招优先
 
 - 单机和联机均可用轻拳、重拳或可用的闪避打断进食。按下后直接出招，放弃本次食材，不回血、不回气、不叠加效果，也不会将食材丢回场内。已经生效的其他增益不受影响。
@@ -33,12 +35,12 @@
 
 ### 本地开发
 
-安装 Node.js 22，在仓库根目录执行：
+按[环境说明](docs/environment.md)准备 Node.js 22.24.0 和 npm 10.9.4。已配置对应系统版本时，可在仓库根目录执行以下命令（最后一条默认监听所有网卡）：
 
 ```sh
 npm ci --prefix server --ignore-scripts
 node tools/pack.js
-npm test --prefix server
+npm test
 node server/index.js 8787
 ```
 
