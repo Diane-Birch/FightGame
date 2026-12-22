@@ -7,7 +7,7 @@ const read=n=>fs.readFileSync(root+'/'+n,'utf8'),noop=()=>{};
 const stub=x=>new Proxy(x,{get:(o,k)=>k in o?o[k]:noop});
 for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const wxMode=host!=='offline';
- const handlers={},images=[],files=[],labels=new Set();
+ const handlers={},images=[],files=[],labels=new Set(),layers=[];
  let queue=[],draws=0,clock=0,screens=0;
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
@@ -38,7 +38,12 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   for(const e of ['TouchStart','TouchMove','TouchEnd','TouchCancel','Hide','Show','WindowResize'])ctx.wx['on'+e]=fn=>bind(e,fn);
   if(host==='tt'){
    ctx.tt=ctx.wx;delete ctx.wx;
-   ctx.tt.getSystemInfoSync=ctx.tt.getWindowInfo;delete ctx.tt.getWindowInfo;
+   ctx.tt.getSystemInfoSync=()=>({windowWidth:1280,windowHeight:720,pixelRatio:bad?3:1.5});
+   delete ctx.tt.getWindowInfo;
+   ctx.tt.createCanvas=()=>{
+    if(!n++)return screen;
+    const layer=canvas();layers.push(layer);return layer
+   };
    ctx.tt.getMenuButtonBoundingClientRect=()=>({left:1160});
    delete ctx.document;delete ctx.navigator;
   }
@@ -63,6 +68,19 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
   seen('游戏设置');tap(127,57);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
+  if(host==='tt'){
+   const height=bad?1200:1080;
+   const verify=()=>{
+    assert.equal(screen.height,height);
+    assert.equal(screen.width,Math.round(height*16/9));
+    assert.equal(layers.length,2);
+    for(const layer of layers)assert.deepEqual([layer.width,layer.height],[screen.width,height])
+   };
+   verify();seen('画质 · 高清');tap(640,596);advance();seen('画质 · 流畅');
+   assert.equal(screen.height,749);assert.equal(layers[1].height,720);
+   tap(640,596);advance();seen('画质 · 流畅');
+   tap(680,596);advance();verify();handlers.WindowResize();advance();verify()
+  }
   tap(870,180);advance();seen('跳过特写，普通攻击击倒，奥义击飞');
   tap(870,336);advance();seen('震屏关闭时暂停慢放，保留你的选择');
   tap(870,336);advance();tap(870,180);advance();seen('决胜时播放特写，结算后可以回看');

@@ -20,18 +20,24 @@ const screen=miniMode?canvas():document.querySelector('#game');
 const gl=screen.getContext('webgl',{antialias:!mobile,alpha:false,preserveDrawingBuffer:false});
 if(!gl)throw Error('需要支持 WebGL 的浏览器或设备');
 let fit,first=true,ui,bg,portrait=false,graphicsLost=false;
-// Scale only the 3D surface: the control layout and the HUD stay at 720 units.
+// Touch coordinates always use 720 logical units. Douyin composites all layers
+// into one canvas, so keep its pixel grid stable while adapting mesh detail.
+const pref=loadSettings();
+let hd=douyin&&pref.hd;
+const textureLimit=douyin?gl.getParameter(gl.MAX_TEXTURE_SIZE)||2688:2688;
 const quality={tier:mobile?1:0,elapsed:0,frames:0,fast:0,fps:0,hz:60,quick:0};
 if(miniMode&&platform.setPreferredFramesPerSecond){
  try{platform.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
 }
 let display;
 function sizeScene(){
- const {w,h,k,native}=display,r=min(native,[1.55,1.04,.85,.69][quality.tier]);
+ const {w,h,k,native}=display;
+ const r=hd?min(native,1200/H,2688/W,textureLimit/W):min(native,[1.55,1.04,.85,.69][quality.tier]);
  const width=Math.round(w*r/k),height=Math.round(h*r/k);
  if(screen.width!==width)screen.width=width;
  if(screen.height!==height)screen.height=height;
  const gw=Math.round(W*r),gh=Math.round(H*r);
+ display.layerW=hd?gw:W;display.layerH=hd?gh:H;
  gl.viewport((width-gw)>>1,(height-gh)>>1,gw,gh)
 }
 function pace(dt){
@@ -51,7 +57,7 @@ function pace(dt){
  q.fast=ms<budget*1.055?q.fast+1:0;
  if(ms>budget*1.14)q.tier=min(3,q.tier+(ms>budget*1.8?2:1));
  else if(q.fast>=5){q.tier=max(mobile?1:0,q.tier-1);q.fast=0}
- if(prev!==q.tier)sizeScene();
+ if(!hd&&prev!==q.tier)sizeScene();
  q.elapsed=q.frames=0
 }
 function resize(event){
@@ -66,7 +72,8 @@ function resize(event){
  if(ui&&portrait)blur();
  W=2*Math.round(clamp(w/h,16/9,2.35)*360);C=W/2;
  const k=min(w/W,h/H);
- display={w,h,k,native:k*((miniMode?info.pixelRatio:devicePixelRatio)||1)};
+ const ratio=miniMode?info.pixelRatio:devicePixelRatio;
+ display={w,h,k,native:k*(Number.isFinite(ratio)&&ratio>0?ratio:1)};
  sizeScene();
  fit=[(w-W*k)/2,(h-H*k)/2,k];
  if(douyin&&platform.getMenuButtonBoundingClientRect){
@@ -78,7 +85,7 @@ function resize(event){
  if(ui){
   if(editor&&editor.drag){arrange(currentPad(),editor.selected);editor.drag=null}
   buttons=[];clear();
-  for(let layer of [bg,ui]){layer.surface.width=W;layer.surface.height=H}
+  for(const layer of [bg,ui])sizeLayer(layer.surface);
   if(!miniMode)placeOverlay()
  }
  first=true;
@@ -234,8 +241,14 @@ void main(){
  first=true
 }
 function buffer(data,target=gl.ARRAY_BUFFER){let b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);return b;}
+function sizeLayer(a){
+ a.width=display.layerW;a.height=display.layerH;
+ const ctx=a.getContext('2d');
+ if(hd)ctx.scale(a.width/W,a.height/H);
+ return ctx
+}
 function layer(a=canvas()){
- a.width=W;a.height=H;const ctx=a.getContext('2d'),tex=gl.createTexture();
+ const ctx=sizeLayer(a),tex=gl.createTexture();
  gl.bindTexture(gl.TEXTURE_2D,tex);
  for(const id of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,id,gl.CLAMP_TO_EDGE);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -249,7 +262,7 @@ function layer(a=canvas()){
  }};
 }
 // WebView and desktop browsers can composite the transparent HUD directly.
-// wx has one visible canvas, so the HUD is uploaded there as a texture.
+// Mini games have one visible canvas, so the HUD is uploaded as a texture.
 function placeOverlay(){
  const el=ui.surface;
  const [x,y,k]=fit;
@@ -1882,9 +1895,10 @@ function world(){
 let c=ui.ctx;
 const ink='#482228',gold='#ffe49d',cream='#fff6db';
 const redInk='#bf3424',teal='#087d7a',palette=['#ff6034','#18d4c6'];
-const read=()=>{try{return JSON.parse(miniMode?platform.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}};
+function read(){try{return JSON.parse(miniMode?platform.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}}
 function loadSettings(){
  const raw=read(),settings={skin:0,level:1,audio:true,music:true,reduce:false,slowMo:true,finishCam:true,played:0,wins:0,best:0};
+ if(douyin)settings.hd=raw?.hd!==false;
  // A partially written settings record must not give the CPU a NaN speed.
  if(!raw||typeof raw!=='object')return settings;
  for(const k of ['reduce','audio','music','slowMo','finishCam'])if(typeof raw[k]==='boolean')settings[k]=raw[k];
@@ -1895,7 +1909,6 @@ function loadSettings(){
  if(raw.pad&&typeof raw.pad==='object'&&!Array.isArray(raw.pad))settings.pad=raw.pad;
  return settings
 }
-const pref=loadSettings();
 function save(){try{const s=JSON.stringify(pref);if(miniMode)platform.setStorageSync('pot2',s);else localStorage.setItem('pot2',s)}catch(_){}}
 let reduced=pref.reduce,mode='home',now=0,last=0,kick=0,duel,fx=[],keys={},fingers={},stick=null,buttons=[],timeIn=0;
 let pausedAt=0,lastPaint=-Infinity,dirty=true;
@@ -2716,6 +2729,7 @@ function clear(){
 function defending(){return !!keys.KeyU||Object.values(fingers).includes('guard')}
 let resultPlayers=null;
 function change(to){
+ if(douyin&&to==='home'&&quality.tier!==1){quality.tier=1;sizeScene()}
  dirty=true;mode=to;timeIn=0;buttons=[];clear();mixLevels();
  // The deciding simulation tick is immutable during the cutaway. Settle only
  // the display poses so the winning glove, flash and jump never freeze in UI.
@@ -2765,6 +2779,11 @@ function action(id){
   return
  }
  if(id==='settings'&&mode==='home'){change('settings');return}
+ if(douyin&&mode==='settings'&&id==='quality'){
+  hd=pref.hd=!hd;save();
+  sizeScene();sizeLayer(bg.surface);sizeLayer(ui.surface);
+  first=true;reportedMode=null;return
+ }
  if(mode!=='settings'&&['finishCam','slow','motion'].includes(id))return;
  if(id==='finishCam'){pref.finishCam=!pref.finishCam;save();return}
  if(id==='slow'){
@@ -2913,8 +2932,14 @@ function settingsPanel(){
  option('motion',336,'震屏与动效','关闭可减少画面晃动、闪避翻转和残影',!reduced);
  option('audio',414,'总声音','控制打击音效、按键提示音和配乐',pref.audio);
  option('music',492,'背景配乐',pref.audio?'对战和结算时播放背景音乐':'总声音已关，开启后恢复配乐设置',pref.music);
- pill('layout',C-148,596,245,60,'按键布局','paper',24);
- pill('back',C+140,596,274,64,'完 成','red',27)
+ if(douyin){
+  pill('layout',C-212,596,192,60,'按键布局','paper',24);
+  pill('quality',C,596,200,60,hd?'画质 · 高清':'画质 · 流畅','teal',23);
+  pill('back',C+212,596,192,60,'完 成','red',27)
+ }else{
+  pill('layout',C-148,596,245,60,'按键布局','paper',24);
+  pill('back',C+140,596,274,64,'完 成','red',27)
+ }
 }
 function panelMenu(){
  if(mode==='pause'){
@@ -3586,6 +3611,7 @@ function resolveGuardSwipe(id){
   delete swipes[id];action('jab')
  }
 }
+let lastSettingTap=null;
 function pointer(id,x,y,kind){
  if(portrait||hidden||graphicsLost)return;
  if(kind!==0)dirty=true;
@@ -3616,6 +3642,12 @@ function pointer(id,x,y,kind){
    return
   }
   const b=buttons.find(b=>abs(X-b.x)<b.w/2+3&&abs(Y-b.y)<b.h/2+3);
+  // A repeated delivery after the settings redraw can hit the home button below.
+  if(douyin&&b){
+   const prev=lastSettingTap,ms=Date.now();
+   if(prev&&ms-prev.ms<250&&abs(prev.x-X)<12&&abs(prev.y-Y)<12)return;
+   lastSettingTap=mode==='settings'&&(b.id==='quality'||b.id==='back')?{ms,x:X,y:Y}:null
+  }
   if(b){fingers[id]=b.id;note(522,670,.095);action(b.id);return}
   if(mode!=='play'||duel.winner!==null||net&&net.quit)return;
   const items=currentPad(),base=items[0],i=closestPad(items,X,Y);
@@ -3801,7 +3833,8 @@ if(!miniMode)window.hotpotBack=()=>{
 function frame(ms){
  if(douyin&&mode!==reportedMode){
   reportedMode=mode;
-  console.log('[Hotpot] mode='+mode+' training='+!!(duel&&duel.training)+' audio='+!!context);
+  console.log('[Hotpot] mode='+mode+' training='+!!(duel&&duel.training)+' audio='+!!context+
+   ' hd='+hd+' screen='+screen.width+'x'+screen.height+' ui='+ui.surface.width+'x'+ui.surface.height);
  }
  if(!hidden&&!graphicsLost){
   warmSound();
