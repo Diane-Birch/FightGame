@@ -19,9 +19,10 @@
 在安全桌面更新配置后，确认 DB_NAME 已取消注释。等没有玩家对战时，在管理员 PowerShell 里运行以下命令。重启会清空在线房间和登录会话。
 
 ```powershell
-Stop-ScheduledTask -TaskName FightGameAPI
-Start-ScheduledTask -TaskName FightGameAPI
-Get-ScheduledTask -TaskName FightGameAPI,FightGameHTTPS | Select-Object TaskName,State
+schtasks.exe /End /TN FightGameAPI
+schtasks.exe /Run /TN FightGameAPI
+schtasks.exe /Query /TN FightGameAPI
+schtasks.exe /Query /TN FightGameHTTPS
 curl.exe -sS https://game.3feather.cn/health
 curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn/cloud/login
 ```
