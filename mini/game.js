@@ -8,19 +8,22 @@ let W=1280,H=720,C=640;
 const PI=Math.PI,T=PI*2,{max,min,cos,sin,exp,abs}=Math;
 const stageScale=R/4.08,stageModel=mat(0,0,0,0,0,0,stageScale,1,stageScale);
 const clamp=(v,l,h)=>min(h,max(l,v)),sat=x=>clamp(x,0,1),mix=(l,r,t)=>l+(r-l)*t;
-const wxMode=typeof wx!=='undefined'&&typeof wx.createCanvas==='function';
-const androidView=!wxMode&&/Android/i.test(navigator.userAgent);
-const mobile=wxMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+const douyin=typeof tt!=='undefined'&&typeof tt.createCanvas==='function';
+const platform=douyin?tt:typeof wx!=='undefined'?wx:null;
+const miniMode=!!(platform&&platform.createCanvas);
+let reportedMode,menuInset=0;
+const androidView=!miniMode&&/Android/i.test(navigator.userAgent);
+const mobile=miniMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)||
  navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
-const canvas=()=>wxMode?wx.createCanvas():document.createElement('canvas');
-const screen=wxMode?canvas():document.querySelector('#game');
+const canvas=()=>miniMode?platform.createCanvas():document.createElement('canvas');
+const screen=miniMode?canvas():document.querySelector('#game');
 const gl=screen.getContext('webgl',{antialias:!mobile,alpha:false,preserveDrawingBuffer:false});
 if(!gl)throw Error('需要支持 WebGL 的浏览器或设备');
 let fit,first=true,ui,bg,portrait=false,graphicsLost=false;
 // Scale only the 3D surface: the control layout and the HUD stay at 720 units.
 const quality={tier:mobile?1:0,elapsed:0,frames:0,fast:0,fps:0,hz:60,quick:0};
-if(wxMode&&wx.setPreferredFramesPerSecond){
- try{wx.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
+if(miniMode&&platform.setPreferredFramesPerSecond){
+ try{platform.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
 }
 let display;
 function sizeScene(){
@@ -52,9 +55,9 @@ function pace(dt){
  q.elapsed=q.frames=0
 }
 function resize(event){
- const info=wxMode?(wx.getWindowInfo?wx.getWindowInfo():wx.getSystemInfoSync()):window;
- const size=wxMode&&event&&event.size||info;
- let w=wxMode?size.windowWidth:innerWidth,h=wxMode?size.windowHeight:innerHeight;
+ const info=miniMode?(platform.getWindowInfo?platform.getWindowInfo():platform.getSystemInfoSync()):window;
+ const size=miniMode&&event&&event.size||info;
+ let w=miniMode?size.windowWidth:innerWidth,h=miniMode?size.windowHeight:innerHeight;
  if(!(w>0&&h>0&&Number.isFinite(w+h))){
   if(fit)return;
   w=1280;h=720
@@ -63,14 +66,20 @@ function resize(event){
  if(ui&&portrait)blur();
  W=2*Math.round(clamp(w/h,16/9,2.35)*360);C=W/2;
  const k=min(w/W,h/H);
- display={w,h,k,native:k*((wxMode?info.pixelRatio:devicePixelRatio)||1)};
+ display={w,h,k,native:k*((miniMode?info.pixelRatio:devicePixelRatio)||1)};
  sizeScene();
  fit=[(w-W*k)/2,(h-H*k)/2,k];
+ if(douyin&&platform.getMenuButtonBoundingClientRect){
+  try{
+   const box=platform.getMenuButtonBoundingClientRect();
+   if(box&&box.left>0)menuInset=clamp(W-(box.left-fit[0])/k,0,170)
+  }catch(_){}
+ }
  if(ui){
   if(editor&&editor.drag){arrange(currentPad(),editor.selected);editor.drag=null}
   buttons=[];clear();
   for(let layer of [bg,ui]){layer.surface.width=W;layer.surface.height=H}
-  if(!wxMode)placeOverlay()
+  if(!miniMode)placeOverlay()
  }
  first=true;
 }
@@ -387,8 +396,8 @@ function setCamera(dt){
 }
 const files={};
 function picture(key){
- const o=wxMode?wx.createImage():new Image();
- o.onload=()=>{files[key]=o;first=true};o.src=wxMode?key:window.pack[key];
+ const o=miniMode?platform.createImage():new Image();
+ o.onload=()=>{files[key]=o;first=true};o.src=miniMode?key:window.pack[key];
 }
 for(const k of ['Dali.jpg','Bolete.png','Morel.png','Menu.png'])picture(k);
 function background(c){
@@ -684,7 +693,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
 // Blender-exported stands, two shared fan rigs and 45 seat transforms.
 // The same buffers support instanced WebGL and devices without the extension.
 function assetBytes(file){
- if(wxMode)return wx.getFileSystemManager().readFileSync(file);
+ if(miniMode)return platform.getFileSystemManager().readFileSync(file);
  const bytes=atob(window.pack[file]),out=new Uint8Array(bytes.length);
  for(let i=0;i<bytes.length;i++)out[i]=bytes.charCodeAt(i);
  return out.buffer
@@ -1733,7 +1742,7 @@ function ringRenderer(){
 }
 
 buildGraphics();
-if(!wxMode){document.body.appendChild(ui.surface);placeOverlay()}
+if(!miniMode){document.body.appendChild(ui.surface);placeOverlay()}
 const apparitions=[];
 const sparks=[],wakes=[];
 // Use the very same GLB socket that was submitted for this frame. Sampling
@@ -1873,7 +1882,7 @@ function world(){
 let c=ui.ctx;
 const ink='#482228',gold='#ffe49d',cream='#fff6db';
 const redInk='#bf3424',teal='#087d7a',palette=['#ff6034','#18d4c6'];
-const read=()=>{try{return JSON.parse(wxMode?wx.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}};
+const read=()=>{try{return JSON.parse(miniMode?platform.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}};
 function loadSettings(){
  const raw=read(),settings={skin:0,level:1,audio:true,music:true,reduce:false,slowMo:true,finishCam:true,played:0,wins:0,best:0};
  // A partially written settings record must not give the CPU a NaN speed.
@@ -1887,23 +1896,23 @@ function loadSettings(){
  return settings
 }
 const pref=loadSettings();
-function save(){try{const s=JSON.stringify(pref);if(wxMode)wx.setStorageSync('pot2',s);else localStorage.setItem('pot2',s)}catch(_){}}
+function save(){try{const s=JSON.stringify(pref);if(miniMode)platform.setStorageSync('pot2',s);else localStorage.setItem('pot2',s)}catch(_){}}
 let reduced=pref.reduce,mode='home',now=0,last=0,kick=0,duel,fx=[],keys={},fingers={},stick=null,buttons=[],timeIn=0;
 let pausedAt=0,lastPaint=-Infinity,dirty=true;
 let scores=[0,0],round=1,done=false,stats=0,pausedFrom='',hidden=false,context=null,noise=null;
 const hero=['牛肝菌','羊肚菌'],skill=['赤焰幻影拳','苍岚无影腿'],levels=['新手','进阶','高手'];
-const bank=new Bank(wxMode?null:window.pack.sounds);
+const bank=new Bank(miniMode?null:window.pack.sounds);
 let mixer=null,bankReady=false;
 function warmSound(){
  if(!pref.audio||bankReady||hidden)return;
- bankReady=bank.warm(!wxMode||mode==='play'||mode==='cinema'?1:4)
+ bankReady=bank.warm(!miniMode||mode==='play'||mode==='cinema'?1:4)
 }
 function audioOn(){
  if(!pref.audio)return;
  try{
   if(context&&context.state==='closed'){if(mixer)mixer.stopVoices(false);context=null;mixer=null;noise=null}
   if(!context){
-   context=wxMode?wx.createWebAudioContext():new (window.AudioContext||window.webkitAudioContext)();
+   context=douyin?platform.getAudioContext():miniMode?platform.createWebAudioContext():new (window.AudioContext||window.webkitAudioContext)();
    noise=context.createBuffer(1,context.sampleRate*.45|0,context.sampleRate);
    const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   }
@@ -2824,9 +2833,9 @@ function topTools(){
  pill('menuBook',127,190,194,48,'食材图鉴','teal',21);
  pill('settings',127,57,194,55,'游戏设置','paper',23);
  pill('help',127,125,194,49,'招式表','dark',21);
- pill('arts',W-127,57,194,55,'奥义演示','red',22);
- pill('demo',W-127,125,194,49,'特写预览','teal',21);
- if(!wxMode){
+ pill('arts',W-127-menuInset,57,194,55,'奥义演示','red',22);
+ pill('demo',W-127-menuInset,125,194,49,'特写预览','teal',21);
+ if(!miniMode){
   pill('online',W-127,191,201,55,'联机对战','red',24);
   star(W-207,191,10,gold);star(W-47,191,10,gold)
  }
@@ -3217,7 +3226,7 @@ function layoutScreen(){
 // Keep the live thumb, cooldown arcs, flashes and combat effects per-frame.
 const hudArt=new Map();
 function cachedArt(id,key,x,y,w,h,draw){
- if(wxMode||editor||cut){draw();return}
+ if(miniMode||editor||cut){draw();return}
  let slot=hudArt.get(id);
  if(!slot){
   const image=canvas();
@@ -3313,7 +3322,7 @@ function scoreboard(){
 function hud(){
  const [a,b]=duel.p;
  const active=mode==='play'&&duel.winner===null;
- if(active&&!wxMode&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
+ if(active&&!miniMode&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
   const held=Object.values(fingers);
   const key=[W,leftSeat,a.skin,b.skin,a.hp,b.hp,a.lifeline,b.lifeline,...scores,
    !!files['Bolete.png'],!!files['Morel.png'],round,Math.ceil(duel.duration-duel.time),
@@ -3638,7 +3647,7 @@ function loseGraphics(e){
  if(e&&e.preventDefault)e.preventDefault();
  if(graphicsLost)return;
  graphicsLost=true;blur();
- if(!wxMode){
+ if(!miniMode){
   c.clearRect(0,0,W,H);rect(c,0,0,W,H,'#241028');
   text(C,360,'画面恢复中，请稍候',40,cream)
  }
@@ -3656,7 +3665,7 @@ function blur(){
  if(editor){arrange(currentPad(),editor.selected);editor.drag=null}
  pause();clear();if(net)sendKeys();mixLevels()
 }
-if(wxMode){
+if(miniMode){
  const input=kind=>e=>{
   let touches=e.changedTouches||[];
   // Some phones deliver a NEW stick and action in one event, in either order.
@@ -3676,9 +3685,9 @@ if(wxMode){
    if(kind===1&&mode!==before)break
   }
  };
- wx.onTouchStart(input(1));wx.onTouchMove(input(0));wx.onTouchEnd(input(-1));wx.onTouchCancel(input(-2));
- wx.onHide(()=>{hidden=true;blur()});wx.onShow(()=>{hidden=false;resize();clear()});
- if(wx.onWindowResize)wx.onWindowResize(resize)
+ platform.onTouchStart(input(1));platform.onTouchMove(input(0));platform.onTouchEnd(input(-1));platform.onTouchCancel(input(-2));
+ platform.onHide(()=>{hidden=true;blur()});platform.onShow(()=>{hidden=false;resize();clear()});
+ if(platform.onWindowResize)platform.onWindowResize(resize)
 }else{
  window.addEventListener('resize',resize);
  window.addEventListener('keydown',e=>{
@@ -3777,9 +3786,9 @@ function paint(dt){
  alignHud();
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
- bg.draw(first,cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):0);world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();overlay();if(wxMode)ui.draw(true);first=false
+ bg.draw(first,cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):0);world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();overlay();if(miniMode)ui.draw(true);first=false
 }
-if(!wxMode)window.hotpotBack=()=>{
+if(!miniMode)window.hotpotBack=()=>{
  if(portrait||graphicsLost)return true;
  if(mode==='layout'){leaveEditor(false);return true}
  if(mode==='settings'){action('back');return true}
@@ -3790,6 +3799,10 @@ if(!wxMode)window.hotpotBack=()=>{
  return true
 };
 function frame(ms){
+ if(douyin&&mode!==reportedMode){
+  reportedMode=mode;
+  console.log('[Hotpot] mode='+mode+' training='+!!(duel&&duel.training)+' audio='+!!context);
+ }
  if(!hidden&&!graphicsLost){
   warmSound();
   // The 5 Hz result redraw is slower than the audio scheduler's lookahead.

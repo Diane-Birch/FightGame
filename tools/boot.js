@@ -5,7 +5,8 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('nod
 const root=process.argv[2]||'.',baseline=process.argv.includes('--baseline');
 const read=n=>fs.readFileSync(root+'/'+n,'utf8'),noop=()=>{};
 const stub=x=>new Proxy(x,{get:(o,k)=>k in o?o[k]:noop});
-for(const wxMode of [false,true])for(const bad of [false,true]){
+for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
+ const wxMode=host!=='offline';
  const handlers={},images=[],files=[],labels=new Set();
  let queue=[],draws=0,clock=0,screens=0;
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
@@ -35,6 +36,12 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
    getStorageSync:storage,setStorageSync:save,getWindowInfo:()=>({windowWidth:1280,windowHeight:720,pixelRatio:1}),
    getFileSystemManager:()=>({readFileSync(name){files.push(name);return Uint8Array.from(fs.readFileSync(root+'/mini/'+name)).buffer}})};
   for(const e of ['TouchStart','TouchMove','TouchEnd','TouchCancel','Hide','Show','WindowResize'])ctx.wx['on'+e]=fn=>bind(e,fn);
+  if(host==='tt'){
+   ctx.tt=ctx.wx;delete ctx.wx;
+   ctx.tt.getSystemInfoSync=ctx.tt.getWindowInfo;delete ctx.tt.getWindowInfo;
+   ctx.tt.getMenuButtonBoundingClientRect=()=>({left:1160});
+   delete ctx.document;delete ctx.navigator;
+  }
   ctx.require=path=>require(require('node:path').resolve(root,'mini',path))
  }else ctx.window=ctx;
  vm.createContext(ctx);
@@ -64,7 +71,7 @@ for(const wxMode of [false,true])for(const bad of [false,true]){
  tap(640,657);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
  tap(739,67);advance();seen('继续游戏');
  const before=draws;advance(120);
- console.log(wxMode?'wx':'offline','bad fields',bad,'paused draws / 120 callbacks',draws-before);
+ console.log(host,'bad fields',bad,'paused draws / 120 callbacks',draws-before);
  if(baseline)continue;
  assert(draws-before<=12);
  for(const item of ['最后一击动画','战斗慢放','震屏与动效','按键布局'])assert(!labels.has(item));

@@ -6,6 +6,7 @@
     "setup": "npm ci --prefix server --ignore-scripts && npm ci --prefix tools --ignore-scripts --include=dev",
     "test": "node tools/test.js && node --test server/test.js tools/netplay.test.js",
     "bundle": "node tools/pack.js",
+    "douyin": "node tools/douyin.js",
     "start": "node server/index.js 8787"
   }
 }

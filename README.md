@@ -4,6 +4,10 @@
 
 首次开发请先看[环境安装与测试](docs/environment.md)、[分支协作与提交](CONTRIBUTING.md)和 [Codex 开发约定](AGENTS.md)。Windows x64 在项目根目录依次运行 `.\dev.cmd setup`、`.\dev.cmd test`、`.\dev.cmd start`。
 
+## 抖音小游戏 · 本地试玩
+
+在根目录运行 `.\dev.cmd douyin`（其他平台用 `npm run douyin`），然后在抖音开发者工具选择「小游戏」，导入生成的 `douyin/`。支持横屏人机对战、自由训练和本地设置，暂未接入抖音联机。详见[构建和验证步骤](docs/environment.md#抖音小游戏)。
+
 ## v2.5.1 · 出招优先
 
 - 单机和联机均可用轻拳、重拳或可用的闪避打断进食。按下后直接出招，放弃本次食材，不回血、不回气、不叠加效果，也不会将食材丢回场内。已经生效的其他增益不受影响。
