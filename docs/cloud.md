@@ -8,7 +8,7 @@
 2. 从项目根目录运行 `npm ci --prefix server --ignore-scripts`。使用 Node 22，保留 server、mini/duel.js 和 Play.html 的相对路径。项目目录不要作为静态文件根目录。
 3. 通过安全的服务器控制台在项目外创建仅服务账号和管理员可读的 C:\FightGamePrivate\server.env。逐行填写 DB_NAME=fightgame、DB_USER=fightgame、DB_PASSWORD、DY_APP_ID、DY_SECRET，均使用 KEY=value 格式。不要把真实文件提交或通过明文面板传输。DB_PORT 默认 3306，PORT 默认 8787。
 4. 在仓库根目录执行 `node --env-file=C:\FightGamePrivate\server.env server/index.js`。首次启动自动执行 [建表脚本](../server/schema.sql)，需本库 CREATE、REFERENCES、SELECT、INSERT、UPDATE 权限。配置 DB_NAME 后仅监听回环地址。数据库初始化失败会退出。缺少抖音凭据时登录接口返回 503。将启动命令配置为单实例开机运行。
-5. game.3feather.cn 的 A 记录指向游戏服务器。确认 80 和 443 未被其他服务占用后，在云防火墙和系统防火墙放行 TCP 80 与 443。使用 Caddy 时运行 `caddy run --config server/Caddyfile --adapter caddyfile`，保留证书目录并配置开机运行。如果已有站点代理，只添加该域名的独立站点并保留 Host 和 WebSocket 升级。80 用于验证和跳转，443 提供 HTTPS、WSS。
+5. game.3feather.cn 的 A 记录指向游戏服务器。确认 443 未被占用，在云防火墙和系统防火墙放行 TCP 443。使用 Caddy 时运行 `caddy run --config server/Caddyfile --adapter caddyfile`，保留证书目录并配置开机运行。如果已有站点代理，只添加该域名的独立站点并保留 Host 和 WebSocket 升级。本配置通过 443 使用 TLS-ALPN-01 验证证书，提供 HTTPS 和 WSS，保留原有 80 服务。
 6. 从外网检查 `https://game.3feather.cn/health` 返回 hotpot-v1。再向 /cloud/login 提交 JSON 空对象，应返回 400。健康检查只验证进程。用抖音测试账号完成下述读写验证后再发布。
 7. 将 https://game.3feather.cn 加到小游戏 request 合法域名。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
 
