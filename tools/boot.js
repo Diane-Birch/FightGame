@@ -8,7 +8,7 @@ const stub=x=>new Proxy(x,{get:(o,k)=>k in o?o[k]:noop});
 for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const wxMode=host!=='offline';
  const handlers={},images=[],files=[],labels=new Set(),layers=[];
- let queue=[],draws=0,clock=0,screens=0;
+ let queue=[],draws=0,clock=0,screens=0,audioStarts=0;
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
   clear(){draws++;labels.clear()},uniformMatrix4fv(l,t,m){assert(m.every(Number.isFinite),'matrix')},
@@ -38,6 +38,13 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   for(const e of ['TouchStart','TouchMove','TouchEnd','TouchCancel','Hide','Show','WindowResize'])ctx.wx['on'+e]=fn=>bind(e,fn);
   if(host==='tt'){
    ctx.tt=ctx.wx;delete ctx.wx;
+   // A phone may only expose gain.value, unlike the desktop simulator.
+   const audio={state:'running',sampleRate:48000,get currentTime(){return clock/1000},
+    createGain:()=>({gain:{value:1},connect:noop,disconnect:noop}),
+    createBuffer(_,n){const pcm=new Float32Array(n);return {getChannelData:()=>pcm}},
+    createBufferSource:()=>({playbackRate:{value:1},connect:noop,disconnect:noop,stop:noop,
+     start(t){assert(Number.isFinite(t));audioStarts++}})};
+   ctx.tt.getAudioContext=()=>audio;
    ctx.tt.getSystemInfoSync=()=>({windowWidth:1280,windowHeight:720,pixelRatio:bad?3:1.5});
    delete ctx.tt.getWindowInfo;
    ctx.tt.createCanvas=()=>{
@@ -87,8 +94,10 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   tap(780,596);advance();seen('自由训练')
  }
  tap(640,657);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
+ if(host==='tt'&&!baseline)assert(audioStarts>=3,'training music not scheduled');
  tap(739,67);advance();seen('继续游戏');
- const before=draws;advance(120);
+ const before=draws,pausedAudio=audioStarts;advance(120);
+ assert.equal(audioStarts,pausedAudio,'audio played during pause');
  console.log(host,'bad fields',bad,'paused draws / 120 callbacks',draws-before);
  if(baseline)continue;
  assert(draws-before<=12);
@@ -96,6 +105,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  seen('声音 开');seen('配乐 开');
  tap(751,284);advance();seen('配乐 关');tap(751,284);advance();seen('配乐 开');
  tap(640,387);advance();seen('持防');
+ if(host==='tt')assert(audioStarts>pausedAudio,'music did not resume');
  handlers.webglcontextlost({preventDefault:noop});const stopped=draws;
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');

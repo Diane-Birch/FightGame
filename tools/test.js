@@ -271,6 +271,34 @@ test('end is final and cancels remaining slow time',()=>{
 test('releasing guard makes the next jab a normal strike',()=>{
  const g=field();g.advance(.35,[0,0,true]);press(g,'jab',.19);assert.equal(g.p[1].hp,MAX_HP-7)
 });
+test('Douyin direct gain keeps the score audible and plays impacts independently of ducking',()=>{
+ const {Mixer,MUSIC,MASTER}=require('../mini/sound');
+ const started=[];
+ const ctx={currentTime:1,createGain:()=>({gain:{value:1},connect(){}}),
+  createBuffer:(_,length)=>({length,getChannelData:()=>new Float32Array(length)}),
+  createBufferSource:()=>({connect(){},start(t){assert(Number.isFinite(t));started.push(this.buffer)}})};
+ const m=new Mixer(ctx);
+ m.levels(true,false);m.levels(true,true);m.tick(false);
+ assert.equal(m.music.gain.value,MUSIC);assert.equal(m.master.gain.value,MASTER);
+ assert(started.includes(m.prepare('kick'))&&started.includes(m.prepare('lute')));
+ assert.equal(m.prepare('lute',2).length,m.prepare('lute').length/2);
+ for(const name of ['air','jab','hook','upper','heavy','block','crack','finish']){
+  m.hit(name);assert.equal(started.at(-1),m.prepare(name))
+ }
+ assert.equal(m.duck.gain.value,.28);
+ ctx.currentTime+=.2;m.tick(false);assert(m.duck.gain.value>.28&&m.duck.gain.value<1);
+ ctx.currentTime+=.2;m.tick(false);assert.equal(m.duck.gain.value,1);
+ m.hit('jab');m.levels(true,false);assert.equal(m.music.gain.value,0);
+ assert.equal(m.duck.gain.value,1);assert([...m.voices].every(v=>!v.music));
+ m.hit('heavy');assert.equal(started.at(-1),m.prepare('heavy'));
+ m.levels(false,false);assert.equal(m.voices.size,0);assert.equal(m.master.gain.value,0);
+ const n=started.length;m.hit('jab');m.tick(false);assert.equal(started.length,n);
+ m.levels(true,true);m.tick(false);assert(started.length>n);
+ const limited=new Mixer({...ctx,currentTime:undefined},m.bank,true);
+ limited.levels(true,true);limited.tick(false);limited.hit('jab');
+ assert.equal(started.at(-1),limited.prepare('jab'));
+ limited.levels(false,false);assert.equal(limited.voices.size,0)
+});
 test('original music, percussion and strikes have complete finite envelopes',()=>{
  const {score,sample,lengths}=require('../mini/sound');
  for(const name of Object.keys(lengths)){

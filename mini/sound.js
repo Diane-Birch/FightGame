@@ -208,10 +208,14 @@ function score(step,hot,play,style=0,accent=false){
  }
 }
 class Mixer{
- constructor(ctx,bank=new Bank()){
+ constructor(ctx,bank=new Bank(),directGain=false){
   this.bank=bank;this.voices=new Set();this.accent=false;this.style=0;
   this.ctx=ctx;this.fx=ctx.createGain();this.music=ctx.createGain();this.master=ctx.createGain();
+  this.wallClock=!Number.isFinite(ctx.currentTime);
   this.duck=ctx.createGain();this.duck.connect(this.music);
+  // Douyin native gain nodes support .value, but may omit browser automation.
+  this.directGain=directGain||!['cancelScheduledValues','setValueAtTime','linearRampToValueAtTime']
+   .every(key=>typeof this.duck.gain[key]==='function');
   this.music.connect(this.master);this.fx.connect(this.master);
   this.master.gain.value=MASTER;this.music.gain.value=0;
   let connected=false;
@@ -223,22 +227,35 @@ class Mixer{
   if(!connected)this.master.connect(ctx.destination);
   this.cache=Object.create(null);this.count=0;this.reset()
  }
+ now(){return this.wallClock?Date.now()/1000:this.ctx.currentTime}
  reset(){
   this.stopVoices(false);this.next=0;this.step=0;this.bpm=124;this.accent=false;this.style=0
  }
  stopVoices(musicOnly){
+  if(this.recovery){this.recovery=null;this.duck.gain.value=1}
   for(const v of this.voices)if(!musicOnly||v.music)v.release(true)
  }
- prepare(name){
-  if(!this.cache[name]){
-   const pcm=this.bank.get(name),buf=this.ctx.createBuffer(1,pcm.length,RATE);
-   buf.getChannelData(0).set(pcm);this.cache[name]=buf
+ prepare(name,rate=1){
+  const key=rate===1?name:name+':'+rate;
+  if(!this.cache[key]){
+   const pcm=this.bank.get(name),n=Math.round(pcm.length/rate);
+   const buf=this.ctx.createBuffer(1,n,RATE),data=buf.getChannelData(0);
+   if(rate===1)data.set(pcm);
+   else for(let i=0;i<n;i++){
+    const x=i*rate,j=Math.floor(x);
+    data[i]=pcm[j]+((pcm[j+1]||0)-pcm[j])*(x-j)
+   }
+   this.cache[key]=buf
   }
-  return this.cache[name]
+  return this.cache[key]
  }
  fade(node,value,duration=.024){
   const t=this.ctx.currentTime,g=node.gain;
-  g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(value,t+duration)
+  if(!this.directGain)try{
+   g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(value,t+duration);
+   return
+  }catch(_){this.directGain=true}
+  g.value=value
  }
  levels(enabled,playing){
   if(!playing&&this.playing){
@@ -253,7 +270,11 @@ class Mixer{
   const music=bus===this.duck;
   if(!this.reserve(music))return;
   const src=ctx.createBufferSource(),g=ctx.createGain();let pan;
-  src.buffer=this.prepare(name);src.playbackRate.value=ratio(pitch);g.gain.value=vol;
+  // Keep the melody pitched even on older hosts without playbackRate.
+  const rate=(src.playbackRate||music)?ratio(pitch):1;
+  src.buffer=this.prepare(name,src.playbackRate?1:rate);
+  if(src.playbackRate)src.playbackRate.value=rate;
+  g.gain.value=vol;
   src.connect(g);
   if(ctx.createStereoPanner&&bus===this.duck&&!['bass','kick','snare'].includes(name)){
    try{
@@ -262,11 +283,12 @@ class Mixer{
    p.connect(bus);g.connect(p)
    }catch(_){g.connect(bus)}
   }else g.connect(bus);
-  this.schedule(src,[g,pan],music,when,when+lengths[name]/ratio(pitch))
+  this.schedule(src,[g,pan],music,when,when+lengths[name]/rate)
  }
  reserve(music){
   // Some WebViews omit onended. The next sound reclaims any expired nodes.
-  for(const v of this.voices)if(v.end<this.ctx.currentTime)v.release(false);
+  const now=this.now();
+  for(const v of this.voices)if(v.end<now)v.release(false);
   if(music&&this.voices.size>=24)return false;
   if(this.voices.size>=32){
    let victim;
@@ -276,31 +298,52 @@ class Mixer{
   return true
  }
  schedule(src,nodes,music,when,end,stopAtEnd=false){
+  let timer;
   const v={music,end:end+.05,release:(stop)=>{
    if(!this.voices.delete(v))return;
+   if(timer!==undefined)clearTimeout(timer);
    try{src.onended=null}catch(_){}
    if(stop)try{src.stop()}catch(_){}
    for(const node of [src,...nodes])if(node&&node.disconnect)try{node.disconnect()}catch(_){}
   }};
   this.voices.add(v);
   try{src.onended=()=>v.release(false)}catch(_){}
+  if(this.wallClock&&!stopAtEnd){
+   const delay=when-this.now();
+   if(delay>0){
+    timer=setTimeout(()=>{
+     if(this.now()>=end)return v.release(false);
+     try{src.start(0)}catch(_){v.release(true)}
+    },delay*1000);
+    return
+   }
+   when=0
+  }
   try{src.start(when);if(stopAtEnd)src.stop(end)}catch(e){v.release(true);throw e}
  }
  hit(name,vol=1,pitch=0){
   if(!this.enabled)return;
-  const t=this.ctx.currentTime;
+  const t=this.now();
   if(this.playing&&['reply','crack','upper','drive'].includes(name))this.accent=true;
-  if(['jab','hook','upper','heavy','crack','finish','block','perfect','reply','drive','slip'].includes(name)){
-   const a=this.duck.gain,light=name==='slip'||name==='jab'||name==='hook'||name==='block';
-   this.fade(this.duck,light?.64:.28,.013);
-   a.linearRampToValueAtTime(1,t+(light?.19:.39))
-  }
   this.voice(name,pitch+((this.count++*7)%11-5)*.084,vol,t,this.fx)
+  // Start the impact first. Optional music attenuation must never swallow it.
+  if(this.playing&&['jab','hook','upper','heavy','crack','finish','block','perfect','reply','drive','slip'].includes(name)){
+   const light=name==='slip'||name==='jab'||name==='hook'||name==='block';
+   const low=light?.64:.28,end=t+(light?.19:.39);
+   this.fade(this.duck,low,.013);
+   if(this.directGain)this.recovery={low,start:t+.013,end};
+   else this.duck.gain.linearRampToValueAtTime(1,end)
+  }
  }
  tick(hot,style=0){
   if(!this.playing||['suspended','interrupted','closed'].includes(this.ctx.state))return;
-  const t=this.ctx.currentTime;
+  const t=this.now();
   if(!Number.isFinite(t))return;
+  if(this.recovery){
+   const {low,start,end}=this.recovery;
+   this.duck.gain.value=low+(1-low)*max(0,min(1,(t-start)/(end-start)));
+   if(t>=end)this.recovery=null
+  }
   if(!this.next||this.next<t-.13)this.next=t+.008;
   if(this.next<t)this.next=t;
   while(this.next<t+.13){

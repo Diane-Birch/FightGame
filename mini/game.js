@@ -1917,6 +1917,12 @@ let scores=[0,0],round=1,done=false,stats=0,pausedFrom='',hidden=false,context=n
 const hero=['牛肝菌','羊肚菌'],skill=['赤焰幻影拳','苍岚无影腿'],levels=['新手','进阶','高手'];
 const bank=new Bank(miniMode?null:window.pack.sounds);
 let mixer=null,bankReady=false;
+const audioWarnings=new Set();
+let scoreReported=false,impactReported=false;
+function audioWarning(stage,error){
+ if(!douyin||audioWarnings.has(stage))return;
+ audioWarnings.add(stage);console.warn('[Hotpot] audio '+stage,error.message||error)
+}
 function warmSound(){
  if(!pref.audio||bankReady||hidden)return;
  bankReady=bank.warm(!miniMode||mode==='play'||mode==='cinema'?1:4)
@@ -1933,9 +1939,9 @@ function audioOn(){
   if((context.state==='suspended'||context.state==='interrupted')&&context.resume){
    const promise=context.resume();if(promise&&promise.catch)promise.catch(()=>{})
   }
-  if(!mixer)mixer=new Mixer(context,bank);
+  if(!mixer)mixer=new Mixer(context,bank,douyin);
   mixLevels()
- }catch(_){context=null;mixer=null;noise=null}
+ }catch(e){audioWarning('init',e);context=null;mixer=null;noise=null}
 }
 function note(freq,to,duration,volume=.1,type='sine',delay=0,melody=false){
  if(!pref.audio||!context||!mixer||!mixer.enabled||!mixer.reserve(melody))return;
@@ -1954,19 +1960,29 @@ function music(id){
  tune.forEach((n,i)=>{note(n,n,.4,.12,'triangle',i*.093,true);note(n*2,n*2,.12,.043,'sine',i*.093,true)})
 }
 function sound(name,volume,pitch=0){
- if(pref.audio&&mixer)try{mixer.hit(name,volume,pitch)}catch(_){}
+ if(pref.audio&&mixer)try{
+  mixer.hit(name,volume,pitch);
+  if(douyin&&mixer.enabled&&!impactReported&&['jab','heavy','hook','upper','crack','drive','reply','finish'].includes(name)){
+   impactReported=true;console.log('[Hotpot] impact='+name)
+  }
+ }catch(e){audioWarning('hit '+name,e)}
 }
 function mixLevels(){
  if(mixer)try{
   const on=pref.audio&&!hidden&&!graphicsLost&&mode!=='pause';
   mixer.levels(on,on&&pref.music&&(mode==='play'||mode==='result'))
- }catch(_){}
+ }catch(e){audioWarning('levels',e)}
 }
 function groove(){
  if(!mixer)return;
  mixLevels();
  const pressure=duel.duration-duel.time<=10||scores[0]===1&&scores[1]===1;
- try{mixer.tick(min(duel.p[0].hp,duel.p[1].hp)<27,duel.training?1:pressure?2:0)}catch(_){}
+ try{
+  mixer.tick(min(duel.p[0].hp,duel.p[1].hp)<27,duel.training?1:pressure?2:0);
+  if(douyin&&!scoreReported&&mixer.playing&&mixer.step>=8){
+   scoreReported=true;console.log('[Hotpot] score step='+mixer.step+' gain='+mixer.music.gain.value)
+  }
+ }catch(e){audioWarning('score',e)}
 }
 // Finish camera. The match has already been decided. These poses and this
 // clock belong only to the cutaway: they never feed back into the simulation.
