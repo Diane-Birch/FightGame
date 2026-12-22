@@ -2,7 +2,9 @@
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
 
-首次开发请先看[环境安装与测试](docs/environment.md)、[分支协作与提交](CONTRIBUTING.md)和 [Codex 开发约定](AGENTS.md)。Windows x64 在项目根目录依次运行 `.\dev.cmd setup`、`.\dev.cmd test`、`.\dev.cmd start`。
+首次开发请先看[环境安装与测试](docs/environment.md)、[主分支协作流程](CONTRIBUTING.md)和 [Codex 开发约定](AGENTS.md)。Windows x64 在项目根目录依次运行 `.\dev.cmd setup`、`.\dev.cmd test`、`.\dev.cmd start`。
+
+两人共用 `main`。每次开发前先检查并拉取队友更新，完成后测试、提交、再次同步，直接推送到 `main`，无需等待 PR 评审。
 
 ## 抖音小游戏 · 本地试玩
 
