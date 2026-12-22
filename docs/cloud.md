@@ -12,6 +12,22 @@
 6. 从外网检查 `https://game.3feather.cn/health` 返回 hotpot-v1。再向 /cloud/login 提交 JSON 空对象，应返回 400。健康检查只验证进程。用抖音测试账号完成下述读写验证后再发布。
 7. 将 https://game.3feather.cn 加到小游戏 request 合法域名。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
 
+## 当前 Windows 部署的维护
+
+两项计划任务 FightGameAPI 和 FightGameHTTPS 使用 LOCAL SERVICE，程序位于 `C:\FightGameCloud`。80 端口的旧站独立运行。私有配置位于 `C:\FightGamePrivate\server.env`，保留 HOST=127.0.0.1 和 PORT=8787。请勿在工单、聊天或命令历史中填写密码。
+
+在安全桌面更新配置后，确认 DB_NAME 已取消注释。等没有玩家对战时，在管理员 PowerShell 里运行以下命令。重启会清空在线房间和登录会话。
+
+```powershell
+Stop-ScheduledTask -TaskName FightGameAPI
+Start-ScheduledTask -TaskName FightGameAPI
+Get-ScheduledTask -TaskName FightGameAPI,FightGameHTTPS | Select-Object TaskName,State
+curl.exe -sS https://game.3feather.cn/health
+curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn/cloud/login
+```
+
+正常情况下两项任务都在运行，健康检查返回 hotpot-v1，空登录请求应返回 400。若返回 405，检查 DB_NAME 和启动配置。若返回 502，检查后端是否成功启动、MySQL 是否正常及 8787 是否只监听回环地址。实际登录仍需小游戏真机测试。
+
 ## 存储边界
 
 - players 只保留应用和 OpenID 的组合摘要及时间。登录码经服务端换取身份，短期令牌只保存在内存。不要记录请求体、Authorization 或包含密钥的上游 URL。
