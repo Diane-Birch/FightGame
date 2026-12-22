@@ -1883,8 +1883,8 @@ let c=ui.ctx;
 const ink='#482228',gold='#ffe49d',cream='#fff6db';
 const redInk='#bf3424',teal='#087d7a',palette=['#ff6034','#18d4c6'];
 const read=()=>{try{return JSON.parse(miniMode?platform.getStorageSync('pot2'):localStorage.getItem('pot2'))||{}}catch(_){return {}}};
-function loadSettings(){
- const raw=read(),settings={skin:0,level:1,audio:true,music:true,reduce:false,slowMo:true,finishCam:true,played:0,wins:0,best:0};
+function loadSettings(raw=read()){
+ const settings={skin:0,level:1,audio:true,music:true,reduce:false,slowMo:true,finishCam:true,played:0,wins:0,best:0};
  // A partially written settings record must not give the CPU a NaN speed.
  if(!raw||typeof raw!=='object')return settings;
  for(const k of ['reduce','audio','music','slowMo','finishCam'])if(typeof raw[k]==='boolean')settings[k]=raw[k];
@@ -1896,7 +1896,8 @@ function loadSettings(){
  return settings
 }
 const pref=loadSettings();
-function save(){try{const s=JSON.stringify(pref);if(miniMode)platform.setStorageSync('pot2',s);else localStorage.setItem('pot2',s)}catch(_){}}
+let syncSave;
+function save(){try{const s=JSON.stringify(pref);if(miniMode)platform.setStorageSync('pot2',s);else localStorage.setItem('pot2',s);if(syncSave)syncSave()}catch(_){}}
 let reduced=pref.reduce,mode='home',now=0,last=0,kick=0,duel,fx=[],keys={},fingers={},stick=null,buttons=[],timeIn=0;
 let pausedAt=0,lastPaint=-Infinity,dirty=true;
 let scores=[0,0],round=1,done=false,stats=0,pausedFrom='',hidden=false,context=null,noise=null;
@@ -3817,6 +3818,14 @@ function frame(ms){
   }
  }
  requestAnimationFrame(frame)
+}
+if(douyin&&platform.login&&platform.request){
+ syncSave=require('./cloud.js').connect(platform,pref,(raw)=>{
+  if(mode!=='home'||editor)return false;
+  delete pref.pad;
+  Object.assign(pref,loadSettings(raw));livePad=null;reduced=pref.reduce;home();
+  return true
+ })
 }
 requestAnimationFrame(frame);
 

@@ -13,11 +13,13 @@ function releaseBites(game,inputs) {
   return first||second;
 }
 
-function createServer({intro=2000, interval=2800, duration=60}={}) {
+function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) {
+  const api=store&&require('./cloud').cloudApi(store,verify);
   const page = readFileSync(join(__dirname, '../Play.html'));
   const gzip = gzipSync(page);
   const server = http.createServer((req,res)=>{
     if(!/^[a-z0-9.:[\]-]+$/i.test(req.headers.host||''))return res.writeHead(400).end();
+    if(api&&req.url.startsWith('/cloud/'))return api(req,res);
     if(req.method!=='GET' && req.method!=='HEAD') return res.writeHead(405).end();
     if(req.url==='/health') return res.writeHead(200,{'Content-Type':'text/plain'}).end('hotpot-v1');
     if(!['/','/Play.html'].includes(req.url)) return res.writeHead(404).end();
@@ -91,6 +93,7 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
       if(game.winner===null)continue;
       if(game.winner>=0)m.scores[game.winner]++;
       const done=m.scores.includes(2);
+      if(done&&store)store.match(m).catch(()=>console.error('对局写入失败'));
       both(m,{type:'score',scores:m.scores,done});
       m.phase=done?'done':'break';
       m.next=now+interval;m.round++;
@@ -169,6 +172,15 @@ function createServer({intro=2000, interval=2800, duration=60}={}) {
 }
 if(require.main===module){
   const port=Number(process.env.PORT||process.argv[2]||8787);
-  createServer().listen(port,process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
+  async function start(){
+    let store;
+    if(process.env.DB_NAME){
+      if(!process.env.DB_USER||!process.env.DB_PASSWORD)throw Error();
+      store=await require('./cloud').openStore();
+      if(!process.env.DY_SECRET||!process.env.DY_APP_ID)console.warn('抖音登录未配置');
+    }
+    createServer({store}).listen(port,store?'127.0.0.1':process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
+  }
+  start().catch(()=>{console.error('数据库初始化失败，请检查本机连接和权限');process.exitCode=1});
 }
 module.exports={createServer,releaseBites};

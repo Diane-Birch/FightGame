@@ -14,4 +14,8 @@ for(const name of fs.readdirSync(path.join(root,'mini'))){
   if(name==='game.json'||/\.(js|bin|glb|png|jpg)$/.test(name))
     fs.copyFileSync(path.join(root,'mini',name),path.join(out,name));
 }
-console.log('抖音小游戏导入目录',out);
+const origin=process.env.DY_API_ORIGIN||'';
+if(origin&&origin!=='https://game.3feather.cn')throw Error('未授权的云存档域名');
+const cloud=path.join(out,'cloud.js');
+fs.writeFileSync(cloud,fs.readFileSync(cloud,'utf8').replace("const origin='';","const origin="+JSON.stringify(origin)+";"));
+console.log('抖音小游戏导入目录',out,'云存档',origin||'关闭');
