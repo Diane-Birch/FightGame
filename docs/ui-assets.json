@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "art_direction_brief": "按选定的四张《一拳下锅》横屏参考图绘制。保留苍山洱海、火锅擂台、红蓝蘑菇拳手与金边按钮。",
+  "source_note": "为本项目生成的原创场景和图集。原始文件名用于追溯，运行时只读取 mini 下的成品。文字与热区由 front.js 排版。",
+  "assets": [
+    {
+      "id": "Gym",
+      "role": "洱海日景大厅与训练场",
+      "path": "mini/Gym.jpg",
+      "status": "本地界面预览",
+      "technical": {
+        "dimensions": "1440x720",
+        "alpha": false,
+        "anchor": "top-left",
+        "frames": 1,
+        "filtering": "linear",
+        "collision": false
+      },
+      "source": {
+        "kind": "generated",
+        "url_or_tool": "OpenAI ImageGen",
+        "prompt_or_source_record": "exec-3d530459-a714-4c6d-a2a5-4db66333a73c.png",
+        "normalization": "Sharp 缩放，MozJPEG 质量 77"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true
+      }
+    },
+    {
+      "id": "Inn",
+      "role": "夜间好友房",
+      "path": "mini/Inn.jpg",
+      "status": "本地界面预览",
+      "technical": {
+        "dimensions": "1440x720",
+        "alpha": false,
+        "anchor": "top-left",
+        "frames": 1,
+        "filtering": "linear",
+        "collision": false
+      },
+      "source": {
+        "kind": "generated",
+        "url_or_tool": "OpenAI ImageGen",
+        "prompt_or_source_record": "exec-781f2255-f845-43e1-b23c-ba5757bfaf1b.png",
+        "normalization": "Sharp 缩放，MozJPEG 质量 77"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true
+      }
+    },
+    {
+      "id": "Stage",
+      "role": "黄昏擂台与结算",
+      "path": "mini/Stage.jpg",
+      "status": "本地界面预览",
+      "technical": {
+        "dimensions": "1440x720",
+        "alpha": false,
+        "anchor": "top-left",
+        "frames": 1,
+        "filtering": "linear",
+        "collision": false
+      },
+      "source": {
+        "kind": "generated",
+        "url_or_tool": "OpenAI ImageGen",
+        "prompt_or_source_record": "exec-2906336e-12f5-45b9-a13a-ae4b6b2cd765.png",
+        "normalization": "Sharp 缩放，MozJPEG 质量 77"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true
+      }
+    },
+    {
+      "id": "Fighters",
+      "role": "牛肝菌和羊肚菌的对战与胜利姿势",
+      "path": "mini/Fighters.png",
+      "status": "本地界面预览",
+      "technical": {
+        "dimensions": "1254x1254",
+        "alpha": true,
+        "anchor": "bottom-center",
+        "frames": 4,
+        "filtering": "linear",
+        "collision": false
+      },
+      "source": {
+        "kind": "generated",
+        "url_or_tool": "OpenAI ImageGen",
+        "prompt_or_source_record": "exec-0d17d194-2d58-40a4-8ce4-f26b2237d928.png",
+        "normalization": "Sharp 调整图集尺寸并转为带透明度的调色板 PNG"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true
+      }
+    },
+    {
+      "id": "Medals",
+      "role": "排位、好友、日历、奖杯、拳套、商店、训练、金币、招式表",
+      "path": "mini/Medals.png",
+      "status": "本地界面预览",
+      "technical": {
+        "dimensions": "864x864",
+        "alpha": true,
+        "anchor": "center",
+        "frames": 9,
+        "filtering": "linear",
+        "collision": false
+      },
+      "source": {
+        "kind": "generated",
+        "url_or_tool": "OpenAI ImageGen",
+        "prompt_or_source_record": "exec-520b8374-aed2-4550-b12a-5b8584d02d1b.png",
+        "normalization": "Sharp 调整图集尺寸并转为带透明度的调色板 PNG"
+      },
+      "verification": {
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true
+      }
+    }
+  ]
+}

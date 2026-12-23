@@ -15,9 +15,9 @@ const on={},wx={
 const touch=`
  const emit=(kind,id,x,y)=>on[kind]({changedTouches:[{identifier:id,clientX:fit[0]+fit[2]*x,clientY:fit[1]+fit[2]*y}]});
  const tap=(x,y)=>{emit('down',91,x,y);emit('up',91,x,y);render(0)};
- render(0);tap(W-127,125);check(cut.demo===1,'preview');
+ render(0);tap(W*.81,632);tap(W*.714+224,586);check(cut.demo===1,'preview');
  tick(1.9);render(0);check(cut.moment==='tooth'&&cut.frame.loose,'3D tooth');
- tap(C,320);check(mode==='home'&&pref.played===0,'preview exit');tap(C,657);check(mode==='play'&&duel.training,'training');
+ tap(C,320);check(mode==='home'&&pref.played===0,'preview exit');tap(W*.81,632);tap(W*.714,483);check(mode==='play'&&duel.training,'training');
  emit('down',1,135,567);emit('move',1,188,539);tick(.47);
  check(duel.p[0].z<0&&duel.p[0].x>-1,'diagonal');
  emit('down',2,W-101,592);tick(.13);check(duel.p[0].atk&&stick,'multitouch');
@@ -32,11 +32,11 @@ const touch=`
  start(true);duel.input('jab');tick(.36);check(drill.label.includes('距离还差'),'whiff feedback');
  duel.p[0].x=-.94;duel.p[1].x=.94;duel.p[1].hp=3;duel.input('jab');tick(.2);
  check(drill.total===3&&duel.p[0].combo===0,'overkill excluded, dummy breaks combo');
- home();render(0);tap(127,57);tap(C+230,258);tap(C+140,596);
+ home();render(0);tap(311,66);tap(C+230,258);tap(C+140,596);
  start();change('play');duel.cpu=false;render(0);
  duel.p[0].x=-.94;duel.p[1].x=.94;duel.p[1].hp=52;duel.input('jab');tick(.25);
  check(!cut&&duel.p[1].hp===45&&!duel.focusEnabled,'slow toggle keeps damage');
- home();render(0);tap(127,57);tap(C+230,258);tap(C+140,596);start();check(duel.focusEnabled,'slow restored');
+ home();render(0);tap(311,66);tap(C+230,258);tap(C+140,596);start();check(duel.focusEnabled,'slow restored');
  start(true);render(0);tap(C,69);tick(.25);check(duel.practice===1&&duel.p[1].guard>.14,'guard dummy');
  tap(C,69);tick(1.64);render(0);check(duel.lesson.phase==='windup','cue');
  emit('down',7,W-343,585);tick(.19);render(0);emit('up',7,W-343,585);
@@ -59,7 +59,7 @@ const touch=`
     tap(W-101,592);tick(.30);check(mode==='cinema'&&cut&&!cut.replay,'button mashing cannot skip')
    }
    tick(.4);render(0);check(mode==='result','result after full cut');
-   tap(C,563);tick(1.36);render(0);check(cut.replay,'replay');
+   tap(414,664);tick(1.36);render(0);check(cut.replay,'replay');
    check(cut.frame.pressure>.98,'contact hold');
    tick(.215);render(0);check(cut.frame.pressure===1,'dent through withdrawal');
    tick(.26);render(0);check(cut.frame.pressure===1,'flat after withdrawal');
@@ -75,7 +75,7 @@ const touch=`
  check(cut&&cut.out&&cut.after===1&&cut.move==='hook','last point ring-out');
  tick(2.53);render(0);check(cut.frame.fly===0&&cut.frame.pressure===1&&cut.frame.victim[13]<0,'sink with dent');
  tick(1.3);render(0);check(mode==='result'&&duel.splash&&duel.reason==='落锅','splash');
- tap(C,563);tick(2.82);render(0);check(cut.replay&&cut.out&&cut.frame.fly===0,'replay keeps dunk');
+ tap(414,664);tick(2.82);render(0);check(cut.replay&&cut.out&&cut.frame.fly===0,'replay keeps dunk');
  tap(C,300);check(scores[0]===1,'replay does not score again');
 `;
 const keys=`
@@ -138,7 +138,7 @@ const arts=`
  const key=code=>window.dispatchEvent(new KeyboardEvent('keydown',{code}));
  pref.audio=false;pref.skin=0;reduced=false;home();render(0);
  const prior=pref.played;
- tap(W-132,57);tick(.74);render(0);
+ tap(W*.81,632);render(0);tap(W*.714+75,586);tick(.74);render(0);
  check(mode==='showcase'&&artPage===0&&apparitions.filter(p=>!p.echo).length===2,'two gauntlets');
  tick(2.27);render(0);
  check(artPage===1&&apparitions.filter(p=>p.skin&&!p.echo).length===2,'two boots');
@@ -195,7 +195,7 @@ const layout=`
  const tap=(x,y)=>{send(x,y,1);send(x,y,-1);render(0)};
  const drag=(x,y,u,v)=>{send(x,y,1);send(u,v,0);send(u,v,-1);render(0)};
  pref.audio=false;delete pref.pad;livePad=null;home();render(0);
- tap(127,57);tap(C-148,596);check(mode==='layout'&&currentPad().length===6,'open editor');
+ tap(311,66);tap(C-148,596);check(mode==='layout'&&currentPad().length===6,'open editor');
  drag(135,567,223,505);drag(C,103,C+146,103);
  check(currentPad()[0].r===136.5&&currentPad()[0].x===223,'resize stick');
  drag(W-101,592,W-460,349);tap(C+197,102);
@@ -203,22 +203,22 @@ const layout=`
  tap(W-138,102);check(mode==='settings','save');tap(C+140,596);
  pref.pad=read().pad;livePad=null;
  check(currentPad()[1].x===W-460&&currentPad()[0].r===136.5,'reload stored pad');
- tap(C,657);tick(.1);render(0);send(223,505,1);send(305,505,0);
+ tap(W*.81,632);tap(W*.714,483);tick(.1);render(0);send(223,505,1);send(305,505,0);
  check(stick&&stick.x===223&&stick.dx>.98&&stick.dx<=1,'stick distance');
  send(W-460,349,1,22);tick(.06);
  check(duel.p[0].atk.id==='jab'&&stick,'relocated multitouch');
  send(305,505,-1);send(W-460,349,-1,22);tick(.35);render(0);
  tap(C+99,67);check(mode==='pause'&&!buttons.some(b=>['layout','slow','motion','finishCam'].includes(b.id)),'minimal pause');
  const stamp=duel.time;tick(2);check(duel.time===stamp,'pause frozen');
- tap(C+111,490);tap(127,57);tap(C-148,596);
+ tap(C+111,490);tap(311,66);tap(C-148,596);
  check(mode==='layout'&&editor.from==='settings','settings editor');
  tap(102,108);check(currentPad()[0].x===135,'reset preview');
  tap(270,46);check(mode==='settings'&&currentPad()[0].x===223,'cancel preserves');
- tap(C-148,596);tap(261,108);tap(W-138,102);tap(C+140,596);tap(C,657);
+ tap(C-148,596);tap(261,108);tap(W-138,102);tap(C+140,596);tap(W*.81,632);tap(W*.714,483);
  check(mode==='play'&&currentPad()[0].x===W-223,'mirror');
  send(460,349,1);check(fingers[21]==='jab'&&!stick,'left hand punch');send(460,349,-1);
  send(W-223,505,1);check(stick&&stick.x===W-223,'right hand stick');send(W-223,505,-1);
- home();render(0);tap(127,57);tap(C-148,596);tap(102,108);
+ home();render(0);tap(311,66);tap(C-148,596);tap(102,108);
  const savedW=W;
  for(const width of [1280,1692,1480]){
   W=width;
@@ -436,7 +436,7 @@ const timing=`
 const arena=`
  pref.audio=false;pref.finishCam=true;pref.slowMo=true;pref.reduce=false;reduced=false;
  const tap=(x,y)=>{pointer(65,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(65,0,0,-1);render(0)};
- home();render(0);tap(127,57);check(mode==='settings','settings entry');
+ home();render(0);tap(311,66);check(mode==='settings','settings entry');
  tap(C+220,180);check(!loadSettings().finishCam&&pref.slowMo,'persisted finish only');
  tap(C,258);check(!pref.slowMo&&!pref.finishCam,'independent slow');
  tap(C,258);tap(C,336);check(reduced&&!pref.finishCam,'motion separate');
@@ -525,7 +525,7 @@ const feast=`
   pointer(73,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(73,0,0,-1);render(0)
  }
  for(let i=0;i<7;i++){
-  pref.skin=i%2;home();render(0);dinnerTap(127,190);
+  pref.skin=i%2;home();render(0);dinnerTap(W*.81,632);dinnerTap(W*.714-75,586);
   check(mode==='help'&&cookbook&&buttons.some(b=>b.id==='sample6'),'guide');
   dinnerTap(i===6?C:C-238+i%2*476,217+Math.floor(i/2)*99);
   check(duel.training&&duel.tasting&&duel.food[0].k===i,'tap samples '+i);
@@ -646,6 +646,16 @@ const feast=`
 `;
 const online=`
  pref.audio=false;
+ front.handle('search');tickQueue(0);
+ check(match.wait>=10000&&match.wait<=15000,'bot deadline');
+ front.back();tickQueue(16000);
+ check(mode==='home'&&!match&&!bot,'cancel prevents bot');
+ front.handle('search');tickQueue(0);
+ net={ranked:true,page:'queue',seat:0};
+ receiveArena({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60});
+ tickQueue(16000);
+ check(!match&&net.page==='fight'&&mode==='intro'&&!bot,'human match owns the round');
+ home();
  for(const seat of [0,1]){
   lobby();
   receiveArena({type:'round',seat,skins:[1,1],scores:[1,0],round:2,seed:24,duration:60});

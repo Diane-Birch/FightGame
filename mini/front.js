@@ -1,0 +1,618 @@
+'use strict';
+
+// Navigation and sample data live only for this session. Combat and actual
+// network rooms are entered through game.js, never through the preview states.
+module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,canvas,readLooks,writeLooks}){
+ const ink='#321522',navy='#082637',gold='#ffd264',ivory='#fff4ce',mint='#8fffe9';
+ const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
+  [40,456,357,340],[436,496,370,275],[845,474,377,296],
+  [32,854,384,329],[449,844,348,354],[846,850,379,350]];
+ const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
+ const panels={board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
+ const names=['云岭拳王','锅边小辣椒','松茸大侠','洱海小霸王','山野拳手','菌子队长'];
+ const phrases=['请多指教！','准备好了！','再来一局！'];
+ let W,C,clock,enter=0,page='home',tab=0,item=0,code='',guest=false,ready=false,phrase=-1;
+ // pref.skin is the legacy fighter ID on disk and on the wire. Cosmetics
+ // are local to the device and never enter a Duel or a cloud save.
+ const styles=[
+  [['赤焰原色'],['苍山夜雪',.12,.49,1],['紫霞流光',.74,.18,1]],
+  [['苍岚原色'],['落日丹霞',1,.25,.09],['青竹新芽',.34,1,.28]]
+ ];
+ const equipped=[0,0],painted=new Map();
+ let browse=pref.skin;
+ try{
+  const raw=JSON.parse(readLooks());
+  for(let i=0;i<2;i++)if(Number.isInteger(raw?.[i])&&styles[i][raw[i]])equipped[i]=raw[i]
+ }catch(_){}
+ const palette=(id,look=equipped[id])=>styles[id][look];
+ function costumes(){return page==='shop'?tab===0:page==='dress'&&tab===1}
+ function preview(id){browse=id;item=equipped[id]}
+ // Tint just the cloth and gloves, retaining the cap, face and highlights.
+ // Cache each pose once, outside the per-frame drawing path.
+ function recolor(index,look,img){
+  const key=index*3+look;
+  if(painted.has(key))return painted.get(key);
+  const [x,y,w,h]=poses[index],role=index%2,[,red,green,blue]=palette(role,look);
+  const surface=canvas();surface.width=Math.round(440*w/h);surface.height=440;
+  const ctx=surface.getContext('2d'),width=surface.width;
+  ctx.drawImage(img,x,y,w,h,0,0,width,440);
+  const pixels=ctx.getImageData(0,0,width,440),d=pixels.data;
+  for(let k=0;k<d.length;k+=4){
+   const r=d[k],g=d[k+1],b=d[k+2],lo=Math.min(r,g,b),hi=Math.max(r,g,b);
+   const strength=role?Math.min(g,b)-r:Math.min(r-g,(b-g+9)*6);
+   const mix=Math.max(0,Math.min(1,(strength-8)/36));
+   if(!mix||!d[k+3])continue;
+   if(!role){
+    // Exclude the face in both red fighter poses, including blush and smile.
+    const u=(k/4%width)/width,v=Math.floor(k/4/width)/440;
+    if(index===0?u>.51&&u<.76&&v>.44&&v<.62:u>.46&&u<.79&&v>.415&&v<.63)continue
+   }
+   const v=(hi-lo)*(role?1.24:1);
+   d[k]+=mix*(lo+red*v-r);d[k+1]+=mix*(lo+green*v-g);d[k+2]+=mix*(lo+blue*v-b)
+  }
+  ctx.putImageData(pixels,0,0);painted.set(key,surface);return surface
+ }
+ function portrait(id){
+  const img=files['Fighters.png'];
+  return equipped[id]&&img?.width?recolor(id,equipped[id],img):null
+ }
+ function go(next){
+  if(page==='search'||next==='search')queue(next==='search');
+  outside=null;
+  page=next;tab=item=0;phrase=-1;enter=0;
+  if(costumes())preview(pref.skin);
+  if(next==='join')code='';
+  if(next==='friends')guest=ready=false;
+ }
+ function back(){
+  const previous={join:'friends',room:'friends',search:'rank',rankResult:'rank',roomResult:'room'};
+  if(page==='home')return false;
+  go(previous[page]||'home');return true
+ }
+ function handle(id){
+  const [cmd,value]=id.split('/');
+  switch(cmd){
+   case 'back':back();break;
+   case 'swap':pref.skin=1-pref.skin;save();break;
+   case 'browse':preview(+value);break;
+   case 'equip':
+    if(page==='dress'&&costumes()&&palette(browse,item)){
+     equipped[browse]=item;
+     try{writeLooks(JSON.stringify(equipped))}catch(_){}
+    }
+    break;
+   case 'role':pref.skin=+value;save();break;
+   case 'level':pref.level=+value;save();break;
+   case 'tab':tab=+value;item=0;if(costumes())preview(pref.skin);break;
+   case 'item':item=+value;break;
+   case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
+   case 'create':guest=ready=false;code='628316';go('room');break;
+   case 'joinRoom':if(code.length===6){guest=true;ready=false;go('room')}break;
+   case 'ready':ready=!ready;break;
+   case 'chat':phrase=(phrase+1)%phrases.length;break;
+   default:go(cmd)
+  }
+ }
+ function key(k){
+  if(k==='Escape')return back();
+  if(page==='join'&&(/^[0-9]$/.test(k)||k==='Backspace')){
+   handle('key/'+(k==='Backspace'?'del':k));return true
+  }
+  if(page==='home'||page==='training')return false;
+  if(k==='Tab'&&(page==='rank'||page==='room'))handle('swap');
+  if(k==='Enter'||k==='Space'){
+   const next={rank:'search',friends:'create',join:'joinRoom',room:ready?'roomResult':'ready',roomResult:'room',rankResult:'rank'};
+   if(next[page])handle(next[page])
+  }
+  return ['Tab','Space','Enter','KeyT','KeyH','KeyR','KeyP'].includes(k)
+ }
+ const touch=(id,x,y,w,h)=>{if(id)hot(id.startsWith('@')?id.slice(1):'ui:'+id,x,y+lift,w,h)};
+ // All effects use logical HUD coordinates and share the UI clock.
+ const sparks=[];
+ function flash(x,y,empty){
+  if(pref.reduce)return;
+  if(sparks.length>=6)sparks.shift();
+  sparks.push({x,y,empty,age:0})
+ }
+ function ring(x,y,r,col,width){
+  c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.strokeStyle=col;c.lineWidth=width;c.stroke()
+ }
+ function shine(x,y,r,color){
+  const g=c.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,color);g.addColorStop(1,'#ffda5600');
+  c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
+ }
+ function effects(dt){
+  if(pref.reduce)sparks.length=0;
+  for(let i=sparks.length-1;i>=0;i--){
+   const f=sparks[i],t=f.age/(f.empty?.72:.38);
+   if(t>=1){sparks.splice(i,1);continue}
+   f.age+=dt;
+   const scale=f.empty?.75:.42,fade=1-t*t,spread=1-(1-t)**3,r=20+68*spread;
+   c.save();c.translate(f.x,f.y);c.scale(scale,scale);
+   c.globalAlpha=fade;
+   const aura=c.createRadialGradient(0,0,0,0,0,r*1.25);
+   aura.addColorStop(0,'#faffedba');aura.addColorStop(.36,'#43ffda85');
+   aura.addColorStop(.72,'#16c7c452');aura.addColorStop(1,'#33dbc700');
+   c.fillStyle=aura;c.fillRect(-r*1.3,-r*1.3,r*2.6,r*2.6);
+   for(const [radius,col] of [[r,'#8effe1'],[r*(.48+.36*spread),'#fff3a6']]){
+    c.globalAlpha=.15*fade;ring(0,0,radius,col,16);
+    c.globalAlpha=.38*fade;ring(0,0,radius,col,6);
+    c.globalAlpha=.93*fade;ring(0,0,radius,col,2)
+   }
+   c.globalAlpha=fade;
+   c.save();c.rotate(-.45+.32*spread);
+   const pop=.4+.65*Math.sin(Math.min(t*3.8,1)*1.85);
+   c.scale(pop,pop);
+   // A luminous cap with a star-shaped glint and two short gills.
+   shine(0,-5,44,'#b2fff4cc');
+   c.beginPath();c.moveTo(-31,0);c.bezierCurveTo(-28,-41,28,-41,31,0);
+   c.bezierCurveTo(31,11,-31,11,-31,0);c.fillStyle='#fffee3';c.fill();
+   box(-12,11,24,18,9,'#e3fff6');
+   star(11,-13,9,'#25c0ae',4,.18);star(-8,-19,4,'#ffbd53');
+   c.restore();
+   for(let j=0;j<6;j++){
+    const u=(t-(j%3)*.055)/.88;
+    if(u<0||u>1)continue;
+    const a=[-1.32,-.42,.78,1.13,2.56,3.76][j]+u*.3,d=r*(j%2?1.23:1.08);
+    const x=Math.cos(a)*d,y=Math.sin(a)*d-u*14,s=(j%2?11:17)*Math.sin(Math.PI*Math.sqrt(u));
+    c.globalAlpha=fade;shine(x,y,2.2*s,'#fff5ab');
+    star(x,y,s,j%2?'#fff6ba':'#f4fff9',4,u*.7,.24)
+   }
+   c.restore()
+  }
+ }
+ // Mini games keep the HD menu in a GPU texture. Replay only the moving parts
+ // onto the smaller transparent layer until the page or its controls change.
+ const moving=[];
+ function animate(fn){
+  if(miniMode&&!pref.reduce)moving.push(fn);
+  else fn()
+ }
+ function motion(ctx,time,dt){
+  const previous=c;c=ctx;clock=pref.reduce?0:time;
+  try{
+   for(const fn of moving)fn();
+   enter+=dt;
+   effects(dt)
+  }finally{c=previous}
+ }
+ function glints(){
+  if(pref.reduce)return;
+  c.save();
+  for(let i=0;i<24;i++){
+   const t=(clock*.36+i*.618)%1,x=(i*439+37)%W+17*Math.sin(clock+i),y=700-(i*181%523)-110*t;
+   const size=(i%3+2)*Math.sin(t*Math.PI);
+   c.globalAlpha=.82*Math.sin(t*Math.PI);
+   shine(x,y,4*size,'#ffdc77af');star(x,y,size*1.8,ivory,4,t*.45)
+  }
+  c.restore()
+ }
+ function sheen(x,y,w,h,r){
+  if(pref.reduce)return;
+  const p=(clock*.32+x*.001+1)%1;
+  if(p>.41)return;
+  c.save();rounded(x,y,w,h,r);c.clip();
+  const a=x-w*.4+(w*1.8)*p/.41,g=c.createLinearGradient(a-65,y,a+65,y+h*.4);
+  g.addColorStop(0,'#fffcd700');g.addColorStop(.45,'#fffcd748');g.addColorStop(.6,'#fffcd71c');g.addColorStop(1,'#fffcd700');
+  c.fillStyle=g;c.fillRect(x,y,w,h);c.restore()
+ }
+ let outside=null,lift=0;
+ function modal(x,y,w,h,...args){
+  const t=pref.reduce?1:Math.min(1,enter/.28);
+  lift=19*(1-t)**2*Math.cos(5*t);
+  c.save();c.translate(0,lift);
+  outside={x,y:y+lift,w,h};plate(x,y,w,h,...args);
+  animate(()=>sheen(x-w/2+15,y-h/2,w-30,5,2))
+ }
+ function dismiss(x,y){
+  return outside&&(Math.abs(x-outside.x)>outside.w/2||Math.abs(y-outside.y)>outside.h/2)
+ }
+ function icon(i,x,y,width){
+  const img=files['Medals.png'],[sx,sy,w,h]=icons[i],k=864/1254;
+  if(img)c.drawImage(img,sx*k,sy*k,w*k,h*k,x-width/2,y-width*h/w/2,width,width*h/w)
+ }
+ function sprite(index,x,feet,h,flip=false,look=equipped[index%2]){
+  const img=files['Fighters.png'],[sx,sy,sw,sh]=poses[index],w=h*sw/sh;
+  if(!img)return;
+  c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
+  if(look&&img.width)c.drawImage(recolor(index,look,img),-w/2,-h,w,h);
+  else c.drawImage(img,sx,sy,sw,sh,-w/2,-h,w,h);
+  c.restore()
+ }
+ function fighter(i,x,y,h,right=false,look=right?0:equipped[i%2]){
+  c.save();c.translate(x,y-7);c.scale(1,.17);
+  const shadow=c.createRadialGradient(0,0,0,0,0,h*.55);
+  shadow.addColorStop(0,'#320e18cf');shadow.addColorStop(.65,'#3d121c88');shadow.addColorStop(1,'#2d071600');
+  c.fillStyle=shadow;c.fillRect(-h,-h,h*2,h*2);c.restore();
+  const pose=()=>sprite(i,x,y,h+Math.sin(clock*2.6+(right?2:0))*4,!!(i%2)!==right,look);
+  if(page==='home'&&miniMode&&!pref.reduce){
+   // Pin the boots under the HD nameplate. Only the body breathes.
+   const seam=y-45,flip=!!(i%2)!==right;
+   c.save();rounded(0,seam,W,720-seam,0);c.clip();sprite(i,x,y,h,flip,look);c.restore();
+   moving.push(()=>{
+    c.save();rounded(0,0,W,seam,0);c.clip();
+    c.translate(0,seam);c.scale(1,1+.011*Math.sin(clock*2.6));c.translate(0,-seam);
+    sprite(i,x,y,h,flip,look);c.restore()
+   })
+  }else if(page==='room'&&phrase>=0||lift)pose();
+  else animate(pose)
+ }
+ function face(i,x,y,size,round=false,selected=false){
+  const r=round?size/2:size*.21;
+  box(x-size/2,y-size/2+4,size,size,r,ink,ink,4);
+  box(x-size/2,y-size/2,size,size,r,i?'#179f9f':'#eb7c38',selected?'#ffdf3f':'#ffedbc',selected?7:3);
+  c.save();rounded(x-size/2+2,y-size/2+2,size-4,size-4,r);c.clip();
+  sprite(i,x+(i?1:-1)*size*.13,y+size*.84,size*1.38);c.restore()
+ }
+ function stamp(x,y,s,size,color=ivory,border=ink,slant=-.11){
+  c.save();c.translate(x,y);c.transform(1,0,slant,1,0,0);
+  text(0,size*.074,s,size,border,border,size*.18);
+  text(0,0,s,size,color,border,size*.14);
+  text(0,0,s,size,color,color,Math.max(1,size*.033));c.restore()
+ }
+ function plate(x,y,w,h,bg=navy,edge=gold,r=h/2){
+  box(x-w/2,y-h/2+5,w,h,r,'#260e1ec9','#32121c99',3);
+  box(x-w/2,y-h/2,w,h,r,bg,edge,3)
+ }
+ function chip(id,x,y,w,h,label,style='dark',sz=26,art=-1){
+  const colors={dark:['#214860','#031e2e'],red:['#e44227','#860d1c'],teal:['#0aa7a8','#00404e'],light:['#fffde3','#ffc25c']};
+  const light=style==='light',off=art<0?0:h*.42;
+  plate(x,y,w,h,grad(y-h/2,h,...colors[style]),style==='teal'?'#9bffed':gold,h*.43);
+  if(art>=0)icon(art,x-w/2+off+10,y-4,h*.95);
+  text(x+off,y,label,sz,light?ink:ivory,light?null:ink,4);
+  touch(id,x,y,w,h)
+ }
+ function arrows(x,y,size,col=gold,dir=1){
+  for(const [color,weight] of [[ink,.43],[col,.27]])
+   line([[x-dir*size*.25,y-size*.43],[x+dir*size*.18,y],[x-dir*size*.25,y+size*.43]],color,weight*size)
+ }
+ function button(id,x,y,w,h,label,size,teal=false,art=-1,subtitle=''){
+  const edge=teal?'#aefff2':'#ffe797',base=teal?'#01374a':'#790820',depth=teal?'#04202e':'#4f0c18';
+  const top=teal?'#1be3df':'#ff7944',mid=teal?'#009799':'#ee2822',bottom=teal?'#00616e':'#ab061a';
+  c.save();c.translate(x,y);c.transform(1,-.032,-.21,1,0,0);
+  const l=-w/2,t=-h/2,r=Math.min(35,h*.32);
+  box(l,t+13,w,h,r,depth,ink,6);
+  box(l,t+6,w,h,r,base,base,5);
+  box(l,t,w,h,r,grad(t,h,top,mid,bottom),edge,5);
+  box(l+7,t+7,w-14,h-14,r-5,'#ffffff00',teal?'#38fff7':'#ff9c52',2);
+  line([[l+r,t+9],[w*.34,t+9]],'#ffffe3aa',4);
+  for(let i=0;i<2;i++){
+   const a=9+i*10;
+   line([[l+23,-t-a],[l+w*(.23-.06*i),-t-a-9]],edge,4);
+   line([[-l-23,t+a],[-l-w*(.23-.06*i),t+a+9]],edge,4)
+  }
+  if(miniMode&&!pref.reduce){
+   const offset=lift;
+   moving.push(()=>{
+    c.save();c.translate(x,y+offset);c.transform(1,-.032,-.21,1,0,0);
+    sheen(l+6,t+6,w-12,h-12,r-4);c.restore()
+   })
+  }else sheen(l+6,t+6,w-12,h-12,r-4);
+  c.transform(1,0,.12,1,0,0);
+  const offset=art<0?0:Math.min(h*.95,w*.32);
+  if(art>=0)icon(art,l+offset*.57+8,-4,offset);
+  const tx=(offset-size*.64)/2,ty=subtitle?h*.375-size*.78:-1;
+  stamp(tx,ty,label,size,ivory,depth,-.04);
+  arrows(w*.365,ty,size*.52,ivory);arrows(w*.365+size*.32,ty,size*.52,ivory);
+  if(subtitle)stamp(-3,h*.375,subtitle,26,ivory,depth,0);
+  c.restore();touch(id,x,y,w,h+9)
+ }
+ function header(title){
+  plate(69,56,78,78,grad(14,82,'#305065','#062335'));
+  line([[86,56],[49,56],[64,41]],ivory,10);line([[49,56],[64,71]],ivory,10);
+  touch('back',70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length))
+ }
+ function background(name,shade=0){
+  const img=files[name+'.jpg'];
+  if(img)c.drawImage(img,0,0,W,720);
+  else{c.fillStyle='#18415b';c.fillRect(0,0,W,720)}
+  if(shade){c.fillStyle='rgba(4,15,33,'+shade+')';c.fillRect(0,0,W,720)}
+ }
+ function logo(){
+  c.save();c.translate(C-12,84);c.rotate(-.047);
+  line([[-47,55],[24,49],[73,33]],ink,21);
+  line([[-47,54],[24,48],[73,32]],'#ee2c18',14);
+  for(let i=0;i<4;i++){
+   c.save();c.translate((i-1.5)*92,[0,-6,-1,-3][i]);c.rotate([-.1,-.04,.07,.08][i]);c.transform(1,0,-.12,1,0,0);
+   const s='一拳下锅'[i],size=[99,116,96,100][i];
+   text(0,8,s,size,ink,ink,23);
+   text(0,0,s,size,ivory,'#fff5ce',20);
+   text(0,1,s,size,ivory,'#8c0915',16);
+   const g=grad(-54,111,'#fffef4','#fff1bb','#ffb137');text(0,0,s,size,g,g,4);c.restore()
+  }
+  for(let i=0;i<3;i++){
+   const x=i*19+6;line([[x,-50],[x+4,-63],[x-2,-75]],ivory,6)
+  }
+  star(-190,-18,13,gold);star(175,33,10,ivory);c.restore()
+ }
+ function home(inset){
+  background('Gym');
+  const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
+  animate(glints);logo();
+  plate(186,66,322,92,grad(16,100,'#27465d','#031524'));
+  face(pref.skin,78,65,83,true);text(194,47,'山野拳手',27,ivory,ink);
+  box(136,68,128,33,16,ink,gold);icon(0,155,84,34);text(214,85,'黄金 II',21,gold);
+  touch('profile',148,67,245,100);
+  c.save();c.translate(309,65);
+  for(let i=0;i<8;i++){c.rotate(Math.PI/4);box(-5,-22,10,14,2,ivory)}
+  box(-17,-17,34,34,17,ivory);box(-8,-8,16,16,8,navy);c.restore();
+  touch('@settings',311,66,75,88);
+  const coin=Math.min(C+338,W-inset-113);
+  plate(coin,60,172,48);icon(7,coin-71,59,59);text(coin+18,60,'2,680',30,ivory);touch('shop',coin,60,185,70);
+  plate(94,289,124,125,grad(226,125,'#e33821','#811220'),gold,24);
+  icon(2,94,257,102);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,'1/3',23,ivory);
+  box(134,218,23,23,12,'#ff3230',ivory,3);touch('daily',94,289,140,185);
+  fighter(pref.skin,x,y,406);
+  chip('swap',x+37,y+4,216,50,hero[pref.skin]+'   ⇄','teal',27);
+  touch('swap',x,350,365,350);
+  // The Douyin capsule can sit below the status bar in landscape.
+  const compact=miniMode&&inset>0;
+  button('rank',bx,compact?307:278,bw,compact?196:254,'排位赛',Math.min(78,bw*.17),false,-1,'再赢 1 场晋级');
+  icon(0,bx+3,compact?194:187,compact?180:194);animate(()=>star(bx-59,176,13+4*Math.sin(clock*3),ivory));
+  if(compact)touch('rank',bx,168,165,93);
+  button('friends',bx-20,496,bw+30,121,'好友房',Math.min(63,bw*.14),true,1);
+  icon(6,bx-126,633,130);stamp(bx+37,626,'训练场',49);
+  line([[bx-44,674],[bx+37,662],[bx+124,666]],gold,7);
+  touch('training',bx-21,632,368,112);
+  plate(265,660,492,83,grad(616,82,'#154456','#021929'),'#66d7cf',32);
+  for(let i=0;i<3;i++){
+   const dx=104+160*i;
+   if(i)line([[dx-80,638],[dx-80,684]],'#72e7df88',3);
+   icon(3+i,dx,620,95);stamp(dx,675,['排行榜','装扮','商店'][i],31,ivory,ink,0);
+   touch(['board','dress','shop'][i],dx,643,148,121)
+  }
+ }
+ function stars(x,y,size,n){
+  for(let i=0;i<3;i++){
+   const sx=x+(i-1)*size*2.62;
+   if(i===1&&n>1){
+    const glow=c.createRadialGradient(sx,y,0,sx,y,size*2.1);
+    glow.addColorStop(0,'#ffdc48');glow.addColorStop(1,'#ff760000');
+    c.fillStyle=glow;c.fillRect(sx-size*2,y-size*2,4*size,4*size)
+   }
+   star(sx,y+3,size+5,ink,5,-Math.PI/2,.6);star(sx,y,size+2,gold,5,-Math.PI/2,.6);
+   star(sx,y,size-2,i<n?grad(y-size,size*2,'#fffbc9','#ffdb36','#ff9512'):navy,5,-Math.PI/2,.6)
+  }
+ }
+ function vs(y,size){
+  c.save();c.translate(C,y);c.rotate(-.11);
+  line([[-size*.95,size*.52],[size*.96,-size*.55]],gold,12);
+  stamp(0,0,'VS',size,grad(-size*.5,size,'#fffdeb','#ffad20'),'#861607',-.23);c.restore()
+ }
+ function arena(room,match){
+  const a=W*.286,b=W-a,j=1-pref.skin,search=page==='search';
+  // Build the unknown opponent on the cleared HUD before laying in the sky.
+  if(!room){
+   c.save();
+   sprite(1,b,466,393);
+   c.globalCompositeOperation='source-in';c.fillStyle=grad(70,390,'#164660','#031a32','#021b2e');c.fillRect(0,0,W,720);
+   c.globalCompositeOperation='destination-over';
+   c.shadowBlur=10;c.shadowColor='#4effff';
+   sprite(1,b,466,393);c.shadowBlur=0;
+   background('Stage');c.restore();
+   stamp(b,333,'?',152,ivory,navy,0)
+  }else background('Inn');
+  animate(glints);
+  header(room?'好友房':'排位赛');
+  fighter(pref.skin,a,467,376);
+  if(room){
+   plate(C,57,451,69);text(C-97,56,'房间号',31,ivory);text(C+78,56,code.slice(0,3)+' '+code.slice(3),40,gold);
+   if(ready||guest)fighter(j,b,467,390,true);
+   else{
+    plate(b,298,142,142,'#06304abd',mint);text(b,294,'+',104,ivory);touch('ready',b,296,215,195)
+   }
+   vs(225,88);
+   chip(null,a,501,365,60,guest?'山野拳手   ·   访客':'山野拳手   ·   房主','red',30);
+   chip(null,b,501,393,60,guest?'洱海小霸王   ·   房主':ready?'洱海小霸王   ✓ 已准备':'等待好友加入','teal',29);
+   if(phrase>=0)chip(null,a-109,129,224,59,phrases[phrase],'light',24);
+   chip('swap',151,645,239,80,'⇄  切换角色','dark',26);
+   chip('chat',396,645,208,80,'快捷语','teal',28);
+   text(C,649,'三局两胜  ·  不计段位',23,ivory,ink,6);
+   button(ready?'roomResult':'ready',W-276,634,452,117,ready?'开始对战':guest?'准备':'邀请好友',51,false,1);
+   text(C,580,ready?'房间演示  ·  开始后预览结算':'房间演示  ·  仅预览，不发送邀请',21,ivory,ink,6)
+  }else{
+   plate(C,62,414,73);icon(0,C-170,54,99);text(C-45,60,'黄金 II',36,ivory);stars(C+101,55,18,2);
+   chip(null,C,115,254,43,'再赢 1 场晋级','light',24);
+   vs(320,Math.min(136,W*.093));
+   chip(search?null:'swap',a,500,315,59,hero[pref.skin],'red',34);
+   if(!search){arrows(a-123,501,27,gold,-1);arrows(a+123,501,27)}
+   chip(null,b,500,310,59,search?'匹配中'+'.'.repeat(1+Math.floor(clock*3)%3):'同段位对手','teal',32);
+   for(let i=0;i<2;i++){
+    const x=101+136*i;
+    face(i,x,637,115,false,pref.skin===i);
+    if(pref.skin===i){plate(x+44,675,39,39,ink);text(x+44,675,'✓',25,gold)}
+    if(!search)touch('role/'+i,x,637,121,126)
+   }
+   if(search)chip('rankResult',424,646,211,75,'预览结算','dark',27);
+   else chip('@help',424,646,211,75,'招式表','dark',27,8);
+   stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
+   button(search?'rank':'search',W-272,633,446,118,search?'取消匹配':'开始匹配',51,search,0);
+   if(search){
+    const elapsed=Math.floor(match.ms/1000);
+    text(C,563,(match.online?'正在寻找玩家':'本地匹配')+'  ·  '+elapsed+' 秒  ·  10–15 秒补入人机',22,ivory,ink,6);
+    if(!pref.reduce)animate(()=>{
+     c.save();const t=clock%1;c.globalAlpha=1-t;ring(b,321,76+88*t,mint,5);c.restore()
+    })
+   }
+  }
+ }
+ function result(real){
+  const rank=page==='rankResult'&&!real,win=!real||real.winner===0,draw=real&&real.winner<0;
+  const x=W*.273,y=632,p=W*.725,w=Math.min(609,W*.43);
+  background('Stage',.19);
+  if(win)animate(()=>{for(let i=0;i<42;i++){
+   c.save();c.translate((89+i*271)%W,(i*199+80*clock)%748-20);c.rotate(i+clock);
+   box(-11,-5,22,10,2,[gold,'#fc3822',mint][i%3]);c.restore()
+  }});
+  fighter(pref.skin+(win?2:0),x,y,453);
+  c.save();c.translate(242,115);c.rotate(-.09);
+  stamp(0,0,draw?'平局':win?'胜利':'惜败',135,grad(-72,134,'#fffde4','#ffcb2e','#ff7614'),'#771024');
+  plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
+  plate(p,312,w,370,grad(127,370,'#0d4653','#022634','#041b2d'),gold,49);
+  icon(win?0:4,p,99,178);
+  stamp(p,213,rank?'黄金 II':real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
+  if(rank){
+   stars(p,299,36,2);
+   chip(null,p,367,333,47,'再赢 1 场晋级','light',28);
+   icon(3,p-222,448,65);text(p-66,451,'好友榜 第 6 名 ↑2',27,ivory);
+   icon(7,p+115,449,54);text(p+193,450,'+80',34,ivory)
+  }else{
+   text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
+   text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
+   text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory)
+  }
+  line([[p-w*.43,407],[p+w*.43,407]],gold,3);
+  chip('@home',145,664,224,62,'返回大厅','dark',26);
+  if(real&&real.replay)chip('@replay',414,664,220,62,'回看终结','teal',26);
+  if(!real)text(p,529,'结算预览  ·  不计入战绩',21,ivory,ink,6);
+  button(real?'@start':rank?'rank':'room',p,611,w*.91,133,real&&!real.done?(draw?'加赛':'下一局'):'再来一局',68,false,4)
+ }
+ function training(){
+  background('Gym',.22);header('训练场');
+  const x=W*.28,p=W*.714;
+  fighter(pref.skin,x,568,435);
+  chip('swap',x,606,277,64,hero[pref.skin]+'   ⇄','teal',31);
+  modal(p,374,646,560,grad(95,552,'#145267','#041c30'),gold,42);
+  icon(6,p-164,146,135);stamp(p+24,150,'人机挑战',50);
+  levels.forEach((s,i)=>chip('level/'+i,p+(i-1)*183,254,164,67,s,pref.level===i?'light':'dark',29));
+  button('@start',p,364,481,93,'开始挑战',43,false,4);
+  chip('@train',p,483,530,70,'自由训练','teal',32);
+  [['help','招式表'],['menuBook','食材图鉴'],['arts','奥义演示'],['demo','特写预览']].forEach(([id,s],i)=>{
+   chip('@'+id,p+(i-1.5)*149,586,135,61,s,'dark',22)
+  })
+ }
+ function friends(){
+  background('Inn',.28);header('好友房');
+  const x=W*.3;
+  fighter(0,x,554,418);
+  const p=W*.716;
+  modal(p,356,556,528,grad(95,528,'#12475d','#041c30'),gold,45);
+  icon(1,p,154+5*Math.sin(clock*3),198);stamp(p,263,'好友切磋',46);
+  text(p,314,'房间界面预览  ·  三局两胜',23,ivory);
+  button('create',p,395,424,88,'创建房间',45);
+  button('join',p,512,424,88,'输入房号',45,true);
+  if(!miniMode)chip('@online',x,611,332,72,'联机对战','dark',32,1)
+ }
+ function join(){
+  background('Inn',.59);header('加入房间');
+  modal(C,359,626,647,grad(47,635,'#11465a','#02192e'),gold,44);
+  text(C,97,'输入 6 位房号  ·  预览',32,ivory);
+  for(let i=0;i<6;i++){
+   const x=C+(i-2.5)*80;
+   box(x-33,138,66,77,15,'#021321',i===code.length?gold:'#488392',3);text(x,179,code[i]||'',45,gold)
+  }
+  for(let i=0;i<12;i++){
+   const s=i<9?String(i+1):['删除','0','加入'][i-9];
+   chip(i===11?(code.length===6?'joinRoom':null):'key/'+(i===9?'del':s),C+(i%3-1)*165,285+Math.floor(i/3)*101,146,79,s,i===11&&code.length===6?'red':'dark',34)
+  }
+ }
+ function tabs(labels,x,y,w){
+  const step=w/labels.length;
+  labels.forEach((s,i)=>chip('tab/'+i,x+(i-(labels.length-1)/2)*step,y,step-13,60,s,i===tab?'light':'dark',26))
+ }
+ function board(){
+  tabs(['全服榜','好友榜'],C-267,190,440);
+  text(C+299,192,'S1   ·   苍山赛季',28,gold);
+  for(let i=0;i<6;i++){
+   const y=265+i*67,me=i===5;
+   box(C-494,y-28,988,57,17,me?'#157878':'#011e30aa',me?mint:null);
+   if(i===0)icon(3,C-431,y,62);
+   else text(C-431,y,me&&!tab?'128':String(i+1),27,i<3?gold:ivory);
+   face(me?pref.skin:i%2,C-319,y,50,true);
+   text(C-167,y,me?names[4]:names[tab?[3,1,0,5,2][i]:[0,1,2,3,5][i]],26,ivory);
+   text(C+124,y,me?'黄金 II':['王者','宗师','钻石 I','铂金 I','黄金 I'][i],26,gold);
+   text(C+378,y,(me?'1,260':[2642,2187,1906,1744,1533][i]-tab*64)+' 分',26,ivory)
+  }
+ }
+ function daily(){
+  const rows=[['初试身手','完成一场训练','1 / 1',30],['冲击段位','参加两场排位赛','0 / 2',60],['好友切磋','和好友完成一场对局','0 / 1',50]];
+  text(C-318,192,'今日进度   1 / 3',32,gold);
+  box(C-58,178,493,23,12,'#03121c');box(C-58,178,164,23,12,mint);
+  rows.forEach(([name,hint,count,reward],i)=>{
+   const y=297+120*i;
+   box(C-480,y-50,960,102,23,'#041e31ee','#387487',2);icon([6,0,1][i],C-400,y,101);
+   text(C-308,y-15,name,30,ivory,null,0,'left');text(C-308,y+21,hint,21,'#afdce9',null,0,'left');
+   text(C+41,y,count,24,mint);icon(7,C+155,y,47);text(C+210,y,'+'+reward,23,gold);
+   chip(['training','rank','friends'][i],C+358,y,173,62,['去训练','去排位','去开房'][i],i?'teal':'dark',25)
+  })
+ }
+ function wardrobe(shop,p){
+  const list=styles[browse];
+  fighter(browse,C-292,547,323,false,item);
+  stamp(C-292,590,hero[browse]+' · '+list[item][0],30);
+  hero.forEach((s,i)=>chip('browse/'+i,p+(i-.5)*260,271,243,55,s,browse===i?'teal':'dark',25));
+  list.forEach(([name],i)=>{
+   const x=p+(i-1)*181;
+   plate(x,420,165,191,i===item?'#147079':'#041f32',i===item?gold:'#598797',23);
+   sprite(browse,x,459,130,false,i);
+   text(x,487,name,22,ivory);touch('item/'+i,x,420,165,196)
+  });
+  if(shop)text(p,579,item?'试穿预览  ·  暂未开售':'基础皮肤',26,gold);
+  else{
+   const on=equipped[browse]===item;
+   chip(on?null:'equip',p,576,289,66,on?'已穿戴':'穿戴皮肤',on?'dark':'red',28)
+  }
+ }
+ function catalog(shop){
+  const p=C+212;
+  tabs(shop?['皮肤','拳套','道具']:['角色','皮肤','拳套','特写'],p,193,540);
+  if(costumes()){wardrobe(shop,p);return}
+  const gloves=tab===(shop?1:2),pose=!shop&&tab===3;
+  const list=tab===0?hero:gloves?['赤焰红拳','黄金重拳']:shop?['挑战券','训练卷']:['牛肝菌','羊肚菌'];
+  const art=gloves?[4,0]:[2,8],showHero=tab===0||pose;
+  if(showHero)fighter(item+(pose?2:0),C-292,557,344);else icon(art[item],C-287,365,286);
+  stamp(C-290,599,list[item],36);
+  list.forEach((s,i)=>{
+   const x=p-132+264*i;
+   plate(x,377,232,241,i===item?'#147079':'#041f32',i===item?gold:'#598797',28);
+   if(showHero)sprite(i+(pose?2:0),x,431,155);
+   else icon(art[i],x,358,151);
+   text(x,461,s,26,ivory);touch('item/'+i,x,377,232,241)
+  });
+  if(shop){
+   icon(7,p-96,573,61);text(p+50,573,['展示价  680','展示价  980'][item],29,gold)
+  }else if(tab===0)chip('role/'+item,p,569,303,70,item===pref.skin?'当前出战':'选择出战',item===pref.skin?'dark':'red',31);
+  else text(p,569,'外观预览',30,gold)
+ }
+ function profile(){
+  fighter(pref.skin,C-284,576,350);
+  stamp(C+164,236,'山野拳手',51);icon(0,C+28,335,113);text(C+216,337,'黄金 II  ·  预览',30,gold);
+  text(C+175,439,'人机战绩   '+pref.wins+' 胜 / '+pref.played+' 场',30,ivory);
+  text(C+175,499,'最高连击   '+pref.best,28,mint);
+  chip('@settings',C+175,580,265,66,'游戏设置','teal',28)
+ }
+ function collection(){
+  background('Gym',.45);header(panels[page]);
+  modal(C,385,1052,524,grad(122,524,'#144557','#041b30'),gold,36);
+  if(page==='board')board();
+  else if(page==='daily')daily();
+  else if(page==='profile')profile();
+  else catalog(page==='shop');
+  const hints={shop:'商品预览  ·  暂未开放购买',daily:'任务预览  ·  暂不发放奖励',board:'排行榜预览  ·  示例数据'};
+  if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
+ }
+ function draw(width,time,dt,real,inset,match){
+  outside=null;lift=0;moving.length=0;
+  W=width;C=W/2;clock=pref.reduce?0:time;
+  c.save();
+  if(real)result(real);
+  else if(page==='home')home(inset);
+  else if(page==='rank'||page==='search'||page==='room')arena(page==='room',match);
+  else if(page==='rankResult'||page==='roomResult')result(null);
+  else if(page==='friends')friends();
+  else if(page==='join')join();
+  else if(page==='training')training();
+  else collection();
+  if(outside)c.restore();
+  if(real||!['home','rank','search','room'].includes(page))animate(glints);
+  if(!miniMode)enter+=dt;
+  if(!real&&!pref.reduce&&enter<.16)animate(()=>{
+   if(enter>=.16)return;
+   c.save();c.globalAlpha=.32*(1-enter/.16);c.fillStyle=navy;c.fillRect(0,0,W,720);c.restore()
+  });
+  c.restore()
+ }
+ return {palette,portrait,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
+  entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home'}
+};

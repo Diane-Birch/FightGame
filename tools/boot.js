@@ -10,7 +10,15 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const handlers={},images=[],files=[],labels=new Set(),layers=[];
  let queue=[],draws=0,clock=0,screens=0,audioStarts=0;
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
+ let texture,menuUploads=0;
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
+  createTexture:()=>({}),bindTexture(_,v){texture=v},
+  texImage2D(...args){
+   const source=args.at(-1);
+   if(source===layers[1])menuUploads++;
+   texture.labels=source?.drawn?[...source.drawn]:[]
+  },
+  drawArrays(){if(texture?.labels)for(const s of texture.labels)labels.add(s)},
   clear(){draws++;labels.clear()},uniformMatrix4fv(l,t,m){assert(m.every(Number.isFinite),'matrix')},
   uniform4f(l,...v){assert(v.every(Number.isFinite),'uniform')}});
  // A cached Canvas2D layer contributes its labels again on drawImage,
@@ -26,7 +34,8 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const screen=canvas(),storage=()=>bad?'{"skin":9,"played":7,"level":99,"best":null,"wins":"oops","pad":{"jab":false}}':'{';
  const save=()=>{throw Error('simulated quota')};
  class Image{set src(url){images.push(url);this.onload()}}
- const ctx={console,innerWidth:1280,innerHeight:720,devicePixelRatio:1,Image,atob,
+ let tapTime=0;
+ const ctx={console,Date:class extends Date{static now(){return tapTime}},innerWidth:1280,innerHeight:720,devicePixelRatio:1,Image,atob,
   navigator:{maxTouchPoints:2},matchMedia:()=>({matches:true}),addEventListener:bind,
   localStorage:{getItem:storage,setItem:save},requestAnimationFrame:f=>queue.push(f),
   document:{addEventListener:bind,createElement:canvas,querySelector:()=>screen,body:{appendChild(){screens++}}}};
@@ -63,38 +72,77 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const advance=(count=1)=>{for(let i=0;i<count;i++){
   assert.equal(queue.length,1);queue.shift()(clock+=1000/60)
  }};
- const tap=(x,y)=>{
+ const tap=(x,y,repeat=false)=>{
+  if(!repeat)tapTime+=300;
   const p={identifier:5,pointerId:5,clientX:x,clientY:y};
   if(wxMode){handlers.TouchStart({changedTouches:[p]});handlers.TouchEnd({changedTouches:[p]})}
   else{screen.onpointerdown(p);screen.onpointerup(p)}
  };
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
- advance();seen('自由训练');
+ advance();seen(baseline?'自由训练':'排位赛');
  if(!baseline)assert(![...labels].some(v=>/undefined|NaN|null|oops/.test(v)),'corrupt storage surfaced in UI');
- assert.equal(images.length,baseline?3:4);assert.equal(files.length,wxMode?(baseline?7:15):0);
+ assert.equal(images.length,baseline?3:9);assert.equal(files.length,wxMode?(baseline?7:15):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
-  seen('游戏设置');tap(127,57);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
+  if(host==='tt'){
+   advance(30);
+   const cached=menuUploads,frames=draws;
+   tap(665,320);advance(61);
+   assert(draws-frames>=58,'menu and tap animation missed 60 Hz frames');
+   assert.equal(menuUploads,cached,'tap should reuse the HD menu texture');
+   seen('排位赛')
+  }
+  const press=(x,y,label)=>{tap(x,y);advance();seen(label)};
+  const back=()=>press(69,56,'排位赛');
+  press(1030,270,'开始匹配');press(236,638,'羊肚菌');
+  if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
+  press(1008,633,'取消匹配');press(1008,633,'开始匹配');
+  press(1008,633,'预览结算');press(424,646,'胜利');press(145,664,'排位赛');
+  press(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
+  for(let i=1;i<=6;i++)press(475,285,'加入');
+  press(805,590,'准备');press(1000,630,'开始对战');press(1000,630,'好友对决');
+  press(145,664,'好友房');press(1000,496,'创建房间');press(915,395,'等待好友加入');
+  press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
+  press(93,288,'去训练');press(640,630,'去训练');press(45,346,'排位赛');
+  press(100,652,'好友榜');back();
+  press(311,66,'最后一击动画');
+  if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
+  press(40,368,'训练场');
+  press(260,652,'选择出战');press(853,569,'当前出战');
+  press(784,193,'赤焰原色');press(852,420,'穿戴皮肤');press(852,576,'已穿戴');
+  press(982,271,'苍岚原色');press(1033,420,'穿戴皮肤');press(852,576,'已穿戴');
+  press(722,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
+  press(430,653,'牛肝菌 · 苍山夜雪');press(1033,420,'试穿预览  ·  暂未开售');
+  press(1032,193,'训练卷');back();
+  press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
   if(host==='tt'){
    const height=bad?1200:1080;
    const verify=()=>{
     assert.equal(screen.height,height);
     assert.equal(screen.width,Math.round(height*16/9));
-    assert.equal(layers.length,2);
-    for(const layer of layers)assert.deepEqual([layer.width,layer.height],[screen.width,height])
+    assert.equal(layers.length,3);
+    for(const layer of layers.slice(0,2))assert.deepEqual([layer.width,layer.height],[screen.width,height]);
+    assert.deepEqual([layers[2].width,layers[2].height],[1280,720])
    };
    verify();seen('画质 · 高清');tap(640,596);advance();seen('画质 · 流畅');
    assert.equal(screen.height,749);assert.equal(layers[1].height,720);
-   tap(640,596);advance();seen('画质 · 流畅');
+   tap(640,596,true);advance();seen('画质 · 流畅');
    tap(680,596);advance();verify();handlers.WindowResize();advance();verify()
   }
   tap(870,180);advance();seen('跳过特写，普通攻击击倒，奥义击飞');
   tap(870,336);advance();seen('震屏关闭时暂停慢放，保留你的选择');
   tap(870,336);advance();tap(870,180);advance();seen('决胜时播放特写，结算后可以回看');
-  tap(780,596);advance();seen('自由训练')
+  tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
  }
- tap(640,657);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
+ if(baseline)tap(640,657);else tap(915,483);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
  if(host==='tt'&&!baseline)assert(audioStarts>=3,'training music not scheduled');
+ if(host==='tt'&&!baseline){
+  const full=screen.height;
+  const slow=()=>{for(let i=0;i<68;i++){clock+=1000/50;advance()}};
+  slow();assert.equal(screen.height,720);assert.equal(layers[1].height,full);
+  advance(1160);assert.equal(screen.height,full,'sustained recovery restores HD');
+  slow();assert.equal(screen.height,720)
+ }
  tap(739,67);advance();seen('继续游戏');
  const before=draws,pausedAudio=audioStarts;advance(120);
  assert.equal(audioStarts,pausedAudio,'audio played during pause');
@@ -115,7 +163,14 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}
  const background=draws;advance(50);assert.equal(draws,background);
  if(wxMode)handlers.Show();else{ctx.document.hidden=false;handlers.visibilitychange()}
- advance();seen('继续游戏');tap(751,490);advance();seen('自由训练');
- tap(640,566);advance(85);seen('第 1 局');assert.equal(queue.length,1);
- tap(739,67);advance();seen('继续游戏')
+ advance();seen('继续游戏');tap(751,490);advance();seen('训练场');
+ if(host==='tt')assert.equal(screen.height,bad?1200:1080,'home restores HD');
+ tap(1040,630);advance();seen('开始挑战');
+ tap(915,364);advance(85);seen('第 1 局');assert.equal(queue.length,1);
+ tap(739,67);advance();seen('继续游戏');
+ tap(751,490);advance();tap(1030,270);advance();tap(1008,633);advance();
+ seen('取消匹配');advance(599);seen('取消匹配');
+ for(let i=0;i<310&&labels.has('取消匹配');i++)advance();
+ seen('进阶人机  ·  第 1 局');advance(85);seen('羊肚菌   CPU');
+ tap(739,67);advance();seen('继续游戏');tap(35,362);advance();seen('羊肚菌   CPU')
 }

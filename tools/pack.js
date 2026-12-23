@@ -17,7 +17,9 @@ const script=fs.readFileSync('mini/game.js','utf8'),duel=fs.readFileSync('mini/d
 const header='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>一拳下锅 · 苍山擂台</title><style>body{margin:0;background:#251723;color:white;overflow:hidden}canvas{display:block;width:100vw;height:100vh;touch-action:none;-webkit-user-select:none;user-select:none}aside{display:none}@media(orientation:portrait){aside{display:grid;position:fixed;inset:0;background:#251723f5;place-content:center;font:600 5vw sans-serif}}</style><canvas id="game"></canvas><aside>请横屏体验《一拳下锅》</aside><script>window.onerror=function(msg,file,line){document.body.textContent=msg+" #"+line};window.pack='+JSON.stringify(assets)+';</script>';
 const sound=fs.readFileSync('mini/sound.js','utf8');
 const netplay=fs.readFileSync('mini/netplay.js','utf8');
-const code='const module={exports:{}}; (function(){'+duel+'})();const audioModule={exports:{}},netModule={exports:{}};'+
+const front=fs.readFileSync('mini/front.js','utf8');
+const code='const module={exports:{}}; (function(){'+duel+'})();const audioModule={exports:{}},netModule={exports:{}},frontModule={exports:{}};'+
+ '(function(module){'+front+'})(frontModule);'+
  '(function(module){'+sound+'})(audioModule);(function(module){'+netplay+'})(netModule);'+
- 'function require(path){return path==="./netplay.js"?netModule.exports:path==="./sound.js"?audioModule.exports:module.exports;}\n'+script;
+ 'function require(path){return path==="./front.js"?frontModule.exports:path==="./netplay.js"?netModule.exports:path==="./sound.js"?audioModule.exports:module.exports;}\n'+script;
 fs.writeFileSync('Play.html',header+'<script>'+code+'</script></html>');
