@@ -2,14 +2,31 @@
 
 // Navigation and sample data live only for this session. Combat and actual
 // network rooms are entered through game.js, never through the preview states.
-module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,readLooks,writeLooks}){
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,readWallet,writeWallet,readLooks,writeLooks}){
  const ink='#321522',navy='#082637',gold='#ffd264',ivory='#fff4ce',mint='#8fffe9';
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
   [40,456,357,340],[436,496,370,275],[845,474,377,296],
   [32,854,384,329],[449,844,348,354],[846,850,379,350]];
  const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
- const panels={board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
- const names=['云岭拳王','锅边小辣椒','松茸大侠','洱海小霸王','山野拳手','菌子队长'];
+ const panels={select:'选择出战角色',board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
+ let from='home',viaSelect=false,notice='',bought=false;
+ let legacy=pref.skin===1;
+ const price=1200,owned=i=>i===0||bought||legacy||pref.skin===1;
+ const coins=()=>2680-(bought?price:0);
+ try{
+  const saved=readWallet();
+  bought=saved==='morel';legacy=legacy||saved==='legacy';
+  if(legacy&&!bought)writeWallet('legacy')
+ }catch(_){}
+ function unlock(){
+  if(page!=='shop'||tab!==0||item!==1||owned(item)||coins()<price)return;
+  try{writeWallet('morel');bought=true;notice='购买成功'}catch{notice='本机存储不可用，未扣款'}
+ }
+ function select(i){
+  if(!owned(i))return;
+  if(pref.skin===1&&!bought){legacy=true;try{writeWallet('legacy')}catch(_){}}
+  pref.skin=i;save();go(viaSelect||page==='select'?from:'home')
+ }
  const phrases=['请多指教！','准备好了！','再来一局！'];
  let W,C,clock,enter=0,page='home',tab=0,item=0,code='',guest=false,ready=false,phrase=-1;
  // pref.skin is the legacy fighter ID on disk and on the wire. Cosmetics
@@ -25,7 +42,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   for(let i=0;i<2;i++)if(Number.isInteger(raw?.[i])&&styles[i][raw[i]])equipped[i]=raw[i]
  }catch(_){}
  const palette=(id,look=equipped[id])=>styles[id][look];
- function costumes(){return page==='shop'?tab===0:page==='dress'&&tab===1}
+ function costumes(){return page==='shop'?tab===1:page==='dress'&&tab===0}
  function preview(id){browse=id;item=equipped[id]}
  // The model has explicit dye slots, independent of cheeks, eyes and rind.
  function paint(id,look){
@@ -36,12 +53,17 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(page==='search'||next==='search')queue(next==='search');
   outside=null;
   page=next;tab=item=0;phrase=-1;enter=0;
+  notice='';
+  if(next==='select')item=pref.skin;
+  if(next==='shop'){viaSelect=false;item=1}
+  if(next==='board')refreshBoard();
   if(costumes())preview(pref.skin);
   if(next==='join')code='';
   if(next==='friends')guest=ready=false;
  }
  function back(){
-  const previous={join:'friends',room:'friends',search:'rank',rankResult:'rank',roomResult:'room'};
+  if(page==='shop'&&viaSelect){go('select');item=1;return true}
+  const previous={select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
   if(page==='home')return false;
   go(previous[page]||'home');return true
  }
@@ -49,7 +71,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const [cmd,value]=id.split('/');
   switch(cmd){
    case 'back':back();break;
-   case 'swap':pref.skin=1-pref.skin;save();break;
+   case 'swap':from=page;go('select');break;
+   case 'store':go('shop');viaSelect=true;break;
+   case 'buy':unlock();break;
+   case 'pick':select(item);break;
+   case 'refresh':refreshBoard();break;
    case 'browse':preview(+value);break;
    case 'equip':
     if(page==='dress'&&costumes()&&palette(browse,item)){
@@ -57,10 +83,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
      try{writeLooks(JSON.stringify(equipped))}catch(_){}
     }
     break;
-   case 'role':pref.skin=+value;save();break;
+   case 'role':from=page;go('select');item=+value;break;
    case 'level':pref.level=+value;save();break;
-   case 'tab':tab=+value;item=0;if(costumes())preview(pref.skin);break;
-   case 'item':item=+value;break;
+   case 'tab':tab=+value;notice='';item=page==='shop'&&!tab?1:0;if(costumes())preview(pref.skin);break;
+   case 'item':notice='';item=+value;break;
    case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
    case 'create':guest=ready=false;code='628316';go('room');break;
    case 'joinRoom':if(code.length===6){guest=true;ready=false;go('room')}break;
@@ -75,9 +101,14 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    handle('key/'+(k==='Backspace'?'del':k));return true
   }
   if(page==='home'||page==='training')return false;
+  if(page==='select'){
+   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')item=1-item;
+   if(k==='Enter'||k==='Space')handle(owned(item)?'pick':'store');
+   return true
+  }
   if(k==='Tab'&&(page==='rank'||page==='room'))handle('swap');
   if(k==='Enter'||k==='Space'){
-   const next={rank:'search',friends:'create',join:'joinRoom',room:ready?'roomResult':'ready',roomResult:'room',rankResult:'rank'};
+   const next={rank:'search',friends:'create',join:'joinRoom',room:ready?'roomResult':'ready',roomResult:'room'};
    if(next[page])handle(next[page])
   }
   return ['Tab','Space','Enter','KeyT','KeyH','KeyR','KeyP'].includes(k)
@@ -104,7 +135,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    const f=sparks[i],t=f.age/(f.empty?.72:.38);
    if(t>=1){sparks.splice(i,1);continue}
    f.age+=dt;
-   const scale=f.empty?.75:.42,fade=1-t*t,spread=1-(1-t)**3,r=20+68*spread;
+   const scale=(f.empty?.75:.42)*.85,fade=1-t*t,spread=1-(1-t)**3,r=20+68*spread;
    c.save();c.translate(f.x,f.y);c.scale(scale,scale);
    c.globalAlpha=fade;
    const aura=c.createRadialGradient(0,0,0,0,0,r*1.25);
@@ -295,15 +326,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
   animate(glints);logo();
   plate(186,66,322,92,grad(16,100,'#27465d','#031524'));
-  face(pref.skin,78,65,83,true);text(194,47,'山野拳手',27,ivory,ink);
-  box(136,68,128,33,16,ink,gold);icon(0,155,84,34);text(214,85,'黄金 II',21,gold);
+  face(pref.skin,78,65,83,true);text(194,47,ranks.me?.name||'山野拳手',24,ivory,ink);
+  box(136,68,128,33,16,ink,gold);icon(0,155,84,34);text(214,85,ranks.me?.tier||'未定级',21,gold);
   touch('profile',148,67,245,100);
   c.save();c.translate(309,65);
   for(let i=0;i<8;i++){c.rotate(Math.PI/4);box(-5,-22,10,14,2,ivory)}
   box(-17,-17,34,34,17,ivory);box(-8,-8,16,16,8,navy);c.restore();
   touch('@settings',311,66,75,88);
   const coin=Math.min(C+338,W-inset-113);
-  plate(coin,60,172,48);icon(7,coin-71,59,59);text(coin+18,60,'2,680',30,ivory);touch('shop',coin,60,185,70);
+  plate(coin,60,172,48);icon(7,coin-71,59,59);text(coin+18,60,String(coins()),30,ivory);touch('shop',coin,60,185,70);
   plate(94,289,124,125,grad(226,125,'#e33821','#811220'),gold,24);
   icon(2,94,257,102);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,'1/3',23,ivory);
   box(134,218,23,23,12,'#ff3230',ivory,3);touch('daily',94,289,140,185);
@@ -312,7 +343,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   touch('swap',x,350,365,350);
   // The Douyin capsule can sit below the status bar in landscape.
   const compact=miniMode&&inset>0;
-  button('rank',bx,compact?307:278,bw,compact?196:254,'排位赛',Math.min(78,bw*.17),false,-1,'再赢 1 场晋级');
+  button('rank',bx,compact?307:278,bw,compact?196:254,'排位赛',Math.min(78,bw*.17),false,-1,ranks.me?ranks.me.tier+'  ·  '+ranks.me.points+' 分':'同段位实时对战');
   icon(0,bx+3,compact?194:187,compact?180:194);animate(()=>star(bx-59,176,13+4*Math.sin(clock*3),ivory));
   if(compact)touch('rank',bx,168,165,93);
   button('friends',bx-20,496,bw+30,121,'好友房',Math.min(63,bw*.14),true,1);
@@ -325,18 +356,6 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    if(i)line([[dx-80,638],[dx-80,684]],'#72e7df88',3);
    icon(3+i,dx,620,95);stamp(dx,675,['排行榜','装扮','商店'][i],31,ivory,ink,0);
    touch(['board','dress','shop'][i],dx,643,148,121)
-  }
- }
- function stars(x,y,size,n){
-  for(let i=0;i<3;i++){
-   const sx=x+(i-1)*size*2.62;
-   if(i===1&&n>1){
-    const glow=c.createRadialGradient(sx,y,0,sx,y,size*2.1);
-    glow.addColorStop(0,'#ffdc48');glow.addColorStop(1,'#ff760000');
-    c.fillStyle=glow;c.fillRect(sx-size*2,y-size*2,4*size,4*size)
-   }
-   star(sx,y+3,size+5,ink,5,-Math.PI/2,.6);star(sx,y,size+2,gold,5,-Math.PI/2,.6);
-   star(sx,y,size-2,i<n?grad(y-size,size*2,'#fffbc9','#ffdb36','#ff9512'):navy,5,-Math.PI/2,.6)
   }
  }
  function vs(y,size){
@@ -372,8 +391,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    button(ready?'roomResult':'ready',W-276,634,452,117,ready?'开始对战':guest?'准备':'邀请好友',51,false,1);
    text(C,580,ready?'房间演示  ·  开始后预览结算':'房间演示  ·  仅预览，不发送邀请',21,ivory,ink,6)
   }else{
-   plate(C,62,414,73);icon(0,C-170,54,99);text(C-45,60,'黄金 II',36,ivory);stars(C+101,55,18,2);
-   chip(null,C,115,254,43,'再赢 1 场晋级','light',24);
+   plate(C,62,414,73);icon(0,C-170,54,99);text(C-45,60,ranks.me?.tier||'未定级',36,ivory);text(C+102,60,ranks.me?ranks.me.points+' 分':'—',29,gold);
+   chip(null,C,115,254,43,'真人排位  ·  三局两胜','light',24);
    vs(320,Math.min(136,W*.093));
    chip(search?null:'swap',a,500,315,59,hero[pref.skin],'red',34);
    if(!search){arrows(a-123,501,27,gold,-1);arrows(a+123,501,27)}
@@ -382,10 +401,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
     const x=101+136*i;
     face(i,x,637,115,false,pref.skin===i);
     if(pref.skin===i){plate(x+44,675,39,39,ink);text(x+44,675,'✓',25,gold)}
+    if(!owned(i))chip(null,x,675,115,36,'未解锁','dark',20);
     if(!search)touch('role/'+i,x,637,121,126)
    }
-   if(search)chip('rankResult',424,646,211,75,'预览结算','dark',27);
-   else chip('@help',424,646,211,75,'招式表','dark',27,8);
+   if(!search)chip('@help',424,646,211,75,'招式表','dark',27,8);
    stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
    button(search?'rank':'search',W-272,633,446,118,search?'取消匹配':'开始匹配',51,search,0);
    if(search){
@@ -398,7 +417,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
  }
  function result(real){
-  const rank=page==='rankResult'&&!real,win=!real||real.winner===0,draw=real&&real.winner<0;
+  const win=!real||real.winner===0,draw=real&&real.winner<0;
   const x=W*.273,y=632,p=W*.725,w=Math.min(609,W*.43);
   background('Stage',.19);
   if(win)animate(()=>{for(let i=0;i<42;i++){
@@ -411,22 +430,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
   plate(p,312,w,370,grad(127,370,'#0d4653','#022634','#041b2d'),gold,49);
   icon(win?0:4,p,99,178);
-  stamp(p,213,rank?'黄金 II':real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
-  if(rank){
-   stars(p,299,36,2);
-   chip(null,p,367,333,47,'再赢 1 场晋级','light',28);
-   icon(3,p-222,448,65);text(p-66,451,'好友榜 第 6 名 ↑2',27,ivory);
-   icon(7,p+115,449,54);text(p+193,450,'+80',34,ivory)
-  }else{
-   text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
-   text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
-   text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory)
-  }
+  stamp(p,213,real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
+  text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
+  text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
+  text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory)
   line([[p-w*.43,407],[p+w*.43,407]],gold,3);
   chip('@home',145,664,224,62,'返回大厅','dark',26);
   if(real&&real.replay)chip('@replay',414,664,220,62,'回看终结','teal',26);
   if(!real)text(p,529,'结算预览  ·  不计入战绩',21,ivory,ink,6);
-  button(real?'@start':rank?'rank':'room',p,611,w*.91,133,real&&!real.done?(draw?'加赛':'下一局'):'再来一局',68,false,4)
+  button(real?'@start':'room',p,611,w*.91,133,real&&!real.done?(draw?'加赛':'下一局'):'再来一局',68,false,4)
  }
  function training(){
   background('Gym',.22);header('训练场');
@@ -472,18 +484,23 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   labels.forEach((s,i)=>chip('tab/'+i,x+(i-(labels.length-1)/2)*step,y,step-13,60,s,i===tab?'light':'dark',26))
  }
  function board(){
-  tabs(['全服榜','好友榜'],C-267,190,440);
-  text(C+299,192,'S1   ·   苍山赛季',28,gold);
-  for(let i=0;i<6;i++){
+  tabs(['积分榜','胜场榜'],C-267,190,440);
+  chip('refresh',C+390,190,158,55,'刷新','teal',24);
+  text(C+145,190,'真人排位 · 前五名',24,gold);
+  if(!ranks.lists){text(C,400,ranks.status,32,ivory);return}
+  const {top,position}=ranks.lists[tab];
+  if(!top.length)text(C,393,'暂无战绩，完成首场真人排位即可上榜',29,ivory);
+  function row(r,i,place){
    const y=265+i*67,me=i===5;
    box(C-494,y-28,988,57,17,me?'#157878':'#011e30aa',me?mint:null);
-   if(i===0)icon(3,C-431,y,62);
-   else text(C-431,y,me&&!tab?'128':String(i+1),27,i<3?gold:ivory);
-   face(me?pref.skin:i%2,C-319,y,50,true);
-   text(C-167,y,me?names[4]:names[tab?[3,1,0,5,2][i]:[0,1,2,3,5][i]],26,ivory);
-   text(C+124,y,me?'黄金 II':['王者','宗师','钻石 I','铂金 I','黄金 I'][i],26,gold);
-   text(C+378,y,(me?'1,260':[2642,2187,1906,1744,1533][i]-tab*64)+' 分',26,ivory)
+   text(C-431,y,place?String(place):'—',27,place<=3?gold:ivory);
+   face(me?pref.skin:r.skin,C-333,y,50,true);
+   text(C-173,y,me?'我 · '+r.name:r.name,25,ivory);
+   text(C+34,y,r.tier,26,gold);
+   text(C+198,y,r.wins+' 胜 '+r.losses+' 负',24,tab?gold:ivory);
+   text(C+390,y,r.points+' 分',26,tab?ivory:gold)
   }
+  top.forEach((r,i)=>row(r,i,i+1));row(ranks.me,5,position)
  }
  function daily(){
   const rows=[['初试身手','完成一场训练','1 / 1',30],['冲击段位','参加两场排位赛','0 / 2',60],['好友切磋','和好友完成一场对局','0 / 1',50]];
@@ -516,11 +533,27 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function catalog(shop){
   const p=C+212;
-  tabs(shop?['皮肤','拳套','道具']:['角色','皮肤','拳套','特写'],p,193,540);
+  if(page!=='select')tabs(shop?['角色','皮肤','拳套','道具']:['皮肤','拳套','特写'],p,193,540);
+  if(page==='select'||shop&&tab===0){
+   if(!shop)text(p,191,'选择拳手  ·  确认出战',29,gold);
+   fighter(item,C-292,539,350);stamp(C-292,589,hero[item],38);
+   hero.forEach((name,i)=>{
+    const x=p-132+i*264;
+    plate(x,361,236,231,i===item?'#157878':'#041f32',i===item?gold:'#598797',25);
+    figure(i,x,395,145);text(x,415,name,26,ivory);
+    text(x,451,pref.skin===i?'当前出战':owned(i)?'已拥有':'未解锁',21,owned(i)?mint:gold);
+    touch('item/'+i,x,361,236,231)
+   });
+   text(p,512,notice||(shop?'余额  '+coins()+' 金币':palette(item)[0]),24,gold);
+   const on=item===pref.skin;
+   chip(on?null:owned(item)?'pick':shop?'buy':'store',p,579,345,72,
+    on?'当前出战':owned(item)?'确认出战':shop?price+' 金币解锁':'前往商店',on?'dark':'red',31);
+   return
+  }
   if(costumes()){wardrobe(shop,p);return}
-  const gloves=tab===(shop?1:2),pose=!shop&&tab===3;
-  const list=tab===0?hero:gloves?['赤焰红拳','黄金重拳']:shop?['挑战券','训练卷']:['牛肝菌','羊肚菌'];
-  const art=gloves?[4,0]:[2,8],showHero=tab===0||pose;
+  const gloves=tab===(shop?2:1),pose=!shop&&tab===2;
+  const list=gloves?['赤焰红拳','黄金重拳']:shop?['挑战券','训练卷']:['牛肝菌','羊肚菌'];
+  const art=gloves?[4,0]:[2,8],showHero=pose;
   if(showHero)fighter(item+(pose?2:0),C-292,557,344);else icon(art[item],C-287,365,286);
   stamp(C-290,599,list[item],36);
   list.forEach((s,i)=>{
@@ -532,12 +565,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   });
   if(shop){
    icon(7,p-96,573,61);text(p+50,573,['展示价  680','展示价  980'][item],29,gold)
-  }else if(tab===0)chip('role/'+item,p,569,303,70,item===pref.skin?'当前出战':'选择出战',item===pref.skin?'dark':'red',31);
-  else text(p,569,'外观预览',30,gold)
+  }else text(p,569,'外观预览',30,gold)
  }
  function profile(){
   fighter(pref.skin,C-284,576,350);
-  stamp(C+164,236,'山野拳手',51);icon(0,C+28,335,113);text(C+216,337,'黄金 II  ·  预览',30,gold);
+  stamp(C+164,236,ranks.me?.name||'山野拳手',47);icon(0,C+28,335,113);text(C+216,337,ranks.me?ranks.me.tier+' · '+ranks.me.points+' 分':'暂无排位数据',30,gold);
   text(C+175,439,'人机战绩   '+pref.wins+' 胜 / '+pref.played+' 场',30,ivory);
   text(C+175,499,'最高连击   '+pref.best,28,mint);
   chip('@settings',C+175,580,265,66,'游戏设置','teal',28)
@@ -549,7 +581,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='daily')daily();
   else if(page==='profile')profile();
   else catalog(page==='shop');
-  const hints={shop:'商品预览  ·  暂未开放购买',daily:'任务预览  ·  暂不发放奖励',board:'排行榜预览  ·  示例数据'};
+  const hints={shop:tab?'商品预览  ·  暂未开放购买':'角色使用本机金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
   if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
  }
  function draw(width,time,dt,real,inset,match){
@@ -559,7 +591,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(real)result(real);
   else if(page==='home')home(inset);
   else if(page==='rank'||page==='search'||page==='room')arena(page==='room',match);
-  else if(page==='rankResult'||page==='roomResult')result(null);
+  else if(page==='roomResult')result(null);
   else if(page==='friends')friends();
   else if(page==='join')join();
   else if(page==='training')training();

@@ -10,7 +10,7 @@
 4. 在仓库根目录执行 `node --env-file=C:\FightGamePrivate\server.env server/index.js`。首次启动自动执行 [建表脚本](../server/schema.sql)，需本库 CREATE、REFERENCES、SELECT、INSERT、UPDATE 权限。配置 DB_NAME 后仅监听回环地址。数据库初始化失败会退出。缺少抖音凭据时登录接口返回 503。将启动命令配置为单实例开机运行。
 5. game.3feather.cn 的 A 记录指向游戏服务器。确认 443 未被占用，在云防火墙和系统防火墙放行 TCP 443。使用 Caddy 时运行 `caddy run --config server/Caddyfile --adapter caddyfile`，保留证书目录并配置开机运行。如果已有站点代理，只添加该域名的独立站点并保留 Host 和 WebSocket 升级。本配置通过 443 使用 TLS-ALPN-01 验证证书，提供 HTTPS 和 WSS，保留原有 80 服务。
 6. 从外网检查 `https://game.3feather.cn/health` 返回 hotpot-v1。再向 /cloud/login 提交 JSON 空对象，应返回 400。健康检查只验证进程。用抖音测试账号完成下述读写验证后再发布。
-7. 将 https://game.3feather.cn 加到小游戏 request 合法域名。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
+7. 将 https://game.3feather.cn 加到小游戏 request 合法域名，将 `wss://game.3feather.cn` 加到 Socket 合法域名，确保 `/arena/ranked` 支持 WebSocket 升级。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
 
 ## 当前 Windows 部署的维护
 
@@ -33,7 +33,8 @@ curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn
 
 - players 只保留应用和 OpenID 的组合摘要及时间。登录码经服务端换取身份，短期令牌只保存在内存。不要记录请求体、Authorization 或包含密钥的上游 URL。
 - solo_saves 保存角色、难度、音画选项、按键布局、单机局数、胜场和最佳成绩。客户端自报数据只用于恢复存档，不用于奖励或排行榜。首次登录有云档时以云档为准。上传使用版本号，遇到并发冲突停止写入，保留本地副本，暂不自动合并。
-- arena_matches 只记录完整网页比赛的双方角色、比分、回合和时间。房间、排队和进行中的输入留在内存。对局写入失败只报错，不阻塞结算。抖音包仍为单机玩法。
+- arena_matches 记录完整联机比赛的双方角色、比分、回合和时间。房间、排队和进行中的输入留在内存。对局写入失败只报错，不阻塞结算。
+- arena_ratings 保存平台隔离的拳手标识、最近出战角色、积分、胜负数。单实例首次排位请求加载榜单，结算时用一条 SQL 同时更新两人，成功后更新内存。未配置数据库时网页版排行榜仅在进程内保存。抖音排位需要登录会话，网页游客密钥仅保存在浏览器，清除网站数据将失去原游客身份。
 - 在宝塔为 fightgame 配置每日加密备份和异机保存，定期在隔离库演练恢复。升级前先备份。回退时停用客户端云存档，再移除 DB_NAME 重启，保留数据库。
 
 ## 测试

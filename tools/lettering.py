@@ -76,6 +76,7 @@ def alphabet():
     for f in (root/'mini').glob('*.js'):
         if f.name in ['studio.js','vector.js','sound.js']:continue
         chars.update(c for c in f.read_text('utf8') if ord(c)>126 and c!='\ufeff')
+    chars.update(c for c in (root/'server'/'league.js').read_text('utf8') if ord(c)>126)
     return chars
 
 def encode(ch,width,lines):
@@ -90,6 +91,10 @@ def build():
     base=work/'node_modules'/'@fontsource'/'noto-sans-sc'
     glyphs={'Ⅱ':encode('Ⅱ',825,[[(200,-330),(350,-330),(350,330),(200,330)],
                                  [(475,-330),(625,-330),(625,330),(475,330)]])}
+    arrow=[(70,-185),(704,-185),(596,-293),(668,-365),(900,-135),(668,95),(596,23),(704,-85),(70,-85)]
+    glyphs['⇄']=encode('⇄',970,[arrow,[(970-x,-y) for x,y in arrow]])
+    glyphs['✓']=encode('✓',900,[[(60,40),(150,-50),(340,140),(760,-340),(850,-260),(345,325)]])
+    glyphs['−']=encode('−',800,[[(90,-43),(710,-43),(710,43),(90,43)]])
     chars=alphabet()
     for p in sorted((base/'files').glob('*-700-normal.woff2')):
         if p.name.endswith('chinese-simplified-700-normal.woff2'):continue

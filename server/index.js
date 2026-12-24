@@ -14,7 +14,9 @@ function releaseBites(game,inputs) {
 }
 
 function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) {
-  const api=store&&require('./cloud').cloudApi(store,verify);
+  const sessions=new Map(),ranked=new Set();
+  const {league,identity}=require('./league'),ladder=league(store);
+  const api=store&&require('./cloud').cloudApi(store,verify,sessions);
   const page = readFileSync(join(__dirname, '../Play.html'));
   const gzip = gzipSync(page);
   const server = http.createServer((req,res)=>{
@@ -39,13 +41,43 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     p.ws.send(JSON.stringify(msg));
   }
   function both(m,msg){ for(const p of m.players) send(p,msg) }
+  function settle(m,winner){
+    ladder.settle(m.players,winner).then(profiles=>{
+      m.players.forEach((p,i)=>send(p,{type:'rating',me:profiles[i]}))
+    }).catch(()=>both(m,{type:'unrated'}))
+  }
+  async function enter(p,msg){
+    p.requested=true;
+    const id=identity(msg,sessions,p.mobile);
+    if(!id)return p.ws.close(1008);
+    await ladder.ready();
+    if(p.ws.readyState!==1)return;
+    const me=ladder.profile(id);
+    if(msg.type==='board')return send(p,{type:'board',me,lists:ladder.board(id)});
+    if([...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008);
+    p.id=id;
+    send(p,{type:'rating',me});
+    for(const first of ranked){
+      if(first.ws.readyState===1&&first.mobile===p.mobile&&ladder.profile(first.id).tier===me.tier)return pair(first,p)
+    }
+    ranked.add(p);
+    send(p,{type:'waiting'})
+  }
   function release(p) {
+    ranked.delete(p);
     queue.delete(p);
     if(p.code) rooms.delete(p.code);
     p.code=null;
     const m=p.match;
     if(!m)return;
     matches.delete(m);
+    if(p.id&&m.phase!=='done'&&(m.phase!=='intro'||m.round>1)){
+      const winner=1-m.players.indexOf(p);
+      m.scores[winner]=2;
+      settle(m,winner);
+      both(m,{type:'score',scores:m.scores,done:true,forfeit:true});
+      m.phase='done'
+    }
     for(const q of m.players) {
       q.match=null;
       if(q!==p)send(q,{type:'left',complete:m.phase==='done'});
@@ -93,6 +125,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
       if(game.winner===null)continue;
       if(game.winner>=0)m.scores[game.winner]++;
       const done=m.scores.includes(2);
+      if(done&&m.players[0].id)settle(m,m.scores.indexOf(2));
       if(done&&store)store.match(m).catch(()=>console.error('对局写入失败'));
       both(m,{type:'score',scores:m.scores,done});
       m.phase=done?'done':'break';
@@ -105,7 +138,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     if(msg.type==='ping')return send(p,{type:'pong'});
     const m=p.match;
     if(m) {
-      if(msg.type==='again'&&m.phase==='done'){
+      if(!p.id&&msg.type==='again'&&m.phase==='done'){
         p.ready=true;
         if(m.players.every(q=>q.ready)){
           m.scores=[0,0];m.round=1;round(m)
@@ -117,8 +150,10 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
       p.controls.push(x,z,g,actions.has(a)?a:null,now);
       return;
     }
-    if(p.code||queue.has(p)||![0,1].includes(msg.skin))return;
+    if(p.requested||p.code||queue.has(p)||![0,1].includes(msg.skin))return;
     p.skin=msg.skin;
+    if(msg.type==='rank'||msg.type==='board')return enter(p,msg).catch(()=>p.ws.close(1011));
+    if(p.mobile)return p.ws.close(1008);
     switch(msg.type) {
       case 'queue': {
         const first=queue.values().next().value;
@@ -139,11 +174,12 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
   server.on('upgrade',(req,socket,head)=>{
     const ip=req.socket.remoteAddress;
     const origin=req.headers.origin;
-    if(req.url!=='/arena/v1'||!['http://','https://'].some(s=>origin===s+req.headers.host)
+    const mobile=req.url==='/arena/ranked';
+    if(!mobile&&(req.url!=='/arena/v1'||!['http://','https://'].some(s=>origin===s+req.headers.host))
       ||guests.size>=100||(limits.get(ip)||0)>=30)return socket.destroy();
     limits.set(ip,(limits.get(ip)||0)+1);
     sockets.handleUpgrade(req,socket,head,ws=>{
-      const p={ws,created:performance.now(),last:performance.now(),since:performance.now(),count:0};
+      const p={ws,mobile,created:performance.now(),last:performance.now(),since:performance.now(),count:0};
       guests.add(p);
       ws.on('error',()=>ws.terminate());
       ws.on('close',()=>{guests.delete(p);release(p)});

@@ -92,7 +92,7 @@ module.exports=function(test){
    if(c==='下')assert.equal(rings,1,'overlapping strokes must not be treated as holes')
   }
   assert.equal(p,data.length);
-  for(const name of fs.readdirSync('mini')){
+  for(const name of [...fs.readdirSync('mini'),'../server/league.js']){
    if(!name.endsWith('.js')||['sound.js','vector.js','studio.js'].includes(name))continue;
    for(const c of new Set(fs.readFileSync('mini/'+name,'utf8')))
     if(c.codePointAt(0)>=32&&c!=='\ufeff')assert(chars.has(c),name+': '+c)

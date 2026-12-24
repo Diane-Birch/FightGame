@@ -51,5 +51,14 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  assert.deepEqual((await login('a')).save,save);
  assert.equal((await login('b')).save,null);
  const [result]=await store.match({players:[{skin:0},{skin:1}],scores:[2,1],round:3});
- assert.equal(result.affectedRows,1)
+ assert.equal(result.affectedRows,1);
+ const {league}=require('./league'),first=league(store);
+ const players=[...keys.values()].map((k,skin)=>({id:'t'+k.toString('hex').slice(1),skin}));
+ await first.ready();
+ await first.settle(players,0);
+ await first.settle(players,1);
+ const after=league(store);await after.ready();
+ assert.equal(after.profile(players[0].id).points,10);
+ assert.equal(after.profile(players[1].id).points,20);
+ assert.equal(after.profile(players[1].id).losses,1)
 });

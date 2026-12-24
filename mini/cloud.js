@@ -1,8 +1,8 @@
 'use strict';
 const origin='';
-function connect(tt,pref,restore,base=origin){
+function connect(tt,pref,restore,base=origin,onLogin=()=>{}){
  if(!base)return;
- let token,owner,revision,busy=false,pending=false,blocked=false;
+ let expires=0,token,owner,revision,busy=false,pending=false,blocked=false;
  function post(path,data,callback){
   try{
    tt.request({url:base+'/cloud/'+path,method:'POST',data,
@@ -21,6 +21,8 @@ function connect(tt,pref,restore,base=origin){
     post('login',{code:r.code},(status,data)=>{
      busy=false;
      if(status!==200||!data?.owner||!data.token)return;
+     token=data.token;expires=Date.now()+3500000;
+     onLogin();
      try{
       const last=JSON.parse(tt.getStorageSync('pot2-cloud')||'{}');
       const switched=last.owner&&last.owner!==data.owner;
@@ -39,7 +41,6 @@ function connect(tt,pref,restore,base=origin){
        remember(last.snapshot||'');
        pending=true
       }
-      token=data.token;
       if(pending)flush()
      }catch{blocked=true}
     })
@@ -62,6 +63,9 @@ function connect(tt,pref,restore,base=origin){
   })
  }
  login();
- return ()=>{pending=true;flush()}
+ return Object.assign(()=>{pending=true;flush()},{session:()=>{
+  if(token&&Date.now()<expires)return {token,base};
+  if(!busy)login();
+ }})
 }
 module.exports={connect};

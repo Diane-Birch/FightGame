@@ -84,6 +84,21 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    return path==='./vector.js'?watchVector(api):api
   }
  }else ctx.window=ctx;
+ let socket;
+ const mobileRank=host==='tt'&&!bad&&!baseline;
+ if(mobileRank){
+  const load=ctx.require;
+  ctx.require=name=>name==='./cloud.js'?{connect:()=>Object.assign(noop,{session:()=>({base:'https://test.invalid',token:'test-session'})})}:load(name);
+  Object.assign(ctx,{setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop});
+  Object.assign(ctx.tt,{login:noop,request:noop,connectSocket({url}){
+   assert.equal(url,'wss://test.invalid/arena/ranked');
+   const messages=[];
+   socket={messages,onOpen:f=>socket.open=f,onError:f=>socket.error=f,onClose:f=>socket.closed=f,
+    onMessage:f=>socket.receive=m=>f({data:JSON.stringify(m)}),
+    send:({data})=>messages.push(JSON.parse(data)),close:()=>{}};
+   return socket
+  }})
+ }
  vm.createContext(ctx);
  const scripts=wxMode?[read('mini/game.js')]:Array.from(read('Play.html').matchAll(/<script>([\s\S]*?)<\/script>/g),m=>m[1]);
  assert.equal(scripts.length,wxMode?1:2);
@@ -116,25 +131,34 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   }
   const press=(x,y,label)=>{tap(x,y);advance();seen(label)};
   const back=()=>press(69,56,'排位赛');
-  press(1030,270,'开始匹配');press(236,638,'羊肚菌');
+  if(mobileRank){
+   press(1030,270,'开始匹配');press(1008,633,'取消匹配');
+   socket.open();assert.equal(socket.messages[0].type,'rank');assert.equal(socket.messages[0].token,'test-session');
+   socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60});
+   advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
+   socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
+   seen('重新匹配');press(769,475,'排位赛')
+  }
+  press(440,355,'选择出战角色');press(983,361,'前往商店');press(852,579,'1200 金币解锁');
+  press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');back();
+  press(1030,270,'开始匹配');press(236,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
   press(1008,633,'取消匹配');press(1008,633,'开始匹配');
-  press(1008,633,'预览结算');press(424,646,'胜利');press(145,664,'排位赛');
+  back();
   press(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
   for(let i=1;i<=6;i++)press(475,285,'加入');
   press(805,590,'准备');press(1000,630,'开始对战');press(1000,630,'好友对决');
   press(145,664,'好友房');press(1000,496,'创建房间');press(915,395,'等待好友加入');
   press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
   press(93,288,'去训练');press(640,630,'去训练');press(45,346,'排位赛');
-  press(100,652,'好友榜');back();
+  press(100,652,'胜场榜');back();
   press(311,66,'最后一击动画');
   if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
   press(40,368,'训练场');
-  press(260,652,'选择出战');press(853,569,'当前出战');
-  press(784,193,'赤焰原色');press(852,420,'穿戴皮肤');press(852,576,'已穿戴');
+  press(260,652,'赤焰原色');press(852,420,'穿戴皮肤');press(852,576,'已穿戴');
   press(982,271,'苍岚原色');press(1033,420,'穿戴皮肤');press(852,576,'已穿戴');
   press(722,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
-  press(430,653,'牛肝菌 · 苍山夜雪');press(1033,420,'试穿预览  ·  暂未开售');
+  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,420,'试穿预览  ·  暂未开售');
   press(1032,193,'训练卷');back();
   press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
   if(host==='tt'){

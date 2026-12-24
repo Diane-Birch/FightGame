@@ -126,7 +126,7 @@ const keys=`
  const mark=cut.t;tick(.7);check(mode==='pause'&&cut.t===mark,'pause cut');
  key('Escape');tick(.06);render(0);key('Space');render(0);
  check(mode==='result'&&camera.dist===18&&snapshot===JSON.stringify([scores,pref.played,pref.wins]),'skip and stats');
- check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
+ check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');key('Tab');key('Enter');check(front.current()==='shop','locked fighter');front.handle('buy');front.handle('pick');key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
  key('KeyG');check(duel.practice===1,'keyboard trainer');key('KeyG');key('KeyG');check(!duel.practice,'normal trainer');
  key('KeyD');tick(.47);window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD'}));key('KeyI');tick(.434);
 `;
@@ -655,6 +655,13 @@ const online=`
  receiveArena({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60});
  tickQueue(16000);
  check(!match&&net.page==='fight'&&mode==='intro'&&!bot,'human match owns the round');
+ receiveArena({type:'go'});
+ receiveArena({type:'score',scores:[2,0],done:true,forfeit:true});
+ receiveArena({type:'left',complete:true});
+ receiveArena({type:'rating',me:{tier:'青铜',points:20,wins:1,losses:0}});
+ update(.04);render(.04);
+ check(net.page==='finished'&&net.rating.points===20,'opponent disconnected before final snapshot');
+ action('leave');check(mode==='home'&&!net,'return from rank');
  home();
  for(const seat of [0,1]){
   lobby();

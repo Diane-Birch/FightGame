@@ -16,14 +16,14 @@ async function fixture(t,opts={}){
     for(const c of clients)c.terminate();
     server.close();
   });
-  return async function connect(){
-    const ws=new WebSocket('ws://'+host+'/arena/v1',{origin:'http://'+host});
+  return async function connect(mobile=false){
+    const ws=new WebSocket('ws://'+host+(mobile?'/arena/ranked':'/arena/v1'),{origin:mobile?'https://mini.invalid':'http://'+host});
     clients.push(ws);
     const pending=[];
     ws.on('message',bytes=>pending.push(JSON.parse(bytes)));
     await once(ws,'open');
     return {
-      ws,
+      ws,host,
       send(type,data={}){ws.send(JSON.stringify({type,skin:0,...data}))},
       async read(type){
         const end=Date.now()+4000;
@@ -132,4 +132,69 @@ test('snapshot restores combo pointers, deterministic drops and guard for seat 2
     host.frame(pair);guest.frame(pair);
   }
   assert.deepEqual(JSON.parse(JSON.stringify(guest)),JSON.parse(JSON.stringify(host)));
+});
+
+test('ranked: two wins, no client score, no rematch farming or double settlement',async t=>{
+  const connect=await fixture(t,{duration:1.35});
+  const a=await connect(),b=await connect(),c=await connect();
+  const ga={guest:'a'.repeat(64)},gb={guest:'b'.repeat(64)};
+  a.send('rank',ga);await a.read('waiting');await a.read('rating');
+  c.send('queue');await c.read('waiting');
+  b.send('rank',gb);await b.read('rating');
+  for(let i=1;i<=2;i++){
+    await b.read('round');await b.read('go');
+    a.send('score',{winner:0,points:9000});
+    b.send('input',{x:-1,z:0,g:false});
+    await new Promise(r=>setTimeout(r,420));
+    b.send('input',{x:-1,z:0,g:false,a:'heavy'});
+    assert.deepEqual((await b.read('score')).scores,[0,i])
+  }
+  assert.equal((await b.read('rating')).me.points,20);
+  assert.equal((await a.read('rating')).me.losses,1);
+  a.ws.close();await b.read('left');
+  const reader=await connect();reader.send('board',ga);
+  const {lists,me}=await reader.read('board');
+  for(const list of lists){
+    assert.equal(list.position,2);assert.equal(list.top[0].wins,1);
+    assert.equal(list.top.length,2);assert.equal(list.top[1].name,me.name)
+  }
+  assert.equal(me.points,0);assert.equal(me.id,undefined)
+});
+
+test('mobile: login required, identical accounts blocked, disconnect scored only after go',async t=>{
+  const store={login:async id=>({id,revision:0}),ratings:async()=>[],saveRatings:async()=>{}};
+  const connect=await fixture(t,{store,verify:async code=>Buffer.from(code)});
+  const invalid=await connect(true);
+  invalid.send('rank',{guest:'a'.repeat(64)});
+  assert.equal((await once(invalid.ws,'close'))[0],1008);
+  async function login(code){
+    const response=await fetch('http://'+invalid.host+'/cloud/login',{method:'POST',
+     headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    return {token:(await response.json()).token}
+  }
+  const a=await connect(true),b=await connect(true),duplicate=await connect(true);
+  const credentials=await login('one');
+  a.send('rank',credentials);await a.read('waiting');await a.read('rating');
+  duplicate.send('rank',credentials);assert.equal((await once(duplicate.ws,'close'))[0],1008);
+  b.send('rank',await login('two'));await a.read('go');b.ws.close();
+  assert.equal((await a.read('score')).forfeit,true);
+  assert.equal((await a.read('rating')).me.points,20);
+  const reader=await connect(true);reader.send('board',credentials);
+  assert.equal((await reader.read('board')).lists[0].position,1)
+});
+
+test('ranked queue separates tiers and orders the two boards independently',async t=>{
+  const {identity}=require('./league');
+  const ga={guest:'a'.repeat(64)},gb={guest:'b'.repeat(64)};
+  const id=msg=>identity(msg,new Map(),false);
+  const store={ratings:async()=>[{id:id(ga),points:100,wins:5,losses:0,skin:1},
+   {id:id(gb),points:90,wins:6,losses:3,skin:0}]};
+  const connect=await fixture(t,{store});
+  const a=await connect(),b=await connect(),c=await connect();
+  a.send('rank',ga);await a.read('waiting');
+  b.send('rank',gb);await b.read('waiting');
+  c.send('board',ga);
+  const {lists,me}=await c.read('board');
+  assert.equal(me.tier,'白银');
+  assert.deepEqual(lists.map(l=>l.position),[1,2])
 });

@@ -27,6 +27,13 @@ async function openStore(env=process.env){
     return r.affectedRows===1
    }catch(e){if(e.code==='ER_DUP_ENTRY')return false;throw e}
   },
+  async ratings(){
+   const [rows]=await pool.query('SELECT id,skin,points,wins,losses FROM arena_ratings');
+   return rows
+  },
+  saveRatings:rows=>pool.query(
+   'INSERT INTO arena_ratings(id,skin,points,wins,losses) VALUES ? ON DUPLICATE KEY UPDATE skin=VALUES(skin),points=VALUES(points),wins=VALUES(wins),losses=VALUES(losses)',
+   [rows.map(r=>[r.id,r.skin,r.points,r.wins,r.losses])]),
   match:m=>pool.execute('INSERT INTO arena_matches(skin_a,skin_b,score_a,score_b,rounds) VALUES(?,?,?,?,?)',[...m.players.map(p=>p.skin),...m.scores,m.round])
  }
 }
@@ -53,8 +60,7 @@ function valid(s){
  return pad&&Number.isFinite(pad.width)&&pad.width>=1280&&pad.width<=1692&&Object.keys(pad).length===7&&
   ['stick','jab','heavy','dash','super','guard'].every(k=>Array.isArray(pad[k])&&pad[k].length===3&&pad[k].every(v=>Number.isFinite(v)&&Math.abs(v)<2000))
 }
-function cloudApi(store,verify=exchange){
- const sessions=new Map();
+function cloudApi(store,verify=exchange,sessions=new Map()){
  let reset=0,count=0;
  return async(req,res)=>{
   const reply=(status,body={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
