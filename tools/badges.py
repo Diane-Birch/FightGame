@@ -18,7 +18,7 @@ def portrait(name):
     cam.data.ortho_scale=2.34 if red else 2.65
     cam.location=(x,-9,2.12)
     cam.rotation_euler=(Vector((x,0,1.49 if red else 1.79))-cam.location).to_track_quat('-Z','Y').to_euler()
-    sc.render.filepath=str(root/'mini'/(name+'.png'))
+    sc.render.filepath=str(root/'work'/(name+'-preview.png'))
     bpy.ops.render.render(write_still=True)
 portrait('Bolete')
 portrait('Morel')

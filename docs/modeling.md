@@ -1,0 +1,75 @@
+# 《一拳下锅》模型与动效
+
+游戏使用一块 WebGL 画布。没有导入图集、场景照片、字体图或离屏 UI 纹理。九张旧图只在 `art/reference/` 和[设计索引](ui-assets.json)中留作比对，不进小游戏或离线网页。系统应用图标、发布物截图不属于游戏画面。
+
+## 打开工程看什么
+
+| Blender 工程 | 相机和可编辑部件 | 游戏入口 |
+| --- | --- | --- |
+| [Cabinet](../models/Cabinet.blend) | Fighters：1254 × 1254，两个站姿、两种庆祝动作；Medals：864 × 864，9 枚浮雕图标 | Cabinet.bin → Hero0–3、Medal0–8 |
+| [Terraces](../models/Terraces.blend) | Gym（日景）、Inn（夜景）、Stage（黄昏）各 1440 × 720；Dali（擂台外景）1672 × 941 | Terraces.bin |
+| [BoilingPot](../models/BoilingPot.blend) | 角色、擂台、锅和汤面；外景相对链接到同目录的 Terraces.blend，须成对保留 | 实战分层绘制，Boiling.bin 不重复存一套外景 |
+| [Feast](../models/Feast.blend)、[Hotpot-v3](../models/Hotpot-v3.blend) | 7 个食材相机和 2 组角色头像相机 | Views.bin（仅矩阵），复用 Feast.bin 与两个角色 GLB |
+| [ChargeRing](../models/ChargeRing.blend) | 分块蓄力环和 7 个可编辑色标 | ChargeRing.bin（CHI3），线性空间插值，无查找纹理 |
+
+在 Blender 顶部切换场景，小键盘 0 进入相机，按空格播放。材质预览或渲染可查看顶点色，实体视图主要用于检查造型。采用原画板和裁剪框作为坐标基准，按原尺度摆放，不是从像素还原不可见的背面。相机朝向固定，远山、水面、花瓣等采用分层曲面或浮雕；形体、材质和实时光照不保证逐像素相同。
+
+- `tools/studio_mesh.py` 负责实体、扫掠线、放样、材料、实例、枢轴和 OBJ2 导出。可编辑模型保留背面。只对正交相机正视的封闭不透明网格剔除背面；透明、倾斜和易大幅变形的部件保留双面。布景还会剔除完全在镜头外的静物和树枝，给风场保留位移余量。
+- `tools/cabinet.py`、`tools/medals.py` 负责两位拳手与图标。服装单独标注染色部件，不影响眼睛、脸颊等。`tools/terraces.py`、`landscape.py`、`veranda.py`、`deck.py` 负责四个场景。
+- 源文件中每组 Wind 控制器有 240 帧循环，第一帧为导出姿态。运行时 `mini/studio.js` 用相同枢轴和类别控制网格，补充头巾沿长度传递的波、双眨眼、起伏和粒子循环；并非逐帧导出顶点。沙包绕吊点摆，花枝在根部固定，落瓣翻转，铜锅固定而蒸汽、食材、汤波、破泡与涟漪分别运动。关闭「震屏与动效」可还原静态姿态。不向对局模拟写入时间或随机数。
+- `mini/vector.js` 将渐变、按钮轮廓、标签和文字直接组装成三角形。模型以独立投影顺序嵌入界面；静态列表可以重放，动效不需要每帧重传场景网格。文字用字形几何，不是 Blender 按字建模。
+
+## 不进游戏看动效
+
+在仓库根目录执行 `node tools/model-preview.js`，用支持 WebGL 的浏览器打开生成的 `work/Motion.html`。文件可以离线打开，不读取存档，也不连接服务器或播放声音。它直接调用游戏的模型渲染器，使用同一份 Cabinet 和 Terraces 数据，没有录屏或贴图。
+
+- 默认日景双人。切换拳手、仅场景或四个布景，检查镜头里的整体比例。
+- 选择「拳手特写」「沙包特写」「樱花特写」「火锅特写」看细节。特写仅在对应布景可用。
+- 点击「定格眨眼」后点「下一帧」按 1/60 秒步进，或用 0.25× 慢放检查眼睑、布料和锅内气泡。按空格也可以暂停或继续。这个检视页不进小游戏包。
+
+## 只读检查与导出
+
+以下在仓库根目录执行，使用 Blender 5.3.1（可将 blender 换成实际可执行文件）。手改前备份源文件。先检查，不会写入模型：
+
+```powershell
+blender -b --factory-startup --python-exit-code 2 -P tools/audit_models.py
+blender -b models/Cabinet.blend --python-exit-code 2 -P tools/cabinet.py -- --verify
+blender -b models/Terraces.blend --python-exit-code 2 -P tools/terraces.py -- --verify
+blender -b --factory-startup --python-exit-code 2 -P tools/views.py -- --verify
+blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- --verify
+blender -b models/Feast.blend --python-exit-code 2 -P tools/feast.py -- --verify
+blender -b models/ChargeRing.blend --python-exit-code 2 -P tools/charge_ring.py -- --verify
+```
+
+编辑已有模型后把对应的 `--verify` 改为 `--export`，只更新运行文件。编辑自定义网格时保留 Pigment 顶点色、对象 finish、motion 和集合 key、frame。每个模型集合只用一个相机坐标系，父节点仅用于动画控制。头像和食材的相机变化需同步导出 Views。
+
+如要完全按脚本重建（会覆盖对应的手工修改）：
+
+```powershell
+blender -b --factory-startup --python-exit-code 2 -P tools/cabinet.py
+blender -b --factory-startup --python-exit-code 2 -P tools/terraces.py
+blender -b models/Ringside.blend --python-exit-code 2 -P tools/boiling.py -- --build
+```
+
+## 增加中文文案
+
+已提交 `mini/Type.bin` 和 [SIL OFL 授权](../mini/OFL.txt)，正常启动和构建不需要额外依赖。若有新增字形，以下为可选离线开发环境（Python 3.12）。工具按非零绕组先合并笔画再剖分，避免把「下」等字的重叠部分误判为洞：
+
+```powershell
+npm install --prefix work/sculpt --ignore-scripts --no-save @fontsource/noto-sans-sc@5.3.2
+python -m pip install --target work/sculpt/python numpy==1.26.4 fonttools==4.51.0 brotli==1.1.0 mapbox-earcut==1.0.3 pyclipper==1.3.0.post6
+python tools/lettering.py
+python tools/lettering.py --verify
+```
+
+## 游戏验证
+
+```powershell
+.\dev.cmd bundle
+.\dev.cmd test
+node tools/boot.js
+.\tools\check.ps1
+.\dev.cmd douyin
+```
+
+`tools/studio.test.js` 检查模型索引、投影、控制器、字形与无图片约束。浏览器烟测中的 `sculpt` 用真实 WebGL 读回像素，分别检查眼睛闭合再打开、丝带、树枝、沙包、蒸汽、沸汤、其他场景及关闭动效后的稳定性；`ring` 测量方向及色阶。只跑这两项可使用 `.\tools\check.ps1 -Cases sculpt,ring`。抖音开发者工具需重新编译导入的 `douyin/`，详见[环境说明](environment.md)。

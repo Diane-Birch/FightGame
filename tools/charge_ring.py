@@ -15,8 +15,6 @@ N=20
 step=2*pi/N
 def linear(c):
     return tuple((v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for v in (int(c[i:i+2],16)/255 for i in (0,2,4)))+(1.,)
-def srgb(v):
-    return round(255*min(1,max(0,12.92*v if v<=.0031308 else 1.055*v**(1/2.4)-.055)))
 def material():
     m=bpy.data.materials.new("Chi • Gilded enamel")
     m.use_nodes=True
@@ -132,9 +130,12 @@ def build():
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'models'/'ChargeRing.blend'),compress=True)
 def export():
     ramp=bpy.data.objects['Enamel'].active_material.node_tree.nodes['Golden falloff'].color_ramp
-    data=bytearray(b'CHI2')
-    for i in range(256):
-        data.extend(bytes([*(srgb(c) for c in ramp.evaluate(i/255)[:3]),255]))
+    # Export editable material stops; the fragment shader interpolates them
+    # in linear light. No 256-pixel lookup texture.
+    assert len(ramp.elements)==7 and ramp.interpolation=='EASE'
+    data=bytearray(b'CHI3')
+    for e in ramp.elements:
+        data.extend(struct.pack('<4f',e.position,*e.color[:3]))
     for name in ['Enamel','Ground light','Spatter']:
         me=bpy.data.objects[name].data
         me.calc_loop_triangles()
@@ -147,7 +148,7 @@ def export():
                 *[round(q*127) for q in (nx,nz,-ny)],round(b*255),round(u*512),round(t),0))
         for tri in me.loop_triangles:data.extend(struct.pack('<3H',*tri.vertices))
         print(name,len(me.vertices),len(me.loop_triangles),'top',round(me.vertices[180].normal.z,3))
-    print('CHI2',len(data),'bytes')
+    print('CHI3',len(data),'bytes')
     if '--verify' in args:assert data==dest.read_bytes()
     else:dest.write_bytes(data)
 if '--build' in args:build()

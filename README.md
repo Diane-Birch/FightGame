@@ -2,6 +2,8 @@
 
 横屏 3D 格斗测试版。支持浏览器、Android 和 iPhone 双人联机、三档电脑难度和自由训练。未发布到商店或微信。
 
+大厅、实战远景、角色立绘、图标和食材现在由模型直接绘制。见[建模、动效和检查方法](docs/modeling.md)，可直接打开 [Cabinet.blend](models/Cabinet.blend) 和 [Terraces.blend](models/Terraces.blend) 调整。
+
 首次开发请先看[环境安装与测试](docs/environment.md)、[主分支协作流程](CONTRIBUTING.md)和 [Codex 开发约定](AGENTS.md)。Windows x64 在项目根目录依次运行 `.\dev.cmd setup`、`.\dev.cmd test`、`.\dev.cmd start`。
 
 两人共用 `main`。每次开发前先检查并拉取队友更新，完成后测试、提交、再次同步，直接推送到 `main`，无需等待 PR 评审。
@@ -77,7 +79,7 @@ node server/index.js 8787
 
 ## v2.2 满锅翻滚
 
-- 直接打开 models/BoilingPot.blend。项目使用 Blender 5.3.1 制作，内含贴图、角色、观众、铜锅、擂台、能量环、汤面及辣椒出锅动作。models/Ringside.blend 保留升级前的场景。
+- 直接打开 models/BoilingPot.blend。项目使用 Blender 5.3.1 制作，含角色、观众、铜锅、擂台、能量环、汤面及辣椒出锅动作，远景相对链接到同目录的 Terraces.blend。models/Ringside.blend 保留升级前的场景。
 - 时间轴为 1–120 帧，每秒 30 帧。按空格播放。第 49 帧看辣椒撑起泡膜，第 54 帧看破泡，第 66 帧开始落地弹跳。选择相机 02 后用 Ctrl + 数字键盘 0 切至近景，选择 01 切回全景。按 F12 查看带材质的渲染效果。
 - A1 至 A6 集合分别放置红油、主泡与小泡、金色细沫、蒸汽、跳珠和破泡效果。汤面采用带起伏的环形网格和动态噪波材质，泡沫与飞溅用网格、关键帧及相位错开实现。共享同种泡体的网格，编辑单个气泡前可按需将其数据独立。
 - 游戏从 mini/Boiling.bin 读取 11 组网格、990 个布置参数及 20 组飞沫参数。游戏用着色器控制位移、光泽与透明度，和 Cycles 渲染的明暗有差异。常规沸腾合并成 3 批绘制，关闭「震屏与动效」后保留主要汤泡和道具提示，降低沸腾速度，跳过细沫、飞溅和蒸汽。
@@ -102,7 +104,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 - 每格代表 5 点奥义。能量从正前方往两边同时积攒，白金色向两侧逐渐转为深琥珀色。未满一格的部分也会亮起。只显示自己脚下的光环，不显示对方的蓄力进度或满气提示。光环会被身体自然遮挡。血条下方原有的能量条已移除。
 - 满圈金光会缓慢明灭，周围有少量金色星光。按 I 或点「绝」即可释放，光环向外扩散一次。普通对局消耗能量后恢复红色，自由训练仍会自动补满。关闭「震屏与动效」保留渐变和进度，停用呼吸、星光和扩散。
 - 近景对照见 qa/v2.0/ChargeRing.png。上排从左到右为 0%、45%、100%，下排为向右 25%、向左 65%、背身 55%。这是游戏引擎按指定朝向和能量渲染的对照图。
-- Blender 工程在 models/ChargeRing.blend。第 1、20、52、86、112 帧分别预览空环、15%、50%、满环和释放后的材质。调整 Enamel 材质的 Golden falloff 色带后保存，在项目目录运行 `blender -b models/ChargeRing.blend --python-exit-code 2 -P tools/charge_ring.py` 导出 mini/ChargeRing.bin，再运行 `node tools/pack.js` 更新离线 HTML。给 Blender 命令追加 `-- --verify` 只校验导出，追加 `-- --build` 会按脚本重建工程。
+- Blender 工程在 models/ChargeRing.blend。CHI3 在着色器中直接使用 7 个线性色标，不需要渐变纹理。第 1、20、52、86、112 帧分别预览空环、15%、50%、满环和释放后的材质。调整 Enamel 材质的 Golden falloff 色带后保存，在项目目录运行 `blender -b models/ChargeRing.blend --python-exit-code 2 -P tools/charge_ring.py` 导出 mini/ChargeRing.bin，再运行 `node tools/pack.js` 更新离线 HTML。给 Blender 命令追加 `-- --verify` 只校验导出，追加 `-- --build` 会按脚本重建工程。
 
 ## v1.8 七种食材特效
 
@@ -132,7 +134,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 
 ### 食材工程
 
-- models/Feast.blend 包含 7 种食材和 25 个特效及进食部件。每个网格的 Paint 属性保存颜色，Flow 属性保存透明度、纵向进度、横向位置与自发光强度。新版 POT2 每顶点 16 字节，须与本版渲染器一起使用。mini/Feast.bin 是实战网格，mini/Menu.png 是同一场景经 Blender Cycles 渲染的透明图标。特效绑定到角色的拳套、菌盖和躯干，投掷与进食随战斗时钟运动。
+- models/Feast.blend 包含 7 种食材和 25 个特效及进食部件。每个网格的 Paint 属性保存颜色，Flow 属性保存透明度、纵向进度、横向位置与自发光强度。新版 POT2 每顶点 16 字节，须与本版渲染器一起使用。mini/Feast.bin 由实战和食材图鉴共用，mini/Views.bin 保存正交相机变换，不再预渲染图标。特效绑定到角色的拳套、菌盖和躯干，投掷与进食随战斗时钟运动。
 - 手工修改工程后，在源码目录运行 `blender -b models/Feast.blend --python-exit-code 2 -P tools/feast.py -- --export --render`。加上 `--verify` 并移除另两个参数可只读核对网格。直接运行不带参数的脚本会重建工程，请先备份手工修改。
 - 保留两名角色与擂台 GLB 的原始浮点法线。图鉴每枚图标为 224 × 224 像素。七款实战食材共有 36,238 个三角面，按出场食材分别绘制。小游戏目录大小仅供记录，未做平台上传验证。
 

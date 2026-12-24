@@ -2,7 +2,7 @@
 
 // Navigation and sample data live only for this session. Combat and actual
 // network rooms are entered through game.js, never through the preview states.
-module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,canvas,readLooks,writeLooks}){
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,readLooks,writeLooks}){
  const ink='#321522',navy='#082637',gold='#ffd264',ivory='#fff4ce',mint='#8fffe9';
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
   [40,456,357,340],[436,496,370,275],[845,474,377,296],
@@ -18,7 +18,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   [['赤焰原色'],['苍山夜雪',.12,.49,1],['紫霞流光',.74,.18,1]],
   [['苍岚原色'],['落日丹霞',1,.25,.09],['青竹新芽',.34,1,.28]]
  ];
- const equipped=[0,0],painted=new Map();
+ const equipped=[0,0];
  let browse=pref.skin;
  try{
   const raw=JSON.parse(readLooks());
@@ -27,35 +27,11 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
  const palette=(id,look=equipped[id])=>styles[id][look];
  function costumes(){return page==='shop'?tab===0:page==='dress'&&tab===1}
  function preview(id){browse=id;item=equipped[id]}
- // Tint just the cloth and gloves, retaining the cap, face and highlights.
- // Cache each pose once, outside the per-frame drawing path.
- function recolor(index,look,img){
-  const key=index*3+look;
-  if(painted.has(key))return painted.get(key);
-  const [x,y,w,h]=poses[index],role=index%2,[,red,green,blue]=palette(role,look);
-  const surface=canvas();surface.width=Math.round(440*w/h);surface.height=440;
-  const ctx=surface.getContext('2d'),width=surface.width;
-  ctx.drawImage(img,x,y,w,h,0,0,width,440);
-  const pixels=ctx.getImageData(0,0,width,440),d=pixels.data;
-  for(let k=0;k<d.length;k+=4){
-   const r=d[k],g=d[k+1],b=d[k+2],lo=Math.min(r,g,b),hi=Math.max(r,g,b);
-   const strength=role?Math.min(g,b)-r:Math.min(r-g,(b-g+9)*6);
-   const mix=Math.max(0,Math.min(1,(strength-8)/36));
-   if(!mix||!d[k+3])continue;
-   if(!role){
-    // Exclude the face in both red fighter poses, including blush and smile.
-    const u=(k/4%width)/width,v=Math.floor(k/4/width)/440;
-    if(index===0?u>.51&&u<.76&&v>.44&&v<.62:u>.46&&u<.79&&v>.415&&v<.63)continue
-   }
-   const v=(hi-lo)*(role?1.24:1);
-   d[k]+=mix*(lo+red*v-r);d[k+1]+=mix*(lo+green*v-g);d[k+2]+=mix*(lo+blue*v-b)
-  }
-  ctx.putImageData(pixels,0,0);painted.set(key,surface);return surface
+ // The model has explicit dye slots, independent of cheeks, eyes and rind.
+ function paint(id,look){
+  return look?[...palette(id,look).slice(1),id?1.24:1]:null
  }
- function portrait(id){
-  const img=files['Fighters.png'];
-  return equipped[id]&&img?.width?recolor(id,equipped[id],img):null
- }
+ function portrait(id){return paint(id,equipped[id])}
  function go(next){
   if(page==='search'||next==='search')queue(next==='search');
   outside=null;
@@ -162,11 +138,11 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
    c.restore()
   }
  }
- // Mini games keep the HD menu in a GPU texture. Replay only the moving parts
- // onto the smaller transparent layer until the page or its controls change.
+ // The static interface retains its vertex buffers; only the glints,
+ // transition and tap outlines need a separate small streaming batch.
  const moving=[];
  function animate(fn){
-  if(miniMode&&!pref.reduce)moving.push(fn);
+  if(!pref.reduce)moving.push(fn);
   else fn()
  }
  function motion(ctx,time,dt){
@@ -192,10 +168,10 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   if(pref.reduce)return;
   const p=(clock*.32+x*.001+1)%1;
   if(p>.41)return;
-  c.save();rounded(x,y,w,h,r);c.clip();
+  c.save();rounded(x,y,w,h,r);
   const a=x-w*.4+(w*1.8)*p/.41,g=c.createLinearGradient(a-65,y,a+65,y+h*.4);
   g.addColorStop(0,'#fffcd700');g.addColorStop(.45,'#fffcd748');g.addColorStop(.6,'#fffcd71c');g.addColorStop(1,'#fffcd700');
-  c.fillStyle=g;c.fillRect(x,y,w,h);c.restore()
+  c.fillStyle=g;c.fill();c.restore()
  }
  let outside=null,lift=0;
  function modal(x,y,w,h,...args){
@@ -209,15 +185,13 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   return outside&&(Math.abs(x-outside.x)>outside.w/2||Math.abs(y-outside.y)>outside.h/2)
  }
  function icon(i,x,y,width){
-  const img=files['Medals.png'],[sx,sy,w,h]=icons[i],k=864/1254;
-  if(img)c.drawImage(img,sx*k,sy*k,w*k,h*k,x-width/2,y-width*h/w/2,width,width*h/w)
+  const [,,w,h]=icons[i];
+  c.model('Medal'+i,x-width/2,y-width*h/w/2,width,width*h/w)
  }
- function sprite(index,x,feet,h,flip=false,look=equipped[index%2]){
-  const img=files['Fighters.png'],[sx,sy,sw,sh]=poses[index],w=h*sw/sh;
-  if(!img)return;
+ function figure(index,x,feet,h,flip=false,look=equipped[index%2],style=0,breathe=false,right=false){
+  const [,,sw,sh]=poses[index],w=h*sw/sh;
   c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
-  if(look&&img.width)c.drawImage(recolor(index,look,img),-w/2,-h,w,h);
-  else c.drawImage(img,sx,sy,sw,sh,-w/2,-h,w,h);
+  c.model('Hero'+index,-w/2,-h,w,h,paint(index%2,look),style,breathe,right);
   c.restore()
  }
  function fighter(i,x,y,h,right=false,look=right?0:equipped[i%2]){
@@ -225,31 +199,23 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   const shadow=c.createRadialGradient(0,0,0,0,0,h*.55);
   shadow.addColorStop(0,'#320e18cf');shadow.addColorStop(.65,'#3d121c88');shadow.addColorStop(1,'#2d071600');
   c.fillStyle=shadow;c.fillRect(-h,-h,h*2,h*2);c.restore();
-  const pose=()=>sprite(i,x,y,h+Math.sin(clock*2.6+(right?2:0))*4,!!(i%2)!==right,look);
-  if(page==='home'&&miniMode&&!pref.reduce){
-   // Pin the boots under the HD nameplate. Only the body breathes.
-   const seam=y-45,flip=!!(i%2)!==right;
-   c.save();rounded(0,seam,W,720-seam,0);c.clip();sprite(i,x,y,h,flip,look);c.restore();
-   moving.push(()=>{
-    c.save();rounded(0,0,W,seam,0);c.clip();
-    c.translate(0,seam);c.scale(1,1+.011*Math.sin(clock*2.6));c.translate(0,-seam);
-    sprite(i,x,y,h,flip,look);c.restore()
-   })
-  }else if(page==='room'&&phrase>=0||lift)pose();
-  else animate(pose)
+  // The vertex rig pins the boots, so the breathing chest, eyelids and
+  // weighted scarf are drawn in a single camera without a cut at the shins.
+  figure(i,x,y,h,!!(i%2)!==right,look,0,true,right)
  }
  function face(i,x,y,size,round=false,selected=false){
   const r=round?size/2:size*.21;
   box(x-size/2,y-size/2+4,size,size,r,ink,ink,4);
   box(x-size/2,y-size/2,size,size,r,i?'#179f9f':'#eb7c38',selected?'#ffdf3f':'#ffedbc',selected?7:3);
   c.save();rounded(x-size/2+2,y-size/2+2,size-4,size-4,r);c.clip();
-  sprite(i,x+(i?1:-1)*size*.13,y+size*.84,size*1.38);c.restore()
+  figure(i,x+(i?1:-1)*size*.13,y+size*.84,size*1.38);c.restore()
  }
  function stamp(x,y,s,size,color=ivory,border=ink,slant=-.11){
   c.save();c.translate(x,y);c.transform(1,0,slant,1,0,0);
   text(0,size*.074,s,size,border,border,size*.18);
   text(0,0,s,size,color,border,size*.14);
-  text(0,0,s,size,color,color,Math.max(1,size*.033));c.restore()
+  if(size>=40)text(0,0,s,size,color,color,size*.011);
+  c.restore()
  }
  function plate(x,y,w,h,bg=navy,edge=gold,r=h/2){
   box(x-w/2,y-h/2+5,w,h,r,'#260e1ec9','#32121c99',3);
@@ -282,7 +248,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
    line([[l+23,-t-a],[l+w*(.23-.06*i),-t-a-9]],edge,4);
    line([[-l-23,t+a],[-l-w*(.23-.06*i),t+a+9]],edge,4)
   }
-  if(miniMode&&!pref.reduce){
+  if(!pref.reduce){
    const offset=lift;
    moving.push(()=>{
     c.save();c.translate(x,y+offset);c.transform(1,-.032,-.21,1,0,0);
@@ -304,9 +270,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   touch('back',70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length))
  }
  function background(name,shade=0){
-  const img=files[name+'.jpg'];
-  if(img)c.drawImage(img,0,0,W,720);
-  else{c.fillStyle='#18415b';c.fillRect(0,0,W,720)}
+  c.model(name,0,0,W,720);
   if(shade){c.fillStyle='rgba(4,15,33,'+shade+')';c.fillRect(0,0,W,720)}
  }
  function logo(){
@@ -319,7 +283,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
    text(0,8,s,size,ink,ink,23);
    text(0,0,s,size,ivory,'#fff5ce',20);
    text(0,1,s,size,ivory,'#8c0915',16);
-   const g=grad(-54,111,'#fffef4','#fff1bb','#ffb137');text(0,0,s,size,g,g,4);c.restore()
+   const g=grad(-54,111,'#fffef4','#fff1bb','#ffb137');text(0,0,s,size,g,g,1.55);c.restore()
   }
   for(let i=0;i<3;i++){
    const x=i*19+6;line([[x,-50],[x+4,-63],[x-2,-75]],ivory,6)
@@ -382,15 +346,11 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
  }
  function arena(room,match){
   const a=W*.286,b=W-a,j=1-pref.skin,search=page==='search';
-  // Build the unknown opponent on the cleared HUD before laying in the sky.
   if(!room){
-   c.save();
-   sprite(1,b,466,393);
-   c.globalCompositeOperation='source-in';c.fillStyle=grad(70,390,'#164660','#031a32','#021b2e');c.fillRect(0,0,W,720);
-   c.globalCompositeOperation='destination-over';
-   c.shadowBlur=10;c.shadowColor='#4effff';
-   sprite(1,b,466,393);c.shadowBlur=0;
-   background('Stage');c.restore();
+   background('Stage');
+   // Two solid passes of the same model give the opponent a cyan rim.
+   figure(1,b,470,401,false,0,2);
+   figure(1,b,466,393,false,0,1);
    stamp(b,333,'?',152,ivory,navy,0)
   }else background('Inn');
   animate(glints);
@@ -485,7 +445,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
  function friends(){
   background('Inn',.28);header('好友房');
   const x=W*.3;
-  fighter(0,x,554,418);
+  fighter(pref.skin,x,554,418);
   const p=W*.716;
   modal(p,356,556,528,grad(95,528,'#12475d','#041c30'),gold,45);
   icon(1,p,154+5*Math.sin(clock*3),198);stamp(p,263,'好友切磋',46);
@@ -545,7 +505,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   list.forEach(([name],i)=>{
    const x=p+(i-1)*181;
    plate(x,420,165,191,i===item?'#147079':'#041f32',i===item?gold:'#598797',23);
-   sprite(browse,x,459,130,false,i);
+   figure(browse,x,459,130,false,i);
    text(x,487,name,22,ivory);touch('item/'+i,x,420,165,196)
   });
   if(shop)text(p,579,item?'试穿预览  ·  暂未开售':'基础皮肤',26,gold);
@@ -566,7 +526,7 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   list.forEach((s,i)=>{
    const x=p-132+264*i;
    plate(x,377,232,241,i===item?'#147079':'#041f32',i===item?gold:'#598797',28);
-   if(showHero)sprite(i+(pose?2:0),x,431,155);
+   if(showHero)figure(i+(pose?2:0),x,431,155);
    else icon(art[i],x,358,151);
    text(x,461,s,26,ivory);touch('item/'+i,x,377,232,241)
   });
@@ -606,7 +566,6 @@ module.exports=function createFront({c,files,hot,text,box,rounded,grad,line,star
   else collection();
   if(outside)c.restore();
   if(real||!['home','rank','search','room'].includes(page))animate(glints);
-  if(!miniMode)enter+=dt;
   if(!real&&!pref.reduce&&enter<.16)animate(()=>{
    if(enter>=.16)return;
    c.save();c.globalAlpha=.32*(1-enter/.16);c.fillStyle=navy;c.fillRect(0,0,W,720);c.restore()

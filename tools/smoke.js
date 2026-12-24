@@ -5,7 +5,7 @@ fs.mkdirSync('work',{recursive:true});
 const shim=`
 const on={},wx={
  createCanvas(){return this.a++?document.createElement('canvas'):document.querySelector('#game')},a:0,
- createImage(){let img=new Image(),orig=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(img,'src',{set(v){orig.set.call(img,window.pack[v])}});return img},
+ createImage(){throw Error('image requested')},
  getWindowInfo(){return {windowWidth:innerWidth,windowHeight:innerHeight,pixelRatio:devicePixelRatio}},
  getFileSystemManager(){return {readFileSync(name){return Uint8Array.from(atob(window.pack[name]),c=>c.charCodeAt(0)).buffer}}},
  getStorageSync(){return ''},setStorageSync(){},onTouchStart(fn){on.down=fn},onTouchMove(fn){on.move=fn},
@@ -692,9 +692,9 @@ const online=`
   check(!ringHistory.has(other),'no remote meter flash');
   for(let i=0;i<125;i++)pace(1/120);
   check(quality.hz===120&&quality.fps===120,'120 Hz pacing');
-  const k=fit[2],width=ui.surface.width;
+  const k=fit[2],width=W;
   for(let i=0;i<70;i++)pace(1/30);
-  check(quality.tier===3&&fit[2]===k&&ui.surface.width===width,'adaptive resolution keeps touch targets');
+  check(quality.tier===3&&fit[2]===k&&W===width,'adaptive resolution keeps touch targets');
   receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true});
   receiveArena({type:'go'});
   const sent=[],pad=currentPad();
@@ -712,8 +712,10 @@ const online=`
   home()
  }
 `;
-for(let [name,s] of Object.entries({touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online})){
- const qa=`function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
+const sculpt='('+require('./sculptqa.js').toString()+')();';
+for(let [name,s] of Object.entries({touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
+ const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
+ function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
  ${s}
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');

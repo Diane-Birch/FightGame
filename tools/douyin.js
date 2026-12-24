@@ -11,8 +11,15 @@ if(!fs.existsSync(config)){
   },null,2)+'\n');
 }
 for(const name of fs.readdirSync(path.join(root,'mini'))){
-  if(name==='game.json'||/\.(js|bin|glb|png|jpg)$/.test(name))
+  if(name==='game.json'||name==='OFL.txt'||/\.(js|bin|glb)$/.test(name))
     fs.copyFileSync(path.join(root,'mini',name),path.join(out,name));
+}
+// Clean only the exact legacy files copied here by the previous exporter.
+// Don't touch a locally edited file or any project / device configuration.
+for(const name of ['Gym.jpg','Stage.jpg','Inn.jpg','Dali.jpg','Medals.png','Fighters.png','Menu.png','Bolete.png','Morel.png']){
+  const legacy=path.join(out,name),reference=path.join(root,'art','reference',name);
+  if(fs.existsSync(legacy)&&fs.existsSync(reference)&&fs.lstatSync(legacy).isFile()&&
+     fs.readFileSync(legacy).equals(fs.readFileSync(reference)))fs.unlinkSync(legacy);
 }
 const origin=process.env.DY_API_ORIGIN||'';
 if(origin&&origin!=='https://game.3feather.cn')throw Error('未授权的云存档域名');

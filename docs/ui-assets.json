@@ -1,127 +1,192 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "art_direction_brief": "按选定的四张《一拳下锅》横屏参考图绘制。保留苍山洱海、火锅擂台、红蓝蘑菇拳手与金边按钮。",
-  "source_note": "为本项目生成的原创场景和图集。原始文件名用于追溯，运行时只读取 mini 下的成品。文字与热区由 front.js 排版。",
+  "source_note": "原图的来源记录保存在 reference 中，仅供比例、色彩和轮廓复核。游戏不读取这些图片；同名模型按原画板尺寸投影。见 docs/modeling.md。",
   "assets": [
     {
       "id": "Gym",
       "role": "洱海日景大厅与训练场",
-      "path": "mini/Gym.jpg",
-      "status": "本地界面预览",
+      "path": "mini/Terraces.bin",
+      "status": "实时模型",
       "technical": {
         "dimensions": "1440x720",
         "alpha": false,
         "anchor": "top-left",
-        "frames": 1,
-        "filtering": "linear",
-        "collision": false
+        "collision": false,
+        "parts": 1,
+        "names": "Gym"
       },
-      "source": {
+      "reference": {
+        "file": "art/reference/Gym.jpg",
         "kind": "generated",
         "url_or_tool": "OpenAI ImageGen",
         "prompt_or_source_record": "exec-3d530459-a714-4c6d-a2a5-4db66333a73c.png",
         "normalization": "Sharp 缩放，MozJPEG 质量 77"
       },
-      "verification": {
-        "in_engine_reviewed": true,
-        "technical_checks_passed": true
-      }
+      "source": "models/Terraces.blend"
     },
     {
       "id": "Inn",
       "role": "夜间好友房",
-      "path": "mini/Inn.jpg",
-      "status": "本地界面预览",
+      "path": "mini/Terraces.bin",
+      "status": "实时模型",
       "technical": {
         "dimensions": "1440x720",
         "alpha": false,
         "anchor": "top-left",
-        "frames": 1,
-        "filtering": "linear",
-        "collision": false
+        "collision": false,
+        "parts": 1,
+        "names": "Inn"
       },
-      "source": {
+      "reference": {
+        "file": "art/reference/Inn.jpg",
         "kind": "generated",
         "url_or_tool": "OpenAI ImageGen",
         "prompt_or_source_record": "exec-781f2255-f845-43e1-b23c-ba5757bfaf1b.png",
         "normalization": "Sharp 缩放，MozJPEG 质量 77"
       },
-      "verification": {
-        "in_engine_reviewed": true,
-        "technical_checks_passed": true
-      }
+      "source": "models/Terraces.blend"
     },
     {
       "id": "Stage",
       "role": "黄昏擂台与结算",
-      "path": "mini/Stage.jpg",
-      "status": "本地界面预览",
+      "path": "mini/Terraces.bin",
+      "status": "实时模型",
       "technical": {
         "dimensions": "1440x720",
         "alpha": false,
         "anchor": "top-left",
-        "frames": 1,
-        "filtering": "linear",
-        "collision": false
+        "collision": false,
+        "parts": 1,
+        "names": "Stage"
       },
-      "source": {
+      "reference": {
+        "file": "art/reference/Stage.jpg",
         "kind": "generated",
         "url_or_tool": "OpenAI ImageGen",
         "prompt_or_source_record": "exec-2906336e-12f5-45b9-a13a-ae4b6b2cd765.png",
         "normalization": "Sharp 缩放，MozJPEG 质量 77"
       },
-      "verification": {
-        "in_engine_reviewed": true,
-        "technical_checks_passed": true
-      }
+      "source": "models/Terraces.blend"
     },
     {
       "id": "Fighters",
       "role": "牛肝菌和羊肚菌的对战与胜利姿势",
-      "path": "mini/Fighters.png",
-      "status": "本地界面预览",
+      "path": "mini/Cabinet.bin",
+      "status": "实时模型",
       "technical": {
         "dimensions": "1254x1254",
         "alpha": true,
         "anchor": "bottom-center",
-        "frames": 4,
-        "filtering": "linear",
-        "collision": false
+        "collision": false,
+        "parts": 4,
+        "names": "Hero0…3"
       },
-      "source": {
+      "reference": {
+        "file": "art/reference/Fighters.png",
         "kind": "generated",
         "url_or_tool": "OpenAI ImageGen",
         "prompt_or_source_record": "exec-0d17d194-2d58-40a4-8ce4-f26b2237d928.png",
         "normalization": "Sharp 调整图集尺寸并转为带透明度的调色板 PNG"
       },
-      "verification": {
-        "in_engine_reviewed": true,
-        "technical_checks_passed": true
-      }
+      "source": "models/Cabinet.blend"
     },
     {
       "id": "Medals",
       "role": "排位、好友、日历、奖杯、拳套、商店、训练、金币、招式表",
-      "path": "mini/Medals.png",
-      "status": "本地界面预览",
+      "path": "mini/Cabinet.bin",
+      "status": "实时模型",
       "technical": {
         "dimensions": "864x864",
         "alpha": true,
         "anchor": "center",
-        "frames": 9,
-        "filtering": "linear",
-        "collision": false
+        "collision": false,
+        "parts": 9,
+        "names": "Medal0…8"
       },
-      "source": {
+      "reference": {
+        "file": "art/reference/Medals.png",
         "kind": "generated",
         "url_or_tool": "OpenAI ImageGen",
         "prompt_or_source_record": "exec-520b8374-aed2-4550-b12a-5b8584d02d1b.png",
         "normalization": "Sharp 调整图集尺寸并转为带透明度的调色板 PNG"
       },
-      "verification": {
-        "in_engine_reviewed": true,
-        "technical_checks_passed": true
-      }
+      "source": "models/Cabinet.blend"
+    },
+    {
+      "id": "Dali",
+      "role": "实战擂台外景",
+      "path": "mini/Terraces.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "1672x941",
+        "alpha": false,
+        "anchor": "top-left",
+        "collision": false,
+        "parts": 1,
+        "names": "Dali"
+      },
+      "reference": {
+        "file": "art/reference/Dali.jpg"
+      },
+      "source": "models/Terraces.blend"
+    },
+    {
+      "id": "Menu",
+      "role": "食材图鉴、增益和掉落标记",
+      "path": "mini/Views.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "1568x224",
+        "alpha": true,
+        "anchor": "center",
+        "collision": false,
+        "parts": 7,
+        "names": "Food0…6"
+      },
+      "reference": {
+        "file": "art/reference/Menu.png"
+      },
+      "source": "models/Feast.blend",
+      "mesh": "mini/Feast.bin"
+    },
+    {
+      "id": "Bolete",
+      "role": "牛肝菌血条头像",
+      "path": "mini/Views.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "196x196",
+        "alpha": true,
+        "anchor": "center",
+        "collision": false,
+        "parts": 1,
+        "names": "Bolete_*"
+      },
+      "reference": {
+        "file": "art/reference/Bolete.png"
+      },
+      "source": "models/Hotpot-v3.blend",
+      "mesh": "mini/Bolete.glb"
+    },
+    {
+      "id": "Morel",
+      "role": "羊肚菌血条头像",
+      "path": "mini/Views.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "196x196",
+        "alpha": true,
+        "anchor": "center",
+        "collision": false,
+        "parts": 1,
+        "names": "Morel_*"
+      },
+      "reference": {
+        "file": "art/reference/Morel.png"
+      },
+      "source": "models/Hotpot-v3.blend",
+      "mesh": "mini/Morel.glb"
     }
   ]
 }

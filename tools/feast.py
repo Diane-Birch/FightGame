@@ -531,7 +531,7 @@ def setup():
     scene.render.resolution_x=7*224;scene.render.resolution_y=224;scene.render.resolution_percentage=100
     scene.render.film_transparent=True;scene.render.image_settings.file_format='PNG'
     scene.render.image_settings.color_mode='RGBA';scene.render.image_settings.compression=100
-    scene.render.filepath='//../mini/Menu.png'
+    scene.render.filepath='//../work/Menu-preview.png'
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'models'/'Feast.blend'),compress=True)
 def export():
@@ -564,4 +564,6 @@ def export():
     else:dest.write_bytes(data)
 if not args or '--build' in args:setup()
 export()
-if not args or '--render' in args:bpy.ops.render.render(write_still=True)
+if not args or '--render' in args:
+    bpy.context.scene.render.filepath=str(root/'work'/'Menu-preview.png')
+    bpy.ops.render.render(write_still=True)

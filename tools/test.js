@@ -411,6 +411,7 @@ test('dash near cooldown expiry waits briefly and retains its captured axis',()=
  const h=field();h.p[0].cd=.2;h.input('jab');h.input('dash');h.input('super');
  h.advance(.27);assert.equal(h.p[1].hp,MAX_HP-7);assert(!h.p[0].dash)
 });
+require('./studio.test.js')(test);
 test('runtime mesh integrity and resource inventory',()=>{
  const size=fs.readdirSync('mini').reduce((n,f)=>n+fs.statSync('mini/'+f).size,0);
  console.log(size,'bytes of mini assets');
@@ -607,7 +608,7 @@ function readyDish(g,k,f){
  const d=g.popFood(k,f.x,f.z,.1);d.age=d.air+.32;g.advance(STEP);
  assert.equal(f.eat.k,k);assert.equal(g.food.length,0)
 }
-test('Blender models for seven ingredients, buffs and bite are packaged with an RGBA icon atlas',()=>{
+test('Blender models for seven ingredients, buffs and bite share the actual display cameras',()=>{
  let b=fs.readFileSync('mini/Feast.bin'),off=4;
  assert.equal(b.subarray(0,4).toString(),'POT2');
  for(let j=0;j<32;j++){
@@ -617,8 +618,18 @@ test('Blender models for seven ingredients, buffs and bite are packaged with an 
   for(let i=0;i<m;i++,off+=2)assert(b.readUInt16LE(off)<n)
  }
  assert.equal(off,b.length);
- b=fs.readFileSync('mini/Menu.png');assert.equal(b[25],6);
- assert.equal(b.readUInt32BE(16),224*7);assert.equal(b.readUInt32BE(20),224);
+ b=fs.readFileSync('mini/Views.bin');assert.equal(b.toString('ascii',0,4),'CAM1');
+ const cameras=new Set();
+ for(let p=4;p<b.length;){
+  const n=b[p++],id=b.toString('ascii',p,p+n);p+=n;
+  assert(!cameras.has(id));cameras.add(id);
+  const m=Array.from({length:12},(_,j)=>b.readFloatLE(p+4*j));p+=48;
+  assert(m.every(Number.isFinite));
+  for(const i of [0,4,8])assert(Math.hypot(...m.slice(i,i+3))>1);
+ }
+ for(let i=0;i<7;i++)assert(cameras.has('Food'+i));
+ for(const name of ['Morel','Bolete'])for(const joint of ['Cap','Torso','GloveL','GloveR','LidL','LidR'])
+  assert(cameras.has(name+'_'+joint));
  for(const name of ['Hotpot','Morel','Bolete']){
   const raw=fs.readFileSync('mini/'+name+'.glb'),j=JSON.parse(raw.subarray(20,20+raw.readUInt32LE(12)));
   for(const m of j.meshes){
@@ -836,8 +847,8 @@ test('training reset and steam rescue refresh stance before the next frame',()=>
 });
 test('Blender ring exports twenty bevelled tiles, a ground mesh and sparks',()=>{
  const d=fs.readFileSync('mini/ChargeRing.bin');
- assert.equal(d.toString('ascii',0,4),'CHI2');
- let p=1028;
+ assert.equal(d.toString('ascii',0,4),'CHI3');
+ let p=4+7*16;
  const sectors=new Map();
  for(let i=0;i<3;i++){
   const n=d.readUInt16LE(p),m=d.readUInt16LE(p+2);p+=4;
@@ -869,10 +880,19 @@ test('Blender ring exports twenty bevelled tiles, a ground mesh and sparks',()=>
 });
 test('Blender gradient runs from warm white down to amber with no luminance reversal',()=>{
  const d=fs.readFileSync('mini/ChargeRing.bin');
- const luminance=i=>.2126*d[4+4*i]+.7152*d[5+4*i]+.0722*d[6+4*i];
+ const stops=Array.from({length:7},(_,i)=>Array.from({length:4},(_,j)=>d.readFloatLE(4+i*16+j*4)));
+ assert.equal(stops[0][0],0);assert.equal(stops[6][0],1);
+ for(let i=1;i<7;i++)assert(stops[i][0]>stops[i-1][0]);
+ const srgb=x=>255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055);
+ const luminance=i=>{
+  let j=1,t=i/255;
+  while(stops[j][0]<t)j++;
+  const a=stops[j-1],b=stops[j],u=(t-a[0])/(b[0]-a[0]),s=u*u*(3-2*u);
+  const ch=k=>srgb(a[k]*(1-s)+b[k]*s);
+  return .2126*ch(1)+.7152*ch(2)+.0722*ch(3)
+ };
  assert(luminance(0)>246&&luminance(255)<120);
  for(let i=1;i<256;i++){
-  assert.equal(d[7+4*i],255);
   assert(luminance(i)<=luminance(i-1)+.08,'ramp '+i)
  }
 });

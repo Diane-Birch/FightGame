@@ -5,7 +5,8 @@ from PIL import Image
 os.environ['EGL_PLATFORM']='surfaceless'
 os.environ['LIBGL_ALWAYS_SOFTWARE']='1'
 inst='--instanced' in sys.argv
-subprocess.run(['node','tools/trace.js']+(['--instanced'] if inst else []),check=True)
+hud='--hud' in sys.argv
+subprocess.run(['node','tools/trace.js']+[x for x in ['--hud','--instanced'] if x in sys.argv],check=True)
 P,I,F=c.c_void_p,c.c_int,c.c_float
 egl=c.CDLL('libEGL.so.1')
 gl=c.CDLL('libGLESv2.so.2')
@@ -55,8 +56,8 @@ for op,*a in json.loads(Path('work/draw.json').read_text()):
    print(a[0],visible,'visible sweep pixels')
    assert 125<visible<1800
   hashes[a[0]]=hashlib.sha256(pixels.raw).digest()
-  if a[0].startswith('restored-'):
-   assert hashes[a[0]]==hashes[a[0][9:]],a[0]
+  if a[0].removeprefix('hud-').startswith('restored-'):
+   assert hashes[a[0]]==hashes[a[0].replace('restored-','')],a[0]
    recoveries+=1
   frames.add(hashes[a[0]])
   print(a[0],draws,'draws');draws=0
@@ -76,14 +77,20 @@ for op,*a in json.loads(Path('work/draw.json').read_text()):
  elif op in ('getAttribLocation','getUniformLocation'):
   ids[a[0]]=getattr(gl,'glG'+op[1:])(a[1],a[2].encode())
  elif op=='bufferData':
-  b=base64.b64decode(a[1]);gl.glBufferData(a[0],c.c_ssize_t(len(b)),b,a[2])
+  if isinstance(a[1],int):gl.glBufferData(a[0],c.c_ssize_t(a[1]),None,a[2])
+  else:
+   b=base64.b64decode(a[1]);gl.glBufferData(a[0],c.c_ssize_t(len(b)),b,a[2])
+ elif op=='bufferSubData':
+  b=base64.b64decode(a[2]);gl.glBufferSubData(a[0],c.c_ssize_t(a[1]),c.c_ssize_t(len(b)),b)
+ elif op=='uniform4fv':
+  gl.glUniform4fv(a[0],len(a[1])//4,(F*len(a[1]))(*a[1]))
  else:
   if op.startswith('uniformMatrix'):a=[a[0],1,a[1],(F*len(a[2]))(*a[2])]
   if op=='clearColor':a=list(map(F,a))
-  if op in ('uniform1f','uniform2f','uniform4f','vertexAttrib4f'):a=[a[0],*map(F,a[1:])]
+  if op in ('uniform1f','uniform2f','uniform3f','uniform4f','vertexAttrib4f'):a=[a[0],*map(F,a[1:])]
   if op in ('vertexAttribPointer','drawElements'):a[-1]=P(a[-1])
   if op=='drawElementsInstanced':a[3]=P(a[3])
-  if op.startswith('drawElements'):draws+=1
+  if op.startswith('draw'):draws+=1
   getattr(gl,'gl'+op[0].upper()+op[1:])(*a)
  err=gl.glGetError()
  if err:raise RuntimeError((op,hex(err)))

@@ -21,6 +21,7 @@ def finish(color, name):
     o=bpy.context.object
     o.name=name
     mesh=o.data
+    for layer in list(mesh.uv_layers):mesh.uv_layers.remove(layer)
     attr=mesh.color_attributes.new(name='Enamel', type='BYTE_COLOR', domain='POINT')
     rgb=[int(color[i:i+2],16)/255 for i in (0,2,4)]
     for pt in attr.data:
@@ -93,6 +94,7 @@ for s in [-1,1]:
 ball('Pout',(0,-.278,.492),(.052,.019,.017),dark)
 
 # Keep named, editable solids in the source; bake into one vertex-colour draw.
+bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'models'/'Drum.blend'),compress=True)
 bpy.ops.object.select_all(action='SELECT')
 bpy.context.view_layer.objects.active=parts[0]
@@ -100,5 +102,5 @@ bpy.ops.object.join()
 bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
 bpy.context.object.name='Drum.Body'
 bpy.ops.export_scene.gltf(filepath=str(root/'mini'/'Drum.glb'),export_format='GLB',
-    use_selection=True,export_yup=True,export_vertex_color='ACTIVE',
+    use_selection=True,export_yup=True,export_texcoords=False,export_vertex_color='ACTIVE',
     export_all_vertex_colors=True,export_animations=False)

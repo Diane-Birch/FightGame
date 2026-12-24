@@ -6,7 +6,7 @@ Without switches, rebake meshes and emitter settings from the edited scene.
 import bpy, math, struct, sys, random
 from pathlib import Path
 from math import pi, sin, cos, exp, sqrt
-from mathutils import Vector
+from mathutils import Vector,Matrix
 base=Path(__file__).resolve().parents[1]
 sc=bpy.context.scene
 args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
@@ -241,7 +241,7 @@ def rolling(meshes):
             add(3,x+cos(a)*th,y+sin(a)*th,.013+.012*(j%3),rng.random(),5)
     print('Bubbles',len(centers))
 def append_model(name,part,coll):
-    with bpy.data.libraries.load(str(base/'models'/(name+'.blend'))) as (d,l):
+    with bpy.data.libraries.load(str(base/'models'/(name+'.blend')),relative=True) as (d,l):
         assert part in d.objects,part
         l.objects=[part]
     o=l.objects[0];coll.objects.link(o);return o
@@ -316,21 +316,17 @@ def art():
     cam2=obj('02 • Burst  破泡特写',bpy.data.cameras.new('Macro'),g)
     cam2.location=(-1.95,-8.28,3.12);look(cam2,(-1.69,-3.71,.56));cam2.data.lens=40
     cam2.data.dof.use_dof=True;cam2.data.dof.focus_distance=5.2;cam2.data.dof.aperture_fstop=.54
-    # Camera-only packed backdrop from the original game's arena.
-    tree=sc.world.node_tree
-    old=next(n for n in tree.nodes if n.type=='BACKGROUND')
-    out=next(n for n in tree.nodes if n.type=='OUTPUT_WORLD')
-    def worldnode(t,x,y):
-        n=tree.nodes.new('ShaderNode'+t);n.location=(x,y);return n
-    tx=worldnode('TexImage',-620,-165)
-    tx.image=bpy.data.images.load(str(base/'mini'/'Dali.jpg'));tx.image.pack()
-    coord=worldnode('TexCoord',-865,-170);bg=worldnode('Background',-275,-168)
-    bg.inputs[1].default_value=2.6
-    mix=worldnode('MixShader',100,126);out.location=(340,120)
-    tree.links.new(coord.outputs['Window'],tx.inputs['Vector']);tree.links.new(tx.outputs[0],bg.inputs[0])
-    tree.links.new(worldnode('LightPath',-373,485).outputs[0],mix.inputs[0])
-    tree.links.new(old.outputs[0],mix.inputs[1]);tree.links.new(bg.outputs[0],mix.inputs[2])
-    tree.links.new(mix.outputs[0],out.inputs['Surface'])
+    # Link the actual courtyard collection. No packed horizon, UV plane or
+    # compositor background. Keep the entire facade behind the combat arena.
+    with bpy.data.libraries.load(str(base/'models'/'Terraces.blend'),link=True,relative=True) as (src,dst):
+        dst.collections=[next(k for k in src.collections if k.endswith('• Dali'))]
+    instance=obj('苍山院落 • Dali',None,folder('A8 • Lakeside   苍山洱海'))
+    instance.instance_type='COLLECTION';instance.instance_collection=dst.collections[0]
+    bpy.context.view_layer.update()
+    distance=46
+    span=distance*cam.data.sensor_width/cam.data.lens*1.38
+    unit=span/16.72
+    instance.matrix_world=cam.matrix_world @ Matrix.Translation((-8.36*unit,4.705*unit,-distance)) @ Matrix.Scale(unit,4)
 def look(o,target):o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
 def build():
     assert bpy.data.objects.get('Hotpot') and not bpy.data.collections.get('A1 • Chili oil  红油')
@@ -355,6 +351,9 @@ def build():
     sc['Guide']='1–120 · 30 fps. F49 bubble, F54 burst, F66 landing. Select camera 02 for close-ups.'
     sc['Workflow']='Boiling.py --verify checks the 11 source meshes and the phase, radius and placement of the emitters.'
     bpy.context.preferences.filepaths.save_version=0
+    # Keep the source paths of the appended dish and enamel meshes portable
+    # along with the linked courtyard when the project changes machines.
+    bpy.ops.file.make_paths_relative()
     bpy.ops.wm.save_as_mainfile(filepath=str(base/'models'/'BoilingPot.blend'),compress=True)
 def export():
     coll=sorted([o for o in sc.objects if 'emit' in o],key=lambda o:(o.data['brew_index'],o.name))

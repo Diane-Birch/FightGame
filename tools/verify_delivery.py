@@ -54,23 +54,30 @@ def check(prefix):
  files=[Path(prefix+s) for s in ('.html','-test.apk','-unsigned.ipa','.zip')]
  html,apk,ipa,src=files
  body=html.read_bytes()
- assert not re.search(rb'<script[^>]+src=|https?://',body,re.I)
  assets=json.loads(re.search(rb'window.pack=(.*?);</script>',body).group(1))
  with ZipFile(src) as z:
   assert z.testzip() is None and z.read('Play.html')==body
   names=z.namelist()
   assert len(names)==len(set(names))
+  # Only the verbatim license in the comment may contain the OFL URL.
+  license=z.read('mini/OFL.txt').replace(b'\r\n',b'\n')
+  assert b'*/' not in license and b'</script' not in license.lower()
+  notice='/* Noto Sans SC — interface outlines\n'.encode()+license+b'*/'
+  assert body.count(notice)==1
+  assert not re.search(rb'<script[^>]+src=|https?://',body.replace(notice,b''),re.I)
   for n in ['NIGHT.md','README.md','mini/project.config.json','mini/game.json',
             'mini/Drum.glb','tools/drum.py','server/index.js','server/package.json','server/package-lock.json','server/test.js',
             'mini/duel.js','mini/sound.js','mini/game.js','android/ArenaActivity.java',
-            'tools/ios.py','mini/Menu.png','mini/Feast.bin','mini/Boiling.bin','tools/boiling.py','mini/ChargeRing.bin','tools/charge_ring.py','tools/feast.py','mini/Victory.bin','tools/victory.py','mini/Guard.bin','tools/guard.py','mini/Knockout.bin','tools/knockouts.py','mini/Dodge.bin','tools/dodges.py','tools/wakes.py','tools/boot.js']:
+            'tools/ios.py','mini/Cabinet.bin','mini/Terraces.bin','mini/Views.bin','mini/Type.bin','mini/OFL.txt','mini/studio.js','mini/vector.js','mini/Feast.bin','mini/Boiling.bin','tools/boiling.py','mini/ChargeRing.bin','tools/charge_ring.py','tools/feast.py','mini/Victory.bin','tools/victory.py','mini/Guard.bin','tools/guard.py','mini/Knockout.bin','tools/knockouts.py','mini/Dodge.bin','tools/dodges.py','tools/wakes.py','tools/boot.js']:
    assert z.getinfo(n).file_size>10,n
    if n.endswith('.js') and n.startswith('mini/'):assert z.read(n) in body
-  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing','Drum'):
+  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing','Drum','Cabinet','Terraces'):
    assert z.getinfo('models/'+name+'.blend').file_size>1000
   print('WeChat bytes',sum(z.getinfo(n).file_size for n in names if n.startswith('mini/')))
   for n in names:
-   if n.startswith('mini/') and n.endswith(('.bin','.jpg','.png','.glb')):
+   if n.startswith('mini/'):
+    assert Path(n).suffix.lower() not in {'.jpg','.jpeg','.png','.bmp','.webp','.svg','.gif','.avif'},n
+   if n.startswith('mini/') and n.endswith(('.bin','.glb')):
     assert base64.b64decode(assets[n[5:]].split(',')[-1],validate=True)==z.read(n)
   assert len(assets['sounds'])>=27
   xml=z.read('android/AndroidManifest.xml').decode()

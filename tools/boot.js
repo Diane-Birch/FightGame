@@ -1,5 +1,5 @@
-// Exercise actual entry points without injecting code into the game. The host
-// event loop, device storage, WebGL and drawing APIs are instrumented doubles.
+// Exercise the shipped entry points. Instrument the rendering boundary (also
+// in the offline bundle), not game logic, navigation or simulation.
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
 const root=process.argv[2]||'.',baseline=process.argv.includes('--baseline');
@@ -12,15 +12,31 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
  let texture,menuUploads=0;
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
-  createTexture:()=>({}),bindTexture(_,v){texture=v},
+  COLOR_BUFFER_BIT:16384,DEPTH_BUFFER_BIT:256,
+  createTexture:()=>{assert(baseline,'texture allocated');return {}},bindTexture(_,v){texture=v},
   texImage2D(...args){
    const source=args.at(-1);
    if(source===layers[1])menuUploads++;
    texture.labels=source?.drawn?[...source.drawn]:[]
   },
   drawArrays(){if(texture?.labels)for(const s of texture.labels)labels.add(s)},
-  clear(){draws++;labels.clear()},uniformMatrix4fv(l,t,m){assert(m.every(Number.isFinite),'matrix')},
+  clear(mask){if(mask&16384){draws++;labels.clear()}},uniformMatrix4fv(l,t,m){assert(m.every(Number.isFinite),'matrix')},
   uniform4f(l,...v){assert(v.every(Number.isFinite),'uniform')}});
+ // Observe text on replay (including scoreboard/pad sub-lists), not only
+ // when the vector buffers are initially written.
+ const watchVector=create=>(...args)=>{
+  const paper=create(...args),layer=paper.layer;
+  let serial=0;
+  paper.layer=()=>{
+   const list=layer(),id=serial++,strings=[];
+   const {text,clearRect}=list.ctx,draw=list.draw;
+   list.ctx.clearRect=(...a)=>{strings.length=0;if(id===1)menuUploads++;clearRect(...a)};
+   list.ctx.text=(...a)=>{strings.push(String(a[2]));text(...a)};
+   list.draw=(...a)=>{for(const s of strings)labels.add(s);draw(...a)};
+   return list
+  };
+  return paper
+ };
  // A cached Canvas2D layer contributes its labels again on drawImage,
  // even though its text was only rasterized on a previous frame.
  const canvas=()=>{
@@ -35,7 +51,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const save=()=>{throw Error('simulated quota')};
  class Image{set src(url){images.push(url);this.onload()}}
  let tapTime=0;
- const ctx={console,Date:class extends Date{static now(){return tapTime}},innerWidth:1280,innerHeight:720,devicePixelRatio:1,Image,atob,
+ const ctx={console,watchVector,Date:class extends Date{static now(){return tapTime}},innerWidth:1280,innerHeight:720,devicePixelRatio:1,Image,atob,
   navigator:{maxTouchPoints:2},matchMedia:()=>({matches:true}),addEventListener:bind,
   localStorage:{getItem:storage,setItem:save},requestAnimationFrame:f=>queue.push(f),
   document:{addEventListener:bind,createElement:canvas,querySelector:()=>screen,body:{appendChild(){screens++}}}};
@@ -63,12 +79,18 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    ctx.tt.getMenuButtonBoundingClientRect=()=>({left:1160});
    delete ctx.document;delete ctx.navigator;
   }
-  ctx.require=path=>require(require('node:path').resolve(root,'mini',path))
+  ctx.require=path=>{
+   const api=require(require('node:path').resolve(root,'mini',path));
+   return path==='./vector.js'?watchVector(api):api
+  }
  }else ctx.window=ctx;
  vm.createContext(ctx);
  const scripts=wxMode?[read('mini/game.js')]:Array.from(read('Play.html').matchAll(/<script>([\s\S]*?)<\/script>/g),m=>m[1]);
  assert.equal(scripts.length,wxMode?1:2);
- for(const script of scripts)vm.runInContext(script,ctx,{timeout:20000});
+ for(const script of scripts){
+  const watched=wxMode||baseline?script:script.replace('function require(path){','vectorModule.exports=watchVector(vectorModule.exports);function require(path){');
+  vm.runInContext(watched,ctx,{timeout:20000})
+ }
  const advance=(count=1)=>{for(let i=0;i<count;i++){
   assert.equal(queue.length,1);queue.shift()(clock+=1000/60)
  }};
@@ -81,7 +103,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
  advance();seen(baseline?'自由训练':'排位赛');
  if(!baseline)assert(![...labels].some(v=>/undefined|NaN|null|oops/.test(v)),'corrupt storage surfaced in UI');
- assert.equal(images.length,baseline?3:9);assert.equal(files.length,wxMode?(baseline?7:15):0);
+ assert.equal(images.length,baseline?3:0);assert.equal(files.length,wxMode?(baseline?7:19):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
   if(host==='tt'){
@@ -89,7 +111,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    const cached=menuUploads,frames=draws;
    tap(665,320);advance(61);
    assert(draws-frames>=58,'menu and tap animation missed 60 Hz frames');
-   assert.equal(menuUploads,cached,'tap should reuse the HD menu texture');
+   assert.equal(menuUploads,cached,'tap should reuse the menu vertex buffers');
    seen('排位赛')
   }
   const press=(x,y,label)=>{tap(x,y);advance();seen(label)};
@@ -120,12 +142,10 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    const verify=()=>{
     assert.equal(screen.height,height);
     assert.equal(screen.width,Math.round(height*16/9));
-    assert.equal(layers.length,3);
-    for(const layer of layers.slice(0,2))assert.deepEqual([layer.width,layer.height],[screen.width,height]);
-    assert.deepEqual([layers[2].width,layers[2].height],[1280,720])
+    assert.equal(layers.length,0,'only the native screen may be allocated');
    };
    verify();seen('画质 · 高清');tap(640,596);advance();seen('画质 · 流畅');
-   assert.equal(screen.height,749);assert.equal(layers[1].height,720);
+   assert.equal(screen.height,749);assert.equal(layers.length,0);
    tap(640,596,true);advance();seen('画质 · 流畅');
    tap(680,596);advance();verify();handlers.WindowResize();advance();verify()
   }
@@ -139,7 +159,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  if(host==='tt'&&!baseline){
   const full=screen.height;
   const slow=()=>{for(let i=0;i<68;i++){clock+=1000/50;advance()}};
-  slow();assert.equal(screen.height,720);assert.equal(layers[1].height,full);
+  slow();assert.equal(screen.height,720);assert.equal(layers.length,0);
   advance(1160);assert.equal(screen.height,full,'sustained recovery restores HD');
   slow();assert.equal(screen.height,720)
  }
@@ -157,7 +177,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  handlers.webglcontextlost({preventDefault:noop});const stopped=draws;
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');
- assert.equal(screens,wxMode?0:1);assert.equal(files.length,wxMode?23:0);
+ assert.equal(screens,0);assert.equal(files.length,wxMode?30:0);
   for(const name of ['ChargeRing.bin','Boiling.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
  tap(640,387);advance();seen('持防');
  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}

@@ -11,12 +11,11 @@ const clamp=(v,l,h)=>min(h,max(l,v)),sat=x=>clamp(x,0,1),mix=(l,r,t)=>l+(r-l)*t;
 const douyin=typeof tt!=='undefined'&&typeof tt.createCanvas==='function';
 const platform=douyin?tt:typeof wx!=='undefined'?wx:null;
 const miniMode=!!(platform&&platform.createCanvas);
-let reportedMode,menuInset=0;
+let reportedMode,reportedSkin,menuInset=0;
 const androidView=!miniMode&&/Android/i.test(navigator.userAgent);
 const mobile=miniMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)||
  navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
-const canvas=()=>miniMode?platform.createCanvas():document.createElement('canvas');
-const screen=miniMode?canvas():document.querySelector('#game');
+const screen=miniMode?platform.createCanvas():document.querySelector('#game');
 const gl=screen.getContext('webgl',{antialias:!mobile,alpha:false,preserveDrawingBuffer:false});
 if(!gl)throw Error('需要支持 WebGL 的浏览器或设备');
 let fit,first=true,ui,bg,motionLayer,portrait=false,graphicsLost=false;
@@ -24,7 +23,7 @@ let fit,first=true,ui,bg,motionLayer,portrait=false,graphicsLost=false;
 // into one canvas, so keep its pixel grid stable while adapting mesh detail.
 const pref=loadSettings();
 let hd=douyin&&pref.hd;
-const textureLimit=douyin?gl.getParameter(gl.MAX_TEXTURE_SIZE)||2688:2688;
+const renderLimit=douyin?gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)||2688:2688;
 const quality={tier:mobile?1:0,elapsed:0,frames:0,fast:0,fps:0,hz:60,quick:0,hdStep:0,recovery:0};
 if(miniMode&&platform.setPreferredFramesPerSecond){
  try{platform.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
@@ -32,14 +31,12 @@ if(miniMode&&platform.setPreferredFramesPerSecond){
 let display;
 function sizeScene(){
  const {w,h,k,native}=display;
- const full=min(native,1200/H,2688/W,textureLimit/W);
+ const full=min(native,1200/H,2688/W,renderLimit/W);
  const r=hd?min(full,[1200,1008,864,720][quality.hdStep]/H):min(native,[1.55,1.04,.85,.69][quality.tier]);
  const width=Math.round(w*r/k),height=Math.round(h*r/k);
  if(screen.width!==width)screen.width=width;
  if(screen.height!==height)screen.height=height;
  const gw=Math.round(W*r),gh=Math.round(H*r);
- // Keep HD menu textures and touch coordinates stable through combat resizing.
- display.layerW=hd?Math.round(W*full):W;display.layerH=hd?Math.round(H*full):H;
  gl.viewport((width-gw)>>1,(height-gh)>>1,gw,gh)
 }
 function pace(dt){
@@ -94,9 +91,6 @@ function resize(event){
  if(ui){
   if(editor&&editor.drag){arrange(currentPad(),editor.selected);editor.drag=null}
   buttons=[];clear();
-  for(const layer of [bg,ui])sizeLayer(layer.surface);
-  if(motionLayer)sizeLayer(motionLayer.surface,true);
-  if(!miniMode)placeOverlay()
  }
  first=true;
 }
@@ -114,7 +108,8 @@ function program(v,f){
 
 // Recreate every context-owned handle together. The simulation, snapshot,
 // input bindings, canvases and audio bank survive a GPU context change.
-let meshP,flatP,focusLoc,M,attributes,flatPos,quad,red,blue,pot,drum,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
+const paper=require('./vector.js')(gl,program,assetBytes('Type.bin'));
+let studio,meshP,M,attributes,red,blue,pot,drum,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
 const loc={};
 function buildGraphics(){
  meshP=program(`
@@ -228,30 +223,14 @@ void main(){
  }
  gl_FragColor=vec4(mix(pow(max(lit,vec3(0.)),vec3(.4545)),vec3(1.,.94,.72),flash),alphaPair.x);
 }`);
- flatP=program('attribute vec2 p; varying vec2 uv; void main(){uv=vec2(p.x,-p.y)*.5+.5;gl_Position=vec4(p,0.,1.);}',
- `varying vec2 uv; uniform sampler2D img;uniform float focus;
- void main(){
-  vec2 u=(uv-.5)*(1.-focus*.36)+.5;
-  vec4 col=texture2D(img,u);
-  if(focus>.01){
-   for(int i=0;i<12;i++){
-    float a=float(i)*2.4;
-    vec2 d=vec2(.56*cos(a),sin(a))*sqrt(float(i+1))*.004*focus;
-    col+=texture2D(img,u+d);
-   }
-   col=col/13.; col.rgb*=1.-focus*.45;
-  }
-  gl_FragColor=col;
- }`);
- focusLoc=gl.getUniformLocation(flatP,'focus');
  const uniform=name=>gl.getUniformLocation(meshP,name);
  M=uniform('M');
- attributes=['p','n','c'].map(n=>gl.getAttribLocation(meshP,n));flatPos=gl.getAttribLocation(flatP,'p');
- quad=buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1]));
+ attributes=['p','n','c'].map(n=>gl.getAttribLocation(meshP,n));
  for(const k of ['cam','view','feet','shift','stage','flash','tm','heat','alphaPair','origin','cheek','knuckle','enchant'])loc[k]=uniform(k);
  loc.dentAxes=uniform('dentAxes');loc.outfit=uniform('outfit');
- bg=layer(bg&&bg.surface);ui=layer(ui&&ui.surface);
- if(miniMode)motionLayer=layer(motionLayer&&motionLayer.surface,true);
+ studio=require('./studio.js')(gl,program,buffer,assetBytes);
+ paper.reset(studio);
+ if(!ui){bg=paper.layer();ui=paper.layer();motionLayer=paper.layer()}
  if(detail.getUint32(0)!==0x4c4f4431)throw Error('Detail format');
  cursor=4;
  red=model('Bolete');blue=model('Morel');pot=model('Hotpot');drum=null;
@@ -259,33 +238,6 @@ void main(){
  first=true
 }
 function buffer(data,target=gl.ARRAY_BUFFER){let b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);return b;}
-function sizeLayer(a,motion=false){
- a.width=motion?W:display.layerW;a.height=motion?H:display.layerH;
- const ctx=a.getContext('2d');
- if(hd)ctx.scale(a.width/W,a.height/H);
- return ctx
-}
-function layer(a=canvas(),motion=false){
- const ctx=sizeLayer(a,motion),tex=gl.createTexture();
- gl.bindTexture(gl.TEXTURE_2D,tex);
- for(const id of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,id,gl.CLAMP_TO_EDGE);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
- return {ctx,surface:a,draw(upload,focus=0){
-  gl.useProgram(flatP);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform1f(focusLoc,focus);
-  gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(flatPos);gl.vertexAttribPointer(flatPos,2,gl.FLOAT,false,0,0);
-  gl.bindTexture(gl.TEXTURE_2D,tex);
-  if(upload)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,a);
-  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
- }};
-}
-// WebView and desktop browsers can composite the transparent HUD directly.
-// Mini games have one visible canvas, so the HUD is uploaded as a texture.
-function placeOverlay(){
- const el=ui.surface;
- const [x,y,k]=fit;
- el.style.cssText='position:fixed;pointer-events:none;left:'+x+'px;top:'+y+'px;width:'+W*k+'px;height:'+H*k+'px';
-}
 function mat(x=0,y=0,z=0,yaw=0,roll=0,pitch=0,sx=1,sy=1,sz=1){
  const a=cos(yaw),b=sin(yaw),c=cos(roll),d=sin(roll),e=cos(pitch),f=sin(pitch);
  return [a*c*sx,d*sx,-b*c*sx,0,(b*f-a*d*e)*sy,c*e*sy,(a*f+b*d*e)*sy,0,(b*e+a*d*f)*sz,-c*f*sz,(a*e-b*d*f)*sz,0,x,y,z,1];
@@ -311,9 +263,11 @@ function model(name){
   const a=j.accessors[i],v=j.bufferViews[a.bufferView];
   return {bytes:new Uint8Array(b,28+len+(v.byteOffset||0)+(a.byteOffset||0),v.byteLength),type:a.componentType,count:a.count};
  };
+ const preview=[];
  const meshes=j.meshes.map(m=>{
   const p=m.primitives[0],idx=get(p.indices);
   const lite=name==='Drum'?null:detailMesh(idx.count);
+  preview.push(lite);
   const attrs=['POSITION','NORMAL','COLOR_0'].map(id=>{const a=get(p.attributes[id]);return {buf:buffer(a.bytes),type:a.type};});
   function prepare(index){
    const elements=buffer(index.bytes,gl.ELEMENT_ARRAY_BUFFER);
@@ -338,6 +292,7 @@ function model(name){
    if(compact&&quality.tier&&!cut&&mode!=='result')compact();else full()
   };
  });
+ if(name==='Bolete'||name==='Morel')studio.portrait(name,j,get,preview);
  // Each node owns its scratch matrices. A child never overwrites its parent.
  // WebGL copies the submitted uniform, so the next draw can reuse these arrays.
  const nodes=j.nodes.map(n=>{
@@ -430,15 +385,8 @@ function setCamera(dt){
  }
  v.sx=reduced?0:kick*sin(now*162)*8;v.sy=reduced?0:kick*cos(now*145)*6;
 }
-const files={};
-function picture(key){
- const o=miniMode?platform.createImage():new Image();
- o.onload=()=>{files[key]=o;first=true};o.src=miniMode?key:window.pack[key];
-}
-for(const k of ['Dali.jpg','Bolete.png','Morel.png','Menu.png','Gym.jpg','Stage.jpg','Inn.jpg','Fighters.png','Medals.png'])picture(k);
 function background(c){
- const sky=c.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#3886ba');sky.addColorStop(1,'#ffcd84');rect(c,0,0,W,H,sky);
- if(files['Dali.jpg'])c.drawImage(files['Dali.jpg'],0,0,W,H);
+ c.clearRect();c.model('Dali',0,0,W,H);
  const shade=c.createRadialGradient(C,338,160,C,355,C+40);
  shade.addColorStop(0,'#492a0b00');shade.addColorStop(1,'#31151c4a');rect(c,0,0,W,H,shade);
  c.save();c.translate(C,544);c.scale(1,.28);
@@ -1381,6 +1329,7 @@ function feastRenderer(){
   meshes.push({vertices,indices,count,vo,io})
  }
  if(at!==raw.byteLength)throw Error('Feast length');
+ studio.pantry(raw,meshes);
  const particles=particlePool(meshes[30],raw);
  let visibility=1;
  function spark(x,y,z,w,h,col,power,angle,star){particles.light(x,y,z,w,h,col,power*visibility,angle,star)}
@@ -1641,13 +1590,9 @@ function ringState(f,t){
 function ringRenderer(){
  if(!chargeBytes)chargeBytes=assetBytes('ChargeRing.bin');
  const raw=chargeBytes,dv=new DataView(raw);
- if(dv.getUint32(0)!==0x43484932)throw Error('ChargeRing format');
- const tex=gl.createTexture();
- gl.bindTexture(gl.TEXTURE_2D,tex);
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(raw,4,1024));
- for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
- for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);
- const pieces=[];let pos=1028;
+ if(dv.getUint32(0)!==0x43484933)throw Error('ChargeRing format');
+ const stops=new Float32Array(raw,4,28);
+ const pieces=[];let pos=4+stops.byteLength;
  for(let j=0;j<3;j++){
   const n=dv.getUint16(pos,true),count=dv.getUint16(pos+2,true);pos+=4;
   const vertices=buffer(new Uint8Array(raw,pos,n*16));pos+=n*16;
@@ -1684,7 +1629,12 @@ function ringRenderer(){
   ray=vec3(-d.x,view.z*view.x-d.y,view.z*view.y-d.z);
   data=vec4(arc,shine,abs(field.y),q.y);
  }`,`
- uniform sampler2D falloff;
+ uniform vec4 ramp[7];
+ vec3 enamel(float t){
+  vec3 c=ramp[0].yzw;
+  for(int i=1;i<7;i++)c=mix(c,ramp[i].yzw,smoothstep(ramp[i-1].x,ramp[i].x,t));
+  return mix(12.92*c,1.055*pow(max(c,vec3(.0)),vec3(1./2.4))-.055,step(vec3(.0031308),c));
+ }
  uniform vec4 level,anim;
  varying vec4 data;
  varying vec3 N,ray;
@@ -1702,7 +1652,7 @@ function ringRenderer(){
   float ready=level.y,pulse=level.z;
   float span=1.65+.835*level.x;
   float rad=part==0.?mix(data.z,angle,.45):angle;
-  vec3 warm=texture2D(falloff,vec2(clamp(rad/span,.002,.998),.5)).rgb;
+  vec3 warm=enamel(clamp(rad/span,.002,.998));
   if(part==1.){
    float w=data.y*data.y;
    float power=charged*(.33+.24*ahead+.22*ready+.12*ready*pulse);
@@ -1742,7 +1692,8 @@ function ringRenderer(){
  const attr=['local','normal','bevel','field'].map(s=>gl.getAttribLocation(p,s));
  const uni=name=>gl.getUniformLocation(p,name);
  const cam=uni('cam'),view=uni('view'),shift=uni('shift'),base=uni('base'),anim=uni('anim'),level=uni('level');
- const ramp=uni('falloff');
+ const ramp=uni('ramp[0]');
+ gl.useProgram(p);gl.uniform4fv(ramp,stops);
  function batch(part,scale,t){
   const m=pieces[part===3?1:part];
   gl.bindBuffer(gl.ARRAY_BUFFER,m.vertices);
@@ -1763,7 +1714,6 @@ function ringRenderer(){
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniform4f(cam,v.x,v.z,v.y,v.zoom);gl.uniform4f(view,v.s,v.c,v.dist,C);
   gl.uniform2f(shift,v.sx/C,-v.sy/360);
-  gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(ramp,0);
   for(const slot of attr)gl.enableVertexAttribArray(slot);
   {
    const f=own(),s=ringState(f,t);
@@ -1786,7 +1736,6 @@ function ringRenderer(){
 }
 
 buildGraphics();
-if(!miniMode){document.body.appendChild(ui.surface);placeOverlay()}
 const apparitions=[];
 const sparks=[],wakes=[];
 // Use the very same GLB socket that was submitted for this frame. Sampling
@@ -2764,13 +2713,10 @@ function arenaOverlay(){
  if(net.page==='fight'){
   const f=own(),[x,y]=project(f.x,f.y+2.88,f.z);
   const top=clamp(y,149,585);
-  c.save();c.translate(x,top);
-  cachedArt('marker',1,-18,-32,36,46,()=>{
-   text(0,-14,'我',18,cream,ink,5);
-   poly(c,[[-9,0],[9,0],[0,10]],gold)
-  });
-  c.restore();
-  cachedArt('metrics',C+':'+quality.fps+':'+net.ping,C-150,90,300,34,()=>{
+  // The marker follows a projected world point, not a stationary sub-list.
+  text(x,top-14,'我',18,cream,ink,5);
+  poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
+  cachedArt('metrics',C+':'+quality.fps+':'+net.ping,()=>{
    if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
    text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4)
   });
@@ -2814,7 +2760,7 @@ function tickQueue(ms){
  // Invalidate the waiting socket before starting the local simulation.
  front.reset();start(false,false,true);uiSound('start')
 }
-const front=require('./front.js')({c,files,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,canvas,
+const front=require('./front.js')({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,
  readLooks:()=>miniMode?platform.getStorageSync('pot2-outfits'):localStorage.getItem('pot2-outfits'),
  writeLooks:s=>miniMode?platform.setStorageSync('pot2-outfits',s):localStorage.setItem('pot2-outfits',s)
 });
@@ -2882,7 +2828,7 @@ function action(id){
  if(id==='settings'&&mode==='home'){change('settings');return}
  if(douyin&&mode==='settings'&&id==='quality'){
   hd=pref.hd=!hd;save();
-  sizeScene();sizeLayer(bg.surface);sizeLayer(ui.surface);
+  sizeScene();
   first=true;reportedMode=null;return
  }
  if(mode!=='settings'&&['finishCam','slow','motion'].includes(id))return;
@@ -2917,11 +2863,7 @@ function action(id){
   duel.input(id,0,id==='dash'?moveAxis():null,id==='jab'&&defending())
  }
 }
-function rounded(x,y,w,h,r){
- r=min(r,w/2,h/2);c.beginPath();c.moveTo(x+r,y);
- c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);
- c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()
-}
+function rounded(x,y,w,h,r){c.roundRect(x,y,w,h,r)}
 function box(x,y,w,h,r,color,border,thick=2){
  rounded(x,y,w,h,r);c.fillStyle=color;c.fill();
  if(border){c.strokeStyle=border;c.lineWidth=thick;c.stroke()}
@@ -2929,10 +2871,8 @@ function box(x,y,w,h,r,color,border,thick=2){
 function grad(y,h,...colors){
  const g=c.createLinearGradient(0,y,0,y+h);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g
 }
-function text(x,y,txt,size=22,fill=cream,stroke=null,width=4,align='center',font='"Microsoft YaHei",sans-serif'){
- c.font='900 '+size+'px '+font;c.lineJoin='round';c.textAlign=align;c.textBaseline='middle';
- if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.strokeText(txt,x,y)}
- c.fillStyle=fill;c.fillText(txt,x,y)
+function text(x,y,txt,size=22,fill=cream,stroke=null,width=4,align='center'){
+ c.text(x,y,txt,size,fill,stroke,width,align)
 }
 function line(points,col,w){
  c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.strokeStyle=col;c.lineWidth=w;c.lineJoin='round';c.lineCap='round';c.stroke()
@@ -3018,9 +2958,7 @@ function panelMenu(){
  }
 }
 function menuIcon(k,x,y,size){
- const img=files['Menu.png'];
- if(img)c.drawImage(img,224*k,0,224,224,x-size/2,y-size/2,size,size);
- else text(x,y,dishes[k][0][0],size*.49,cream)
+ c.model('Food'+k,x-size/2,y-size/2,size,size)
 }
 function menuBook(){
  panel('沸腾开饭',1020,656);
@@ -3124,10 +3062,10 @@ function gauge(f){
  circle(c,0,0,51,ink);circle(c,0,0,48,gold);circle(c,0,0,44,b?'#1e9295':'#df4531');
  c.restore();
  c.save();c.beginPath();c.arc(x,y,44,0,T);c.clip();
- const thumb=files[b?'Morel.png':'Bolete.png'];
  const dressed=f.i===(net?net.seat:0)&&front.portrait(skin);
- if(dressed){c.translate(x,y);c.scale(s*(b?-1:1),1);c.drawImage(dressed,b?-51:-75,-59,126,126)}
- else if(thumb){c.translate(x,y);c.scale(s*(b?-1:1),1);c.drawImage(thumb,-53,-51,106,106)}
+ c.translate(x,y);c.scale(s*(b?-1:1),1);
+ if(dressed)c.model('Hero'+skin,b?-51:-75,-59,126,126,dressed);
+ else c.model(b?'Morel':'Bolete',-53,-51,106,106);
  c.restore();
  const align=right?'right':'left';
  text(x+s*59,33,hero[skin]+'   '+(net?(f.i===net.seat?'我方':'对手'):(f.i?'CPU':'玩家')),22,cream,ink,4,align);
@@ -3305,27 +3243,21 @@ function layoutScreen(){
   circle(c,x,y,5.8,ringCol);circle(c,x,y,3,'#fffdf4')
  }
 }
-// The labels, strokes and gradients are relatively expensive in mobile
-// Canvas2D. Cache only bounded pieces of our own vector UI at HUD resolution.
+// Retain static labels, strokes and controls in their own GPU buffers.
+// Only rebuild a list when its geometry or content changes.
 // Keep the live thumb, cooldown arcs, flashes and combat effects per-frame.
 const hudArt=new Map();
-function cachedArt(id,key,x,y,w,h,draw){
- if(miniMode||editor||cut){draw();return}
+function cachedArt(id,key,draw){
+ if(editor||cut){draw();return}
  let slot=hudArt.get(id);
- if(!slot){
-  const image=canvas();
-  slot={image,ctx:image.getContext('2d')};hudArt.set(id,slot)
- }
- const image=slot.image;
+ if(!slot){slot={layer:paper.layer()};hudArt.set(id,slot)}
  if(slot.key!==key){
-  if(image.width!==w)image.width=w;
-  if(image.height!==h)image.height=h;
   const main=c,before=buttons.length;
-  c=slot.ctx;c.clearRect(0,0,w,h);c.save();c.translate(-x,-y);
-  try{draw()}finally{c.restore();c=main}
+  c=slot.layer.ctx;c.clearRect();
+  try{draw()}finally{c=main}
   slot.key=key;slot.hot=buttons.slice(before)
  }else if(slot.hot.length)buttons.push(...slot.hot);
- c.drawImage(image,x,y)
+ c.insert(slot.layer)
 }
 function stickPlate(){
  circle(c,0,0,91,'#241b2a74');circle(c,0,0,82,'#fff6d72b');
@@ -3337,7 +3269,7 @@ function stickPlate(){
 function pad(){
  const items=currentPad(),base=items[0],j=stick||base;
  c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
- cachedArt('stick',1,-93,-93,186,186,stickPlate);
+ stickPlate();
  const u=(j.dx||0)*55,v=(j.dz||0)*55;
  circle(c,u,v+3,38,'#36191c85');circle(c,u,v,37,'#fff3cd');circle(c,u,v,33,grad(v-34,66,'#fff4d7','#d49868'));
  c.restore();
@@ -3351,8 +3283,7 @@ function pad(){
   if(ready&&!editor)circle(c,x,y,r+11+5*sin(now*9),'#ffbf418a');
   const prompt=!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect?'反':f.guard>=.14?'破':''):'';
   const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
-  const edge=Math.ceil(2*r+22);
-  cachedArt(id,[x,y,r,ready,prompt,sub].join(),Math.floor(x-r-10),Math.floor(y-r-10),edge,edge,()=>{
+  cachedArt(id,[x,y,r,ready,prompt,sub].join(),()=>{
    circle(c,x,y+4,r+3,'#42212aec');circle(c,x,y,r+1,ready?'#fff6aa':'#ffecafed');
    circle(c,x,y,r-3,grad(y-r,2*r,...(id==='jab'?['#ff8746','#d92e20dc']:id==='heavy'?['#c64c24','#762128ed']:id==='dash'?['#209999','#105262ed']:ready?['#ffcc39','#fa5612']:['#674438','#382333'])));
    text(x,y-(editor||mobile&&!dark&&!cooling?0:min(7,.15*r)),prompt||tag,r*.61,cream,ink,3);
@@ -3406,12 +3337,12 @@ function scoreboard(){
 function hud(){
  const [a,b]=duel.p;
  const active=mode==='play'&&duel.winner===null;
- if(active&&!miniMode&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
+ if(active&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
   const held=Object.values(fingers);
-  const key=[W,leftSeat,a.skin,b.skin,front.palette(own().skin)[0],!!files['Fighters.png'],a.hp,b.hp,a.lifeline,b.lifeline,...scores,
-   !!files['Bolete.png'],!!files['Morel.png'],round,Math.ceil(duel.duration-duel.time),
+  const key=[W,leftSeat,a.skin,b.skin,front.palette(own().skin)[0],a.hp,b.hp,a.lifeline,b.lifeline,...scores,
+   round,Math.ceil(duel.duration-duel.time),
    net?net.seat:-1,pref.audio,held.includes('audio'),held.includes('pause')].join();
-  cachedArt('score',key,0,0,W,144,scoreboard)
+  cachedArt('score',key,scoreboard)
  }else scoreboard();
  duel.p.forEach(shieldMeter);duel.p.forEach(buffet);
  if(active){
@@ -3650,7 +3581,7 @@ function overlay(dt){
  if(mode==='help'){if(cookbook)menuBook();else help();return}
  if(mode==='showcase'){
   effects();
-  rect(c,0,0,W,59,'#160f21e8');rect(c,661,W,59,'#160f21e8');
+  rect(c,0,0,W,59,'#160f21e8');rect(c,0,661,W,59,'#160f21e8');
   text(38,31,'奥义演示    '+(artPage+1)+' / 2    '+hero[own().skin]+'  ·  '+skill[own().skin],22,gold,null,0,'left');
   text(W-36,691,mobile?'轻触退出':'空格退出',19,cream,null,0,'right');
   rect(c,0,661,W*(artPage+sat(timeIn/2.26))*.5,3,own().skin?'#18ffe7':'#ffb837');
@@ -3754,10 +3685,6 @@ function loseGraphics(e){
  if(e&&e.preventDefault)e.preventDefault();
  if(graphicsLost)return;
  graphicsLost=true;blur();
- if(!miniMode){
-  c.clearRect(0,0,W,H);rect(c,0,0,W,H,'#241028');
-  text(C,360,'画面恢复中，请稍候',40,cream)
- }
 }
 function restoreGraphics(){
  if(!graphicsLost)return;
@@ -3895,21 +3822,22 @@ function render(dt){
 }
 let menuStamp='',refreshMenu=true;
 function paint(dt){
+ paper.frame(W,now,!reduced);
  if(!cut&&(mode==='home'||!net&&mode==='result')){
   gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(mode==='result')setCamera(dt);
-  if(!miniMode||portrait){
-   overlay(dt);front.effects(dt);if(miniMode)ui.draw(true);
+  if(portrait){
+   overlay(dt);front.effects(dt);ui.draw();
    first=false;refreshMenu=true;return
   }
   const stamp=match?Math.floor(match.ms/1000)+':'+match.online:'';
   const refresh=first||refreshMenu||!buttons.length||menuStamp!==stamp||front.entering();
   if(refresh){overlay(dt);menuStamp=stamp;refreshMenu=false}
-  ui.draw(refresh);
+  ui.draw();
   if(!reduced||front.animating()){
    c=motionLayer.ctx;
    try{c.clearRect(0,0,W,H);front.motion(c,now,dt)}finally{c=ui.ctx}
-   motionLayer.draw(true)
+   motionLayer.draw()
   }
   first=false;return
  }
@@ -3918,11 +3846,12 @@ function paint(dt){
  alignHud();
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
- bg.draw(first,cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):0);world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();
- const hudLayer=hd&&quality.hdStep===3&&mode==='play'?motionLayer:ui;
- c=hudLayer.ctx;
- try{overlay(dt);front.effects(dt)}finally{c=ui.ctx}
- if(miniMode)hudLayer.draw(true);first=false
+ bg.draw(cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):0);
+ // Independent orthographic and gameplay cameras share a single colour buffer.
+ gl.clear(gl.DEPTH_BUFFER_BIT);
+ world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();
+ gl.clear(gl.DEPTH_BUFFER_BIT);
+ overlay(dt);front.effects(dt);ui.draw();first=false
 }
 if(!miniMode)window.hotpotBack=()=>{
  if(portrait||graphicsLost)return true;
@@ -3938,10 +3867,10 @@ if(!miniMode)window.hotpotBack=()=>{
 let menuDue=0;
 function frame(ms){
  const view=mode==='home'?front.current():mode;
- if(douyin&&view!==reportedMode){
-  reportedMode=view;
+ if(douyin&&(view!==reportedMode||reportedSkin!==pref.skin)){
+  reportedMode=view;reportedSkin=pref.skin;
   console.log('[Hotpot] mode='+view+' training='+!!(duel&&duel.training)+' audio='+!!context+
-   ' hd='+hd+' screen='+screen.width+'x'+screen.height+' ui='+ui.surface.width+'x'+ui.surface.height);
+   ' hd='+hd+' screen='+screen.width+'x'+screen.height+' art=mesh skin='+reportedSkin);
  }
  if(!hidden&&!graphicsLost){
   warmSound();

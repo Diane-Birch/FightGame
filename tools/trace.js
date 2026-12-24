@@ -1,6 +1,6 @@
 // Record actual geometry, shader sources and draw calls from the offline build.
-// Default recovers the 3D layer alone. Optional --hud reuses its PNGs and
-// renders the mobile UI on a real Canvas2D implementation. No speaker audio.
+// Default records the arena alone. --hud records the actual mobile GPU
+// composition including the orthographic scenery and vector text.
 const fs=require('fs'),vm=require('vm');
 require('./pack.js');
 fs.mkdirSync('work',{recursive:true});
@@ -9,19 +9,20 @@ let id=0;
 const gl=new Proxy({
  ARRAY_BUFFER:34962,ELEMENT_ARRAY_BUFFER:34963,STATIC_DRAW:35044,DYNAMIC_DRAW:35048,
  VERTEX_SHADER:35633,FRAGMENT_SHADER:35632,DEPTH_TEST:2929,BLEND:3042,CULL_FACE:2884,
- TRIANGLES:4,TRIANGLE_STRIP:5,UNSIGNED_SHORT:5123,UNSIGNED_BYTE:5121,BYTE:5120,FLOAT:5126,
+ TRIANGLES:4,TRIANGLE_STRIP:5,UNSIGNED_SHORT:5123,UNSIGNED_BYTE:5121,BYTE:5120,SHORT:5122,FLOAT:5126,
  COLOR_BUFFER_BIT:16384,DEPTH_BUFFER_BIT:256,SRC_ALPHA:770,ONE_MINUS_SRC_ALPHA:771,CW:2304,CCW:2305,
  getProgramParameter:()=>true,getShaderParameter:()=>true,getExtension:()=>process.argv.includes('--instanced')?{
   vertexAttribDivisorANGLE:(...args)=>record('vertexAttribDivisor',...args),
   drawElementsInstancedANGLE:(...args)=>record('drawElementsInstanced',...args)
  }:null,
- createTexture(){},bindTexture(){},texParameteri(){},texImage2D(){},drawArrays(){},
- bufferData:(target,data,usage)=>record('bufferData',target,Buffer.from(data.buffer,data.byteOffset,data.byteLength).toString('base64'),usage)
+ bufferData:(target,data,usage)=>record('bufferData',target,typeof data==='number'?data:bytes(data),usage),
+ bufferSubData:(target,offset,data)=>record('bufferSubData',target,offset,bytes(data))
 },{get(o,k){
  if(k in o)return o[k];
  if(k.startsWith('create')||k.startsWith('get'))return (...args)=>{const token='@'+(++id);record(k,token,...args);return token};
  return (...args)=>record(k,...args.map(x=>ArrayBuffer.isView(x)||Array.isArray(x)?Array.from(x):x))
 }});
+function bytes(data){return Buffer.from(data.buffer,data.byteOffset,data.byteLength).toString('base64')}
 const events={},canvas=()=>({
  addEventListener:(id,fn)=>{events[id]=fn},
  getContext:t=>t==='webgl'?gl:new Proxy({},{get:(o,k)=>o[k]||(()=>{})}),style:{}
@@ -32,25 +33,7 @@ const ctx={Float32Array:Counted,atob,console,Image:class{},innerWidth:640,innerH
  navigator:{maxTouchPoints:0},document:{body:{appendChild(){}},addEventListener(){},querySelector:canvas,createElement:canvas},
  addEventListener(){},requestAnimationFrame(){},snapshot:n=>{record('snapshot',n);console.log(n,allocated,'matrix allocations');allocated=0},resetCount:()=>{allocated=0}};
 const hud=process.argv.includes('--hud');
-ctx.saveLayer=()=>{};
-const previews=[],images=[];ctx.sprites={};
-if(hud){
- const {createCanvas,loadImage,GlobalFonts}=require('@napi-rs/canvas');
- for(const key of ['Bolete.png','Morel.png'])images.push(loadImage(fs.readFileSync('mini/'+key)).then(image=>ctx.sprites[key]=image));
- const font='/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc';
- if(fs.existsSync(font))GlobalFonts.registerFromPath(font,'Microsoft YaHei');
- ctx.navigator.maxTouchPoints=2;ctx.matchMedia=()=>({matches:true});
- ctx.document.createElement=()=>Object.assign(createCanvas(1280,720),{style:{}});
- ctx.saveLayer=(name,layer)=>{
-  const copy=createCanvas(640,360);
-  copy.getContext('2d').drawImage(layer,0,0,640,360);
-  previews.push(loadImage(fs.readFileSync('work/'+name+'.png')).then(frame=>{
-   const out=createCanvas(640,360),c=out.getContext('2d');
-   c.drawImage(frame,0,0);c.drawImage(copy,0,0);
-   fs.writeFileSync('work/hud-'+name+'.png',out.toBuffer('image/png'))
-  }))
- }
-}
+if(hud){ctx.navigator.maxTouchPoints=2;ctx.matchMedia=()=>({matches:true})}
 ctx.captureUI=hud;
 ctx.disconnect=()=>{
  let caught=false;events.webglcontextlost({preventDefault(){caught=true}});
@@ -61,20 +44,21 @@ ctx.reconnect=()=>events.webglcontextrestored();
 ctx.window=ctx;vm.createContext(ctx);
 const test=`
  ${require("./aim.js")}
- Object.assign(files,sprites);pref.audio=false;pref.skin=0;pref.reduce=false;reduced=false;
+ pref.audio=false;pref.music=false;pref.skin=0;pref.reduce=false;reduced=false;
  const capture=name=>{
-  resetCount();setCamera(1/60);
+  resetCount();
+  if(captureUI){render(0);snapshot('hud-'+name);return}
+  setCamera(1/60);
   gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   world();showArts();contacts();snapshot(name);
-  if(captureUI){overlay();saveLayer(name,ui.surface)}
  };
  const interrupt=name=>{
   const snap=()=>JSON.stringify([mode,duel.time,now,cut&&cut.t,scores,duel.finishShot]);
-  const before=snap(),oldMesh=meshP,canvas=ui.surface;
-  disconnect();update(.12);render(.12);
+  const before=snap(),oldMesh=meshP,canvas=screen;
+  window.disconnect();update(.12);render(.12);
   if(!graphicsLost||mode!=='pause')throw Error('Context interruption did not pause');
-  reconnect();update(.12);
-  if(graphicsLost||mode!=='pause'||oldMesh===meshP||ui.surface!==canvas)throw Error('Bad recovery');
+  window.reconnect();update(.12);
+  if(graphicsLost||mode!=='pause'||oldMesh===meshP||screen!==canvas)throw Error('Bad recovery');
   action('pause');if(before!==snap())throw Error('Recovery changed simulation or score');
   capture('restored-'+name)
  };
@@ -143,10 +127,7 @@ const test=`
   }
  }
 `;
-Promise.all(images).then(()=>{
 for(const m of fs.readFileSync('Play.html','utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))
  vm.runInContext(m[1].replace('function frame(ms){',test+';function frame(ms){'),ctx);
-if(!hud)fs.writeFileSync('work/draw.json',JSON.stringify(ops));
-else Promise.all(previews).then(()=>console.log('PASS',previews.length,'Canvas compositions'));
-console.log(ops.length,'commands',Array.from(new Set(ops.map(x=>x[0]))))
-});
+fs.writeFileSync('work/draw.json',JSON.stringify(ops));
+console.log(ops.length,'commands',Array.from(new Set(ops.map(x=>x[0]))));
