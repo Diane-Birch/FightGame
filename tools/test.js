@@ -415,7 +415,7 @@ require('./studio.test.js')(test);
 test('runtime mesh integrity and resource inventory',()=>{
  const size=fs.readdirSync('mini').reduce((n,f)=>n+fs.statSync('mini/'+f).size,0);
  console.log(size,'bytes of mini assets');
- for(const name of ['Bolete','Morel','Hotpot']){
+ for(const name of ['Bolete','Jade','Morel','Hotpot']){
   let b=fs.readFileSync('mini/'+name+'.glb'),g=JSON.parse(b.slice(20,20+b.readUInt32LE(12)));
   if(name!=='Hotpot')for(const joint of ['Eyes','Scarf','GloveL','ArmR','FootL','Cap','CheekL','CheekR','Mouth','BruiseR','BruiseL','Loose','Grimace','Incisor','Drip','LidL','LidR'])assert(g.nodes.find(x=>x.name===name+'_'+joint));
   let triangles=0;
@@ -565,7 +565,7 @@ test('Blender shield pose, detachable corners and launch clips are complete',()=
  }
  assert.equal(at,guard.length);assert.equal(detach.filter(d=>d===2).length,2);assert.equal(detach.filter(d=>d===4).length,2)
 });
-test('all nine moves miss on every dash tick, including start and final tick',()=>{
+test('all ten moves miss on every dash tick, including start and final tick',()=>{
  // Pin the defender against the edge so distance and angle cannot explain a miss.
  let scenarios=0;
  const ticks=Math.ceil(DASH/STEP);
@@ -783,10 +783,10 @@ test('camera-relative movement, circling and side changes keep both fighters fac
   assert.equal(a.atk.dir,a.dir);assert(Math.sin(a.atk.dir)>.98)
  }
 });
-test('all 9 actions target the opponent at 16 bearings with 4 different movement inputs',()=>{
+test('all 10 actions target the opponent at 16 bearings with 4 different movement inputs',()=>{
  let n=0;
  for(const id of Object.keys(moves))for(let i=0;i<16;i++)for(const offset of [0,Math.PI/2,-Math.PI/2,Math.PI]){
-  const g=new Duel(id==='cyclone'?1:0,1);g.cpu=false;
+  const g=new Duel(id==='gale'?2:id==='cyclone'?1:0,1);g.cpu=false;
   const [a,b]=g.p,dir=i*Math.PI/8;
   a.x=a.z=0;b.x=1.86*Math.sin(dir);b.z=1.86*Math.cos(dir);
   a.chi=100;
@@ -795,13 +795,13 @@ test('all 9 actions target the opponent at 16 bearings with 4 different movement
   if(id==='upper'||id==='fin')a.chain=2;
   if(a.chain)a.chainTime=.55;
   if(id==='crush')g.advance(.21,[0,0,true]);
-  const cmd=['flare','cyclone'].includes(id)?'super':['fin','heavy'].includes(id)?'heavy':'jab';
+  const cmd=['flare','cyclone','gale'].includes(id)?'super':['fin','heavy'].includes(id)?'heavy':'jab';
   g.input(cmd,0,[Math.sin(dir+offset),Math.cos(dir+offset)],id==='crush');
   g.advance(STEP);assert.equal(a.atk.id,id);assert(Math.cos(a.atk.dir-dir)>.99999);
   g.advance(moves[id][0]+(cmd==='super'?.13:.02));
   assert.equal(b.hp<MAX_HP,true,id+' bearing '+i+' offset '+offset);n++
  }
- assert.equal(n,576);
+ assert.equal(n,640);
 });
 test('counter auto-faces after perfect dodge, without steering',()=>{
  const g=field();g.input('jab',1);g.input('dash',0,[0,1]);g.advance(.126);
@@ -934,5 +934,36 @@ test('Blender soup mesh slots and rolling-boil placement remain inside the coppe
  assert.equal(phases.size,8);
  assert(sizes.reduce((sum,s,i)=>sum+s*freq[i],0)<65535);
  assert.equal(p+16*jets,data.length)
+});
+test('Jade has original geometry, rig and wind blades',()=>{
+ const glb=name=>{
+  const b=fs.readFileSync('mini/'+name+'.glb');
+  return JSON.parse(b.subarray(20,20+b.readUInt32LE(12)))
+ };
+ const g=glb('Jade');
+ assert(g.nodes.every(n=>n.name.startsWith('Jade')));
+ for(const name of ['Bolete','Morel']){
+  const triangles=d=>d.meshes.map(m=>d.accessors[m.primitives[0].indices].count);
+  assert.notDeepEqual(triangles(g),triangles(glb(name)))
+ }
+ const b=fs.readFileSync('mini/Gale.bin'),n=b.readUInt32LE(4),idx=b.readUInt32LE(8);
+ assert.equal(b.toString('ascii',0,4),'GLF1');
+ assert(n>100&&idx%3===0&&b.length===12+20*n+2*idx);
+ for(let j=12+n*20;j<b.length;j+=2)assert(b.readUInt16LE(j)<n)
+});
+test('gale consumes one full charge and lands only once between the other two specials',()=>{
+ const g=new Duel(2,1);g.cpu=false;
+ const [a,b]=g.p;
+ a.x=-1;b.x=1;a.z=b.z=0;a.chi=100;
+ g.input('super',0,[1,0]);
+ let hits=0;
+ for(let i=0;i<150;i++){
+  g.advance(STEP);
+  if(i===0)assert.equal(a.atk.id,'gale');
+  hits+=g.events.filter(e=>e.type==='impact'&&e.id==='gale'&&e.superHit).length;
+  g.events.length=0
+ }
+ assert.equal(hits,1);assert.equal(a.chi,0);assert.equal(b.hp,MAX_HP-22);
+ for(const k of [0,2,3,4])assert(moves.cyclone[k]<moves.gale[k]&&moves.gale[k]<moves.flare[k])
 });
 console.log(tests,'checks passed')

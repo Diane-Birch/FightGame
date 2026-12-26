@@ -26,6 +26,19 @@ test('cloud client keeps local data offline and serializes saves',()=>{
  assert.equal(pref.played,2)
 });
 
+test('WeChat login uses its own endpoint and existing save revision protocol',()=>{
+ const requests=[];
+ const wx={getStorageSync:()=>'',setStorageSync:()=>{},
+  login:o=>{assert.equal('force' in o,false);o.success({code:'sample-code'})},request:o=>requests.push(o)};
+ const sync=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true);
+ assert.equal(requests[0].url,'https://test.invalid/cloud/wx-login');
+ assert.deepEqual(requests[0].data,{code:'sample-code'});
+ requests[0].success({statusCode:200,data:{owner:'someone',token:'session',revision:0}});
+ assert.equal(sync.session().token,'session');
+ assert.equal(requests[1].url,'https://test.invalid/cloud/save');
+ assert.equal(requests[1].header.Authorization,'Bearer session')
+});
+
 test('MySQL login, isolation, revisions, validation and arena storage',{skip:!process.env.TEST_MYSQL_PORT},async t=>{
  const store=await openStore({DB_NAME:'fightgame_test',DB_USER:'root',DB_PORT:process.env.TEST_MYSQL_PORT});
  const keys=new Map([['a',randomBytes(32)],['b',randomBytes(32)]]);

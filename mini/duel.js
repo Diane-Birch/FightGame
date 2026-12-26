@@ -38,7 +38,8 @@ const moves={
  crush:  [.236,.45,1.97,11,4.7,.76,.18,.19],
  fin:    [.205,.42,2.5,20,10.25,.95,.64,.5],
  flare:  [.265,.58,2.88,24,11.5,.88,.88,.83],
- cyclone:[.20,.65,2.75,21,10.5,1.21,.98,.55]
+ cyclone:[.20,.65,2.75,21,10.5,1.21,.98,.55],
+ gale:   [.235,.615,2.8,22,10.9,1.04,.93,.67]
 };
 function fighter(i,skin){
  const s=i?-1:1;
@@ -59,7 +60,7 @@ class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
   this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
-  this.p=[fighter(0,skin),fighter(1,1-skin)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
+  this.p=[fighter(0,skin),fighter(1,skin===0?1:0)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
   this.winner=null;this.reason='';this.splash=false;this.after=0;this.acc=0;
   this.lastContact=[null,null];this.finishShot=null;
   this.cpu=true;this.training=level===-1;this.practice=0;this.duration=60;this.fxTime=0;this.facePair();
@@ -122,7 +123,7 @@ class Duel{
   this.events.length=0;this.resetPractice()
  }
  resetPractice(){
-  this.p=[fighter(0,this.skin),fighter(1,1-this.skin)];
+  this.p=[fighter(0,this.skin),fighter(1,this.skin===0?1:0)];
   this.lastContact=[null,null];this.slow=this.freeze=0;
   // Respawning a dummy changes neither the shared focus clock nor its gate.
   const [a,b]=this.p;a.chi=100;
@@ -345,7 +346,7 @@ class Duel{
   }
   if(id==='super'){
    if(f.chi<100){if(!f.i||this.online)this.event('empty',f);return}
-   id=f.skin?'cyclone':'flare';f.chi=0;f.iframes=.25;
+   id=f.skin===2?'gale':f.skin===1?'cyclone':'flare';f.chi=0;f.iframes=.25;
    this.event('super',f,{id,focus:this.focus(0)});this.freeze=.11;
   }else if(id==='jab'){
    if(f.perfect>0)id='counter';
@@ -400,7 +401,7 @@ class Duel{
    }
    if(a.age>=a.m[0]+a.m[1])f.atk=null;
   }else if(!f.hit){
-   const k=(f.skin?3.99:3.72)*(f.eat?.23:f.guard?.34:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
+   const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?.34:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
   }
   if(x*x+z*z>.01){f.mx=x;f.mz=z}
   f.speed+=(min(1,hypot(x,z)/3.3)-f.speed)*min(1,dt*23);f.walk+=dt*f.speed*16;

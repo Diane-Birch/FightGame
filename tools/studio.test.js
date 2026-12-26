@@ -54,6 +54,9 @@ module.exports=function(test){
  });
  test('sculpture indices, original camera windows and wind hinges',()=>{
   const actors=readModel('Cabinet'),stages=readModel('Terraces');
+  const jade=readModel('Jade');
+  assert.equal(jade.size,2);
+  for(const i of [0,1])assert.deepEqual(jade.get('Jade'+i).frame,actors.get('Hero'+i*2).frame);
   assert.equal(actors.size,13);assert.equal(stages.size,4);
   const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
   for(const [i,frame] of poses.entries()){

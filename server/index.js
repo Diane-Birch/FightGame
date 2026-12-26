@@ -46,6 +46,10 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
       m.players.forEach((p,i)=>send(p,{type:'rating',me:profiles[i]}))
     }).catch(()=>both(m,{type:'unrated'}))
   }
+  // Older clients only know fighter IDs 0 and 1.
+  function compatible(a,b){
+    return a.skin<b.roster&&b.skin<a.roster
+  }
   async function enter(p,msg){
     p.requested=true;
     const id=identity(msg,sessions,p.mobile);
@@ -53,12 +57,17 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     await ladder.ready();
     if(p.ws.readyState!==1)return;
     const me=ladder.profile(id);
-    if(msg.type==='board')return send(p,{type:'board',me,lists:ladder.board(id)});
+    if(msg.type==='board'){
+      const lists=ladder.board(id);
+      // Older clients can't draw Jade's avatar. Only adapt the response.
+      if(p.roster===2)for(const list of lists)for(const row of list.top)if(row.skin>=2)row.skin=0;
+      return send(p,{type:'board',me,lists})
+    }
     if([...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008);
     p.id=id;
     send(p,{type:'rating',me});
     for(const first of ranked){
-      if(first.ws.readyState===1&&first.mobile===p.mobile&&ladder.profile(first.id).tier===me.tier)return pair(first,p)
+      if(first.ws.readyState===1&&compatible(first,p)&&first.mobile===p.mobile&&ladder.profile(first.id).tier===me.tier)return pair(first,p)
     }
     ranked.add(p);
     send(p,{type:'waiting'})
@@ -150,13 +159,19 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
       p.controls.push(x,z,g,actions.has(a)?a:null,now);
       return;
     }
-    if(p.requested||p.code||queue.has(p)||![0,1].includes(msg.skin))return;
+    if(p.requested||p.code||queue.has(p)||![0,1,2].includes(msg.skin))return;
+    p.roster=msg.roster===3?3:2;
+    if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;
     if(msg.type==='rank'||msg.type==='board')return enter(p,msg).catch(()=>p.ws.close(1011));
-    if(p.mobile)return p.ws.close(1008);
+    if(p.mobile){
+      // Room matches require a session but never get a ranked id or award points.
+      p.roomUser=identity(msg,sessions,true);
+      if(!p.roomUser||!['create','join'].includes(msg.type))return p.ws.close(1008);
+    }
     switch(msg.type) {
       case 'queue': {
-        const first=queue.values().next().value;
+        const first=Array.from(queue).find(q=>compatible(q,p));
         if(first)return pair(first,p);
         queue.add(p);return send(p,{type:'waiting'});
       }
@@ -166,7 +181,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
         return send(p,{type:'room',code:p.code});
       case 'join': {
         const host=rooms.get(msg.code);
-        if(!host)return send(p,{type:'missing'});
+        if(!host||host.mobile!==p.mobile||p.mobile&&p.roomUser===host.roomUser||!compatible(host,p))return send(p,{type:'missing'});
         return pair(host,p);
       }
     }

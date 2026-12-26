@@ -2,7 +2,7 @@
 // Orthographic art passes. A library contains editable Blender meshes once,
 // then placements referencing them. Expand only the requested model into
 // indexed WebGL batches. Never manufacture a framebuffer or a sprite sheet.
-module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet','Terraces','Views']){
+module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet','Terraces','Views','Jade']){
  const catalog=new Map(),cameras=new Map();
  function read(file){
   const raw=assetBytes(file+'.bin'),view=new DataView(raw);

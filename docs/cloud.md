@@ -1,6 +1,12 @@
-# 抖音云存档与网页擂台部署
+# 微信、抖音云存档与网页擂台部署
 
 默认构建只读写本机 pot2，不发起抖音登录。网页擂台仍用原有游客协议。安装服务端依赖后，未设置 DB_NAME 时仍能运行原有服务。
+
+## 微信接入
+
+在服务端进程的私有环境中配置 `WX_APP_ID` 和 `WX_APP_SECRET`。客户端通过 wx.login 获取临时 code，仅向 POST /cloud/wx-login 提交 code。服务端调用微信 code2Session，用平台前缀、AppID 和 OpenID 的摘要标识账号，沿用现有 MySQL 表。抖音仍使用 POST /cloud/login，原账号和存档不变。不要记录含密钥的请求地址，不要将密钥写入小游戏、仓库或构建命令。
+
+代理需转发 /cloud/wx-login、/cloud/save 和 /arena/ranked 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和榜单。无需读取好友关系链。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
 
 ## Windows 单机部署
 

@@ -1,6 +1,7 @@
 # Local builds, test profiles and generated release copies
 /work/
 /douyin/
+/wechat/
 /Hotpot-v*.html
 /Hotpot-v*.zip
 /Hotpot-v*.mp4

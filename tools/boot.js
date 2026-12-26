@@ -57,6 +57,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   document:{addEventListener:bind,createElement:canvas,querySelector:()=>screen,body:{appendChild(){screens++}}}};
  if(wxMode){
   let n=0;
+  ctx.clearInterval=noop;
   ctx.wx={createCanvas:()=>n++?canvas():screen,createImage:()=>new Image(),
    getStorageSync:storage,setStorageSync:save,getWindowInfo:()=>({windowWidth:1280,windowHeight:720,pixelRatio:1}),
    getFileSystemManager:()=>({readFileSync(name){files.push(name);return Uint8Array.from(fs.readFileSync(root+'/mini/'+name)).buffer}})};
@@ -85,12 +86,12 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   }
  }else ctx.window=ctx;
  let socket;
- const mobileRank=host==='tt'&&!bad&&!baseline;
+ const mobileRank=wxMode&&!bad&&!baseline;
  if(mobileRank){
   const load=ctx.require;
   ctx.require=name=>name==='./cloud.js'?{connect:()=>Object.assign(noop,{session:()=>({base:'https://test.invalid',token:'test-session'})})}:load(name);
   Object.assign(ctx,{setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop});
-  Object.assign(ctx.tt,{login:noop,request:noop,connectSocket({url}){
+  Object.assign(ctx.tt||ctx.wx,{login:noop,request:noop,connectSocket({url}){
    assert.equal(url,'wss://test.invalid/arena/ranked');
    const messages=[];
    socket={messages,onOpen:f=>socket.open=f,onError:f=>socket.error=f,onClose:f=>socket.closed=f,
@@ -118,7 +119,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
  advance();seen(baseline?'自由训练':'排位赛');
  if(!baseline)assert(![...labels].some(v=>/undefined|NaN|null|oops/.test(v)),'corrupt storage surfaced in UI');
- assert.equal(images.length,baseline?3:0);assert.equal(files.length,wxMode?(baseline?7:19):0);
+ assert.equal(images.length,baseline?3:0);assert.equal(files.length,wxMode?(baseline?7:22):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
   if(host==='tt'){
@@ -139,38 +140,61 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
    seen('重新匹配');press(769,475,'排位赛')
   }
-  press(440,355,'选择出战角色');press(983,361,'前往商店');press(852,579,'1200 金币解锁');
+  press(440,355,'选择出战角色');press(1032,361,'青头菌  ·  翠旋破风拳');press(852,579,'500 金币解锁');
+  press(69,56,'选择出战角色');press(852,361,'前往商店');press(852,579,'1200 金币解锁');
   press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');back();
-  press(1030,270,'开始匹配');press(236,638,'前往商店');press(69,56,'开始匹配');
+  press(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
   press(1008,633,'取消匹配');press(1008,633,'开始匹配');
   back();
+  if(host==='wx'){
+   press(1000,496,'创建房间');press(972,590,'输入好友房间号');
+   for(let i=1;i<=6;i++)press(480,308,'加入房间');
+   if(mobileRank){
+    press(640,623,'连 接 中');socket.open();
+    assert.equal(socket.messages[0].type,'join');assert.equal(socket.messages[0].code,'111111');
+    socket.receive({type:'missing'});advance();seen('房间不存在、已满或已关闭')
+   }
+   press(480,536,'创建房间');
+   if(mobileRank){
+    let share;
+    ctx.wx.shareAppMessage=e=>share=e;
+    press(308,590,'连 接 中');socket.open();assert.equal(socket.messages[0].type,'create');
+    socket.receive({type:'room',code:'123456'});advance();seen('邀请好友');
+    press(640,665,'房间号');assert.equal(share.query,'room=123456');
+    press(106,57,'创建房间')
+   }
+   press(106,57,'排位赛');
+   handlers.Show({query:{room:'123456'}});advance();seen('输入好友房间号');
+   press(480,536,'创建房间');press(106,57,'排位赛')
+  }else{
   press(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
   for(let i=1;i<=6;i++)press(475,285,'加入');
   press(805,590,'准备');press(1000,630,'开始对战');press(1000,630,'好友对决');
   press(145,664,'好友房');press(1000,496,'创建房间');press(915,395,'等待好友加入');
   press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
+  }
   press(93,288,'去训练');press(640,630,'去训练');press(45,346,'排位赛');
   press(100,652,'胜场榜');back();
   press(311,66,'最后一击动画');
   if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
   press(40,368,'训练场');
   press(260,652,'赤焰原色');press(852,420,'穿戴皮肤');press(852,576,'已穿戴');
-  press(982,271,'苍岚原色');press(1033,420,'穿戴皮肤');press(852,576,'已穿戴');
-  press(722,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
+  press(852,271,'苍岚原色');press(1033,420,'穿戴皮肤');press(852,576,'已穿戴');
+  press(672,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
   press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,420,'试穿预览  ·  暂未开售');
   press(1032,193,'训练卷');back();
   press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
-  if(host==='tt'){
-   const height=bad?1200:1080;
+  if(wxMode){
+   const height=host==='wx'?720:bad?1200:1080;
    const verify=()=>{
     assert.equal(screen.height,height);
     assert.equal(screen.width,Math.round(height*16/9));
     assert.equal(layers.length,0,'only the native screen may be allocated');
    };
    verify();seen('画质 · 高清');tap(640,596);advance();seen('画质 · 流畅');
-   assert.equal(screen.height,749);assert.equal(layers.length,0);
-   tap(640,596,true);advance();seen('画质 · 流畅');
+   assert.equal(screen.height,host==='wx'?720:749);assert.equal(layers.length,0);
+   if(host==='tt'){tap(640,596,true);advance();seen('画质 · 流畅')}
    tap(680,596);advance();verify();handlers.WindowResize();advance();verify()
   }
   tap(870,180);advance();seen('跳过特写，普通攻击击倒，奥义击飞');
@@ -201,8 +225,9 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  handlers.webglcontextlost({preventDefault:noop});const stopped=draws;
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');
- assert.equal(screens,0);assert.equal(files.length,wxMode?30:0);
-  for(const name of ['ChargeRing.bin','Boiling.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
+ assert.equal(screens,0);assert.equal(files.filter(n=>n==='Drum.glb').length,host==='wx'?1:0);
+ assert.equal(files.filter(n=>n!=='Drum.glb').length,wxMode?35:0);
+  for(const name of ['ChargeRing.bin','Boiling.bin','Gale.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
  tap(640,387);advance();seen('持防');
  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}
  const background=draws;advance(50);assert.equal(draws,background);

@@ -38,19 +38,20 @@ async function openStore(env=process.env){
  }
 }
 
-async function exchange(code){
- const {DY_APP_ID:appid,DY_SECRET:secret}=process.env;
+async function exchange(code,wechat){
+ const appid=wechat?process.env.WX_APP_ID:process.env.DY_APP_ID;
+ const secret=wechat?process.env.WX_APP_SECRET:process.env.DY_SECRET;
  if(!appid||!secret)throw Error('missing credentials');
- const url=new URL('https://minigame.zijieapi.com/mgplatform/api/apps/jscode2session');
- url.search=new URLSearchParams({appid,secret,code});
+ const url=new URL(wechat?'https://api.weixin.qq.com/sns/jscode2session':'https://minigame.zijieapi.com/mgplatform/api/apps/jscode2session');
+ url.search=new URLSearchParams(wechat?{appid,secret,js_code:code,grant_type:'authorization_code'}:{appid,secret,code});
  const response=await fetch(url,{signal:AbortSignal.timeout(5000),redirect:'error'});
  if(!response.ok)throw Error('login unavailable');
  const data=await response.json();
- if(data.error!==0||typeof data.openid!=='string'||!data.openid)return null;
- return createHash('sha256').update(appid+':'+data.openid).digest()
+ if((wechat?data.errcode!==undefined&&data.errcode!==0:data.error!==0)||typeof data.openid!=='string'||!data.openid)return null;
+ return createHash('sha256').update((wechat?'wx:':'')+appid+':'+data.openid).digest()
 }
 function valid(s){
- if(!s||![0,1].includes(s.skin)||![0,1,2].includes(s.level))return false;
+ if(!s||![0,1,2].includes(s.skin)||![0,1,2].includes(s.level))return false;
  const flags=['audio','music','reduce','finishCam','slowMo','hd'];
  if(!['played','wins','best'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0&&s[k]<=2147483647)||s.wins>s.played)return false;
  if(!Object.keys(s).every(k=>['skin','level','played','wins','best','pad',...flags].includes(k)))return false;
@@ -72,11 +73,12 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
    for await(const chunk of req){raw+=chunk;if(raw.length>4096)return reply(413)}
    let data;try{data=JSON.parse(raw)}catch{return reply(400)}
    const now=Date.now();
-   if(req.url==='/cloud/login'){
+   const wechat=req.url==='/cloud/wx-login';
+   if(wechat||req.url==='/cloud/login'){
     if(typeof data?.code!=='string'||!data.code||data.code.length>512)return reply(400);
     if(now>reset){reset=now+60000;count=0;for(const [k,v] of sessions)if(v.until<=now)sessions.delete(k)}
     if(++count>120||sessions.size>=4096)return reply(429);
-    const hash=await verify(data.code);
+    const hash=await verify(data.code,wechat);
     if(!hash)return reply(401);
     const {id,revision,save}=await store.login(hash);
     const token=randomBytes(32).toString('hex');

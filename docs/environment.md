@@ -28,6 +28,13 @@ HOST=127.0.0.1 npm start
 
 其他 Windows 架构使用对应版本的 Node.js 和 npm，在 PowerShell 中执行 `npm.cmd run setup`、`npm.cmd test`，启动前设置 `$env:HOST='127.0.0.1'` 再运行 `npm.cmd start`。
 
+## 微信小游戏
+
+1. 在仓库根目录执行 `.\dev.cmd wechat` 或 `npm run wechat`，用微信开发者工具以小游戏导入生成目录 `wechat/`。工程使用 AppID wxd5fd21a617b44ee5，横屏 WebGL。修改 mini 后重新构建。构建覆盖同名资源和公共工程配置，保留 project.private.config.json。不要在生成目录开发。
+2. 主包按顺序加载 scenes、fighters 和 ring，网络失败时重试当前包。默认只使用本机存档，训练可用，排位等待 10 至 15 秒后匹配人机，人机不计分。用模拟器验证进入训练、出拳、暂停与返回，再用真机检查音量、触控和切后台恢复。
+3. 联机前按[云服务说明](cloud.md)部署包含微信登录的新服务端。微信后台分别设置 request 合法域名 `https://game.3feather.cn` 和 socket 合法域名 `wss://game.3feather.cn`，开发工具刷新域名信息。PowerShell 执行 `$env:WX_API_ORIGIN='https://game.3feather.cn'` 后重新构建并编译。清除该变量并重新构建即可恢复离线。保持域名校验开启。
+4. 用两个账号测试存档、同段位匹配、排行榜、六位房号和邀请卡片。卡片只预填房号，需手动点加入。好友房不计分。榜单由游戏服务器提供，不读取微信好友列表。
+
 ## 抖音小游戏
 
 1. 完成 setup 后，在仓库根目录执行 `.\dev.cmd douyin` 或 `npm run douyin`。首次构建生成独立的 `douyin/project.config.json`，默认 AppID 留空，供本地模拟器调试。

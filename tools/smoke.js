@@ -126,7 +126,14 @@ const keys=`
  const mark=cut.t;tick(.7);check(mode==='pause'&&cut.t===mark,'pause cut');
  key('Escape');tick(.06);render(0);key('Space');render(0);
  check(mode==='result'&&camera.dist===18&&snapshot===JSON.stringify([scores,pref.played,pref.wins]),'skip and stats');
- check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');key('Tab');key('Enter');check(front.current()==='shop','locked fighter');front.handle('buy');front.handle('pick');key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
+ check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');key('Tab');key('Enter');check(front.current()==='shop','locked fighter');
+ front.handle('item/2');front.handle('buy');front.handle('buy');
+ const receipt=localStorage.getItem('pot2-role');
+ check(JSON.parse(receipt).jade&&!JSON.parse(receipt).morel,'independent jade unlock');
+ front.handle('item/2');front.handle('pick');check(pref.skin===2,'jade selected');
+ front.handle('swap');front.handle('item/1');front.handle('store');front.handle('item/2');
+ front.handle('buy');check(localStorage.getItem('pot2-role')===receipt,'single charge');
+ front.handle('item/1');front.handle('buy');front.handle('pick');key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
  key('KeyG');check(duel.practice===1,'keyboard trainer');key('KeyG');key('KeyG');check(!duel.practice,'normal trainer');
  key('KeyD');tick(.47);window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD'}));key('KeyI');tick(.434);
 `;
@@ -142,12 +149,14 @@ const arts=`
  check(mode==='showcase'&&artPage===0&&apparitions.filter(p=>!p.echo).length===2,'two gauntlets');
  tick(2.27);render(0);
  check(artPage===1&&apparitions.filter(p=>p.skin&&!p.echo).length===2,'two boots');
+ tick(2.27);render(0);
+ check(artPage===2&&apparitions.filter(p=>p.skin===6&&!p.echo).length===1,'jade single punch');
  tick(1.58);check(mode==='home'&&pref.played===prior,'free demo');
- for(const skin of [0,1])for(const facing of [-1,1]){
+ for(const skin of [0,1,2])for(const facing of [-1,1]){
   pref.skin=skin;start();duel.cpu=false;change('play');
   duel.p[0].chi=100;duel.p[0].x=-facing*3;duel.p[1].x=facing*3;
   duel.input('super',0,[facing,0]);tick(.47);render(0);
-  check(apparitions.length===6&&apparitions.every(p=>p.skin===skin),'strike and trails');
+  check(apparitions.length===(skin===2?1:6)&&apparitions.every(p=>p.skin===(skin===2?6:skin)),'strike and trails');
   tick(1.1);render(0);check(duel.p[1].hp===MAX_HP&&!apparitions.length,'whiff ends cleanly');
   start();duel.cpu=false;change('play');scores=[1,0];
   duel.p[0].chi=100;duel.p[0].x=-facing;duel.p[1].x=facing;duel.p[1].hp=8;
@@ -267,6 +276,10 @@ const audio=`
  start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.p[0].z=duel.p[1].z=0;
  duel.input('jab');duel.input('jab');duel.input('heavy');tick(.86);
  check(mixer.cache.drive&&duel.p[1].hp===MAX_HP-35,'combo ender sound');
+ pref.skin=2;start(true);duel.p[0].x=-1;duel.p[1].x=1;duel.p[0].chi=100;
+ duel.input('super');tick(.57);render(0);
+ check(mixer.cache.gale&&mixer.cache.jadeHit,'jade wind and impact samples');
+ pref.skin=0;
  note(520,680,.17,.2,'sine',.23);pause();check(!mixer.voices.size,'paused voices cleared');
  action('pause');action('home');check(!mixer.voices.size,'no pending stingers');
  start();change('play');duel.cpu=false;duel.p[1].hp=5;duel.p[0].x=-1;duel.p[1].x=1;
@@ -386,7 +399,7 @@ const gestures=`
 `;
 const timing=`
  pref.audio=false;
- for(const skin of [0,1])for(const style of [0,1,2]){
+ for(const skin of [0,1,2])for(const style of [0,1,2]){
   pref.skin=skin;start(true);duel.cosmetic=()=>(style+.2)/3;
   duel.input('dash',0,[0,1]);tick(.12);
   check(duel.p[0].dodgeStyle===style,'selected baked clip');render(0);
@@ -442,7 +455,7 @@ const arena=`
  tap(C,258);tap(C,336);check(reduced&&!pref.finishCam,'motion separate');
  tap(C,336);window.hotpotBack();check(mode==='home','Android back from settings');
  let n=0;
- for(const skin of [0,1])for(const who of [0,1])for(let j=0;j<12;j++)for(const attack of ['jab','heavy','super']){
+ for(const skin of [0,1,2])for(const who of [0,1])for(let j=0;j<12;j++)for(const attack of ['jab','heavy','super']){
   pref.skin=skin;start();change('play');duel.cpu=false;
   const a=duel.p[who],b=duel.p[1-who],theta=j*PI/6,dx=sin(theta),dz=cos(theta);
   a.x=-.94*dx;a.z=-.94*dz;b.x=.94*dx;b.z=.94*dz;a.chi=100;b.hp=4;
@@ -466,7 +479,7 @@ const arena=`
   tick(1.1);check(mode==='result'&&scores[who]===1&&flownOut(resultPlayers[b.i])===air,'settled result');
   check(snap===JSON.stringify(duel.finishShot),'immutable outcome');n++
  }
- check(n===144,'arena cases');
+ check(n===216,'arena cases');
  start(true);duel.setPractice(1);tick(.26);
  for(let i=0;i<5;i++){
   const [a,b]=duel.p;a.x=-.94;b.x=.94;b.vx=0;
@@ -478,7 +491,7 @@ const arena=`
  check(dummy.guardLock>1&&!dummy.guard,'broken shield');tick(.23);render(0);
  pause();const lock=dummy.guardLock;tick(.45);check(dummy.guardLock===lock,'guard lock frozen');action('pause');
  tick(1.8);check(dummy.guard&&dummy.shield===60,'reformed shield');render(0);
- console.log('144 arena outcomes, two super moves, 12 bearings and all 5 shield stages');
+ console.log('216 arena outcomes, three super moves, 12 bearings and all 5 shield stages');
 `;
 const victory=`
  pref.audio=false;pref.slowMo=false;pref.reduce=false;reduced=false;

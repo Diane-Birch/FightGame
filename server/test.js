@@ -38,6 +38,17 @@ async function fixture(t,opts={}){
   }
 }
 
+test('jade joins a compatible room and old clients keep their two-fighter roster',async t=>{
+  const connect=await fixture(t);
+  const host=await connect(),old=await connect(),guest=await connect();
+  host.send('create',{skin:2,roster:3});
+  const {code}=await host.read('room');
+  old.send('join',{code});await old.read('missing');
+  guest.send('join',{code,roster:3});
+  assert.deepEqual((await host.read('round')).skins,[2,0]);
+  assert.deepEqual((await guest.read('round')).skins,[2,0])
+});
+
 test('private room: missing code, full room, disconnect and new guest',async t=>{
   const connect=await fixture(t);
   const a=await connect(),b=await connect(),c=await connect();
@@ -159,6 +170,27 @@ test('ranked: two wins, no client score, no rematch farming or double settlement
     assert.equal(list.top.length,2);assert.equal(list.top[1].name,me.name)
   }
   assert.equal(me.points,0);assert.equal(me.id,undefined)
+});
+
+test('WeChat: authenticated private rooms, invitation, separate accounts and no rating',async t=>{
+  const store={login:async id=>({id,revision:0}),ratings:async()=>[]};
+  const verify=(code,wechat)=>wechat?Buffer.from(code):null;
+  const connect=await fixture(t,{store,verify});
+  const a=await connect(true),b=await connect(true),c=await connect(true);
+  c.send('create');assert.equal((await once(c.ws,'close'))[0],1008);
+  async function login(code){
+    const response=await fetch('http://'+a.host+'/cloud/wx-login',{method:'POST',
+     headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    assert.equal(response.status,200);
+    return (await response.json()).token
+  }
+  const token=await login('player1');
+  a.send('create',{token});const {code}=await a.read('room');
+  b.send('join',{token,code});await b.read('missing');
+  b.send('join',{token:await login('player2'),code});
+  await a.read('go');b.ws.close();await a.read('left');
+  const reader=await connect(true);reader.send('board',{token});
+  assert.equal((await reader.read('board')).me.points,0)
 });
 
 test('mobile: login required, identical accounts blocked, disconnect scored only after go',async t=>{

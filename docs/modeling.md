@@ -2,6 +2,23 @@
 
 游戏使用一块 WebGL 画布。没有导入图集、场景照片、字体图或离屏 UI 纹理。九张旧图只在 `art/reference/` 和[设计索引](ui-assets.json)中留作比对，不进小游戏或离线网页。系统应用图标、发布物截图不属于游戏画面。
 
+## 青头菌
+
+[青头菌工程](../models/Jade.blend) 使用 Blender 5.3.1，所有网格由 `tools/green.py` 和通用建模工具 `tools/studio_mesh.py` 生成，不依赖其他角色模型。可在 Blender 顶部切换场景。
+
+- Jade 包含商店与结算姿势，导出到 `mini/Jade.bin`。出战模型也用于战斗头像。
+- Jade • Combat 包含实战的分件网格和关节原点，导出到 `mini/Jade.glb`。关节集合的 joint、link 和 origin 属性决定父子关系与旋转中心。战斗、闪避和胜利动作由 `mini/game.js` 驱动。完整网格 17,492 个三角面，低细节版 8,342 个。
+- Jade • Gale 包含三片螺旋叶刃与金边，导出到 `mini/Gale.bin`。普攻、奥义演示和终结镜头都使用这组几何体。特效不参与碰撞或扣血。
+
+保留手工修改时执行以下命令。用 `--verify` 代替 `--export` 可只读核对三份导出物。需要从脚本**重新生成并覆盖工程**时，先备份手工修改，再将第一条命令替换为 `blender -b --factory-startup --python-exit-code 2 -P tools/green.py`。
+
+```powershell
+blender -b models/Jade.blend --python-exit-code 2 -P tools/green.py -- --export
+node tools/lod.js
+.\dev.cmd bundle
+.\dev.cmd test
+```
+
 ## 打开工程看什么
 
 | Blender 工程 | 相机和可编辑部件 | 游戏入口 |

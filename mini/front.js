@@ -2,29 +2,45 @@
 
 // Navigation and sample data live only for this session. Combat and actual
 // network rooms are entered through game.js, never through the preview states.
-module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,readWallet,writeWallet,readLooks,writeLooks}){
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,writeLooks}){
  const ink='#321522',navy='#082637',gold='#ffd264',ivory='#fff4ce',mint='#8fffe9';
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
   [40,456,357,340],[436,496,370,275],[845,474,377,296],
   [32,854,384,329],[449,844,348,354],[846,850,379,350]];
  const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
  const panels={select:'选择出战角色',board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
- let from='home',viaSelect=false,notice='',bought=false;
- let legacy=pref.skin===1;
- const price=1200,owned=i=>i===0||bought||legacy||pref.skin===1;
- const coins=()=>2680-(bought?price:0);
+ let from='home',viaSelect=false,notice='';
+ const prices=[0,1200,500];
+ // Preserve both old wallet formats and the free unlock for returning players.
+ let morel=false,legacy=pref.skin===1,jade=pref.skin===2;
+ function owned(i){
+  if(i===1)return morel||legacy||pref.skin===1;
+  if(i===2)return jade||pref.skin===2;
+  return i===0
+ }
+ const coins=()=>2680-(morel?prices[1]:0)-(jade?prices[2]:0);
+ function record(paid,green){
+  writeWallet(JSON.stringify({morel:paid,legacy,jade:green}))
+ }
  try{
   const saved=readWallet();
-  bought=saved==='morel';legacy=legacy||saved==='legacy';
-  if(legacy&&!bought)writeWallet('legacy')
+  const raw=saved==='morel'||saved==='legacy'?{[saved]:true}:JSON.parse(saved||'{}');
+  morel=raw?.morel===true;
+  legacy=legacy||raw?.legacy===true;
+  jade=jade||raw?.jade===true;
  }catch(_){}
  function unlock(){
-  if(page!=='shop'||tab!==0||item!==1||owned(item)||coins()<price)return;
-  try{writeWallet('morel');bought=true;notice='购买成功'}catch{notice='本机存储不可用，未扣款'}
+  if(page!=='shop'||tab!==0||!prices[item]||owned(item)||coins()<prices[item])return;
+  try{
+   record(morel||item===1,jade||item===2);
+   morel=morel||item===1;jade=jade||item===2;notice='购买成功'
+  }catch{notice='本机存储不可用，未扣款'}
  }
  function select(i){
   if(!owned(i))return;
-  if(pref.skin===1&&!bought){legacy=true;try{writeWallet('legacy')}catch(_){}}
+  if(pref.skin===1&&!morel)legacy=true;
+  if(pref.skin===2)jade=true;
+  if(legacy||jade)try{record(morel,jade)}catch(_){}
   pref.skin=i;save();go(viaSelect||page==='select'?from:'home')
  }
  const phrases=['请多指教！','准备好了！','再来一局！'];
@@ -33,20 +49,21 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // are local to the device and never enter a Duel or a cloud save.
  const styles=[
   [['赤焰原色'],['苍山夜雪',.12,.49,1],['紫霞流光',.74,.18,1]],
-  [['苍岚原色'],['落日丹霞',1,.25,.09],['青竹新芽',.34,1,.28]]
+  [['苍岚原色'],['落日丹霞',1,.25,.09],['青竹新芽',.34,1,.28]],
+  [['青玉原色'],['金桂秋风',1,.63,.08],['紫云春雨',.77,.36,1]]
  ];
- const equipped=[0,0];
+ const equipped=[0,0,0];
  let browse=pref.skin;
  try{
   const raw=JSON.parse(readLooks());
-  for(let i=0;i<2;i++)if(Number.isInteger(raw?.[i])&&styles[i][raw[i]])equipped[i]=raw[i]
+  for(let i=0;i<hero.length;i++)if(Number.isInteger(raw?.[i])&&styles[i][raw[i]])equipped[i]=raw[i]
  }catch(_){}
  const palette=(id,look=equipped[id])=>styles[id][look];
  function costumes(){return page==='shop'?tab===1:page==='dress'&&tab===0}
  function preview(id){browse=id;item=equipped[id]}
  // The model has explicit dye slots, independent of cheeks, eyes and rind.
  function paint(id,look){
-  return look?[...palette(id,look).slice(1),id?1.24:1]:null
+  return look?[...palette(id,look).slice(1),id===1?1.24:1]:null
  }
  function portrait(id){return paint(id,equipped[id])}
  function go(next){
@@ -55,14 +72,14 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   page=next;tab=item=0;phrase=-1;enter=0;
   notice='';
   if(next==='select')item=pref.skin;
-  if(next==='shop'){viaSelect=false;item=1}
+  if(next==='shop'){viaSelect=false;item=owned(1)?2:1}
   if(next==='board')refreshBoard();
   if(costumes())preview(pref.skin);
   if(next==='join')code='';
   if(next==='friends')guest=ready=false;
  }
  function back(){
-  if(page==='shop'&&viaSelect){go('select');item=1;return true}
+  if(page==='shop'&&viaSelect){const chosen=tab?pref.skin:item;go('select');item=chosen;return true}
   const previous={select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
   if(page==='home')return false;
   go(previous[page]||'home');return true
@@ -72,7 +89,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   switch(cmd){
    case 'back':back();break;
    case 'swap':from=page;go('select');break;
-   case 'store':go('shop');viaSelect=true;break;
+   case 'store':{const chosen=item;go('shop');viaSelect=true;item=chosen}break;
    case 'buy':unlock();break;
    case 'pick':select(item);break;
    case 'refresh':refreshBoard();break;
@@ -85,7 +102,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
     break;
    case 'role':from=page;go('select');item=+value;break;
    case 'level':pref.level=+value;save();break;
-   case 'tab':tab=+value;notice='';item=page==='shop'&&!tab?1:0;if(costumes())preview(pref.skin);break;
+   case 'tab':tab=+value;notice='';item=page==='shop'&&!tab?(owned(1)?2:1):0;if(costumes())preview(pref.skin);break;
    case 'item':notice='';item=+value;break;
    case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
    case 'create':guest=ready=false;code='628316';go('room');break;
@@ -102,7 +119,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(page==='home'||page==='training')return false;
   if(page==='select'){
-   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')item=1-item;
+   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')item=(item+(k==='ArrowLeft'?2:1))%hero.length;
    if(k==='Enter'||k==='Space')handle(owned(item)?'pick':'store');
    return true
   }
@@ -219,27 +236,30 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const [,,w,h]=icons[i];
   c.model('Medal'+i,x-width/2,y-width*h/w/2,width,width*h/w)
  }
- function figure(index,x,feet,h,flip=false,look=equipped[index%2],style=0,breathe=false,right=false){
-  const [,,sw,sh]=poses[index],w=h*sw/sh;
+ const victory=id=>id===2?5:id+2;
+ // Cabinet stores two poses per pair. Jade is in its own library.
+ const roleOf=index=>index>=4?2:index%2;
+ function figure(index,x,feet,h,flip=false,look=equipped[roleOf(index)],style=0,breathe=false,right=false){
+  const [,,sw,sh]=poses[index>=4?index===4?0:2:index],w=h*sw/sh;
   c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
-  c.model('Hero'+index,-w/2,-h,w,h,paint(index%2,look),style,breathe,right);
+  c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,paint(roleOf(index),look),style,breathe,right);
   c.restore()
  }
- function fighter(i,x,y,h,right=false,look=right?0:equipped[i%2]){
+ function fighter(i,x,y,h,right=false,look=right?0:equipped[i]){
   c.save();c.translate(x,y-7);c.scale(1,.17);
   const shadow=c.createRadialGradient(0,0,0,0,0,h*.55);
   shadow.addColorStop(0,'#320e18cf');shadow.addColorStop(.65,'#3d121c88');shadow.addColorStop(1,'#2d071600');
   c.fillStyle=shadow;c.fillRect(-h,-h,h*2,h*2);c.restore();
   // The vertex rig pins the boots, so the breathing chest, eyelids and
   // weighted scarf are drawn in a single camera without a cut at the shins.
-  figure(i,x,y,h,!!(i%2)!==right,look,0,true,right)
+  figure(i===2?4:i,x,y,h,!!(i%2)!==right,look,0,true,right)
  }
  function face(i,x,y,size,round=false,selected=false){
   const r=round?size/2:size*.21;
   box(x-size/2,y-size/2+4,size,size,r,ink,ink,4);
-  box(x-size/2,y-size/2,size,size,r,i?'#179f9f':'#eb7c38',selected?'#ffdf3f':'#ffedbc',selected?7:3);
+  box(x-size/2,y-size/2,size,size,r,i===2?'#267748':i?'#179f9f':'#eb7c38',selected?'#ffdf3f':'#ffedbc',selected?7:3);
   c.save();rounded(x-size/2+2,y-size/2+2,size-4,size-4,r);c.clip();
-  figure(i,x+(i?1:-1)*size*.13,y+size*.84,size*1.38);c.restore()
+  figure(i===2?4:i,x+(i===1?1:-1)*size*.13,y+size*.84,size*1.38);c.restore()
  }
  function stamp(x,y,s,size,color=ivory,border=ink,slant=-.11){
   c.save();c.translate(x,y);c.transform(1,0,slant,1,0,0);
@@ -321,7 +341,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   star(-190,-18,13,gold);star(175,33,10,ivory);c.restore()
  }
- function home(inset){
+ function home(inset,left){
   background('Gym');
   const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
   animate(glints);logo();
@@ -335,9 +355,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   touch('@settings',311,66,75,88);
   const coin=Math.min(C+338,W-inset-113);
   plate(coin,60,172,48);icon(7,coin-71,59,59);text(coin+18,60,String(coins()),30,ivory);touch('shop',coin,60,185,70);
+  const offset=Math.max(0,left-16);
+  c.save();c.translate(offset,0);
   plate(94,289,124,125,grad(226,125,'#e33821','#811220'),gold,24);
   icon(2,94,257,102);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,'1/3',23,ivory);
-  box(134,218,23,23,12,'#ff3230',ivory,3);touch('daily',94,289,140,185);
+  box(134,218,23,23,12,'#ff3230',ivory,3);c.restore();touch('daily',94+offset,289,140,185);
   fighter(pref.skin,x,y,406);
   chip('swap',x+37,y+4,216,50,hero[pref.skin]+'   ⇄','teal',27);
   touch('swap',x,350,365,350);
@@ -364,7 +386,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   stamp(0,0,'VS',size,grad(-size*.5,size,'#fffdeb','#ffad20'),'#861607',-.23);c.restore()
  }
  function arena(room,match){
-  const a=W*.286,b=W-a,j=1-pref.skin,search=page==='search';
+  const a=W*.286,b=W-a,j=pref.skin===0?1:0,search=page==='search';
   if(!room){
    background('Stage');
    // Two solid passes of the same model give the opponent a cyan rim.
@@ -397,12 +419,12 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    chip(search?null:'swap',a,500,315,59,hero[pref.skin],'red',34);
    if(!search){arrows(a-123,501,27,gold,-1);arrows(a+123,501,27)}
    chip(null,b,500,310,59,search?'匹配中'+'.'.repeat(1+Math.floor(clock*3)%3):'同段位对手','teal',32);
-   for(let i=0;i<2;i++){
-    const x=101+136*i;
-    face(i,x,637,115,false,pref.skin===i);
-    if(pref.skin===i){plate(x+44,675,39,39,ink);text(x+44,675,'✓',25,gold)}
-    if(!owned(i))chip(null,x,675,115,36,'未解锁','dark',20);
-    if(!search)touch('role/'+i,x,637,121,126)
+   for(let i=0;i<hero.length;i++){
+    const x=69+105*i;
+    face(i,x,637,91,false,pref.skin===i);
+    if(pref.skin===i){plate(x+35,675,39,39,ink);text(x+35,675,'✓',25,gold)}
+    if(!owned(i))chip(null,x,675,96,36,'未解锁','dark',20);
+    if(!search)touch('role/'+i,x,637,100,115)
    }
    if(!search)chip('@help',424,646,211,75,'招式表','dark',27,8);
    stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
@@ -424,7 +446,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    c.save();c.translate((89+i*271)%W,(i*199+80*clock)%748-20);c.rotate(i+clock);
    box(-11,-5,22,10,2,[gold,'#fc3822',mint][i%3]);c.restore()
   }});
-  fighter(pref.skin+(win?2:0),x,y,453);
+  fighter(win?victory(pref.skin):pref.skin,x,y,453);
   c.save();c.translate(242,115);c.rotate(-.09);
   stamp(0,0,draw?'平局':win?'胜利':'惜败',135,grad(-72,134,'#fffde4','#ffcb2e','#ff7614'),'#771024');
   plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
@@ -518,11 +540,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const list=styles[browse];
   fighter(browse,C-292,547,323,false,item);
   stamp(C-292,590,hero[browse]+' · '+list[item][0],30);
-  hero.forEach((s,i)=>chip('browse/'+i,p+(i-.5)*260,271,243,55,s,browse===i?'teal':'dark',25));
+  hero.forEach((s,i)=>chip('browse/'+i,p+(i-1)*180,271,168,55,s,browse===i?'teal':'dark',25));
   list.forEach(([name],i)=>{
    const x=p+(i-1)*181;
    plate(x,420,165,191,i===item?'#147079':'#041f32',i===item?gold:'#598797',23);
-   figure(browse,x,459,130,false,i);
+   figure(browse===2?4:browse,x,459,130,false,i);
    text(x,487,name,22,ivory);touch('item/'+i,x,420,165,196)
   });
   if(shop)text(p,579,item?'试穿预览  ·  暂未开售':'基础皮肤',26,gold);
@@ -538,30 +560,30 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    if(!shop)text(p,191,'选择拳手  ·  确认出战',29,gold);
    fighter(item,C-292,539,350);stamp(C-292,589,hero[item],38);
    hero.forEach((name,i)=>{
-    const x=p-132+i*264;
-    plate(x,361,236,231,i===item?'#157878':'#041f32',i===item?gold:'#598797',25);
-    figure(i,x,395,145);text(x,415,name,26,ivory);
+    const x=p+(i-1)*180;
+    plate(x,361,170,231,i===item?'#157878':'#041f32',i===item?gold:'#598797',25);
+    figure(i===2?4:i,x,395,140);text(x,415,name,26,ivory);
     text(x,451,pref.skin===i?'当前出战':owned(i)?'已拥有':'未解锁',21,owned(i)?mint:gold);
-    touch('item/'+i,x,361,236,231)
+    touch('item/'+i,x,361,170,231)
    });
-   text(p,512,notice||(shop?'余额  '+coins()+' 金币':palette(item)[0]),24,gold);
+   text(p,512,notice||(shop?'余额  '+coins()+' 金币':hero[item]+'  ·  '+skill[item]),24,gold);
    const on=item===pref.skin;
    chip(on?null:owned(item)?'pick':shop?'buy':'store',p,579,345,72,
-    on?'当前出战':owned(item)?'确认出战':shop?price+' 金币解锁':'前往商店',on?'dark':'red',31);
+    on?'当前出战':owned(item)?'确认出战':shop?prices[item]+' 金币解锁':'前往商店',on?'dark':'red',31);
    return
   }
   if(costumes()){wardrobe(shop,p);return}
   const gloves=tab===(shop?2:1),pose=!shop&&tab===2;
-  const list=gloves?['赤焰红拳','黄金重拳']:shop?['挑战券','训练卷']:['牛肝菌','羊肚菌'];
+  const list=gloves?['赤焰红拳','黄金重拳']:shop?['挑战券','训练卷']:hero;
   const art=gloves?[4,0]:[2,8],showHero=pose;
-  if(showHero)fighter(item+(pose?2:0),C-292,557,344);else icon(art[item],C-287,365,286);
+  if(showHero)fighter(pose?victory(item):item,C-292,557,344);else icon(art[item],C-287,365,286);
   stamp(C-290,599,list[item],36);
   list.forEach((s,i)=>{
-   const x=p-132+264*i;
-   plate(x,377,232,241,i===item?'#147079':'#041f32',i===item?gold:'#598797',28);
-   if(showHero)figure(i+(pose?2:0),x,431,155);
+   const x=p+(i-(list.length-1)/2)*(pose?180:264);
+   plate(x,377,pose?170:232,241,i===item?'#147079':'#041f32',i===item?gold:'#598797',28);
+   if(showHero)figure(victory(i),x,431,155);
    else icon(art[i],x,358,151);
-   text(x,461,s,26,ivory);touch('item/'+i,x,377,232,241)
+   text(x,461,s,26,ivory);touch('item/'+i,x,377,pose?170:232,241)
   });
   if(shop){
    icon(7,p-96,573,61);text(p+50,573,['展示价  680','展示价  980'][item],29,gold)
@@ -584,12 +606,12 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const hints={shop:tab?'商品预览  ·  暂未开放购买':'角色使用本机金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
   if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
  }
- function draw(width,time,dt,real,inset,match){
+ function draw(width,time,dt,real,inset,match,left=0){
   outside=null;lift=0;moving.length=0;
   W=width;C=W/2;clock=pref.reduce?0:time;
   c.save();
   if(real)result(real);
-  else if(page==='home')home(inset);
+  else if(page==='home')home(inset,left);
   else if(page==='rank'||page==='search'||page==='room')arena(page==='room',match);
   else if(page==='roomResult')result(null);
   else if(page==='friends')friends();

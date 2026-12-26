@@ -16,7 +16,7 @@ async function bake(){
   if(n)chunks.push(Buffer.from(Uint16Array.from(ids).buffer));
   return n||index.length
  }
- for(const name of ['Bolete','Morel','Hotpot']){
+ for(const name of ['Bolete','Jade','Morel','Hotpot']){
   const b=fs.readFileSync('mini/'+name+'.glb'),base=28+b.readUInt32LE(12);
   const doc=JSON.parse(b.subarray(20,base-8));
   function field(i){
