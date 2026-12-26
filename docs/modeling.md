@@ -89,4 +89,4 @@ node tools/boot.js
 .\dev.cmd douyin
 ```
 
-`tools/studio.test.js` 检查模型索引、投影、控制器、字形与无图片约束。浏览器烟测中的 `sculpt` 用真实 WebGL 读回像素，分别检查眼睛闭合再打开、丝带、树枝、沙包、蒸汽、沸汤、其他场景及关闭动效后的稳定性；`ring` 测量方向及色阶。只跑这两项可使用 `.\tools\check.ps1 -Cases sculpt,ring`。抖音开发者工具需重新编译导入的 `douyin/`，详见[环境说明](environment.md)。
+`tools/studio.test.js` 检查模型索引、投影、控制器、字形与无图片约束。浏览器烟测中的 `sculpt` 用真实 WebGL 读回像素，分别检查眼睛闭合再打开、丝带、树枝、沙包、蒸汽、沸汤、其他场景及关闭动效后的稳定性；`ring` 测量方向及色阶。只跑这两项可使用 `.\tools\check.ps1 -Cases sculpt,ring`。更新模型后重新生成 `wechat/`，在微信开发者工具中编译并检查大厅和实战。验证抖音兼容性时同样重新生成并编译 `douyin/`，详见[环境说明](environment.md)。

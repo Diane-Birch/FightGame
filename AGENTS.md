@@ -3,6 +3,7 @@
 适用于整个仓库。开始前阅读 [协作流程](CONTRIBUTING.md) 和 [环境说明](docs/environment.md)。
 
 - 每次开发前先看 `git status -sb`、当前分支和相关差异，执行 `git fetch origin` 检查队友更新。保留未提交的工作，工作区干净后切到 `main`，执行 `git pull --ff-only origin main`，在最新的 `main` 上直接开发。已有任务分支按协作流程并回 `main`。
+- 微信小游戏是主要开发和发布平台。客户端改动优先按[微信小游戏](docs/environment.md#微信小游戏)构建和验收，涉及共享逻辑时兼顾抖音小游戏和网页版。`wechat/` 和 `douyin/` 均为本地生成目录，不手改、不提交。
 - 小范围修改，遵循文件现有风格，避免整文件格式化。改动 mini/game.js 前指出涉及的函数。修改公共协议时同步检查新旧客户端和服务端。
 - mini/duel.js 由单机和服务端共用。保持固定时间步长、可复现的随机序列和服务端判定。显示预测放在 mini/netplay.js，不在渲染层结算伤害或比分。
 - 先改 mini 下的源文件和资源。Play.html 只能由 tools/pack.js 生成。改动打包输入时先打包再测试，按协作流程提交生成物。文档改动无需重打包。

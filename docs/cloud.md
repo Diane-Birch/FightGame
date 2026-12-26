@@ -1,22 +1,22 @@
 # 微信、抖音云存档与网页擂台部署
 
-默认构建只读写本机 pot2，不发起抖音登录。网页擂台仍用原有游客协议。安装服务端依赖后，未设置 DB_NAME 时仍能运行原有服务。
+微信与抖音小游戏的默认构建只读写本机 pot2，不发起平台登录。网页擂台仍用原有游客协议。安装服务端依赖后，未设置 DB_NAME 时仍能运行原有服务。
 
 ## 微信接入
 
 在服务端进程的私有环境中配置 `WX_APP_ID` 和 `WX_APP_SECRET`。客户端通过 wx.login 获取临时 code，仅向 POST /cloud/wx-login 提交 code。服务端调用微信 code2Session，用平台前缀、AppID 和 OpenID 的摘要标识账号，沿用现有 MySQL 表。抖音仍使用 POST /cloud/login，原账号和存档不变。不要记录含密钥的请求地址，不要将密钥写入小游戏、仓库或构建命令。
 
-代理需转发 /cloud/wx-login、/cloud/save 和 /arena/ranked 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和榜单。无需读取好友关系链。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
+代理需转发 `POST /cloud/wx-login` 和 `POST /cloud/save`，并支持 `/arena/ranked` 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和榜单。无需读取好友关系链。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
 
 ## Windows 单机部署
 
 1. 宝塔 MySQL 8 新建 fightgame 库和同名本机用户，字符集 utf8mb4。服务端只连接 127.0.0.1。MySQL 配置的 mysqld 段设置 bind-address 和 mysqlx-bind-address 为 127.0.0.1。不要对公网开放 3306、33060、8787。
 2. 从项目根目录运行 `npm ci --prefix server --ignore-scripts`。使用 Node 22，保留 server、mini/duel.js 和 Play.html 的相对路径。项目目录不要作为静态文件根目录。
-3. 通过安全的服务器控制台在项目外创建仅服务账号和管理员可读的 C:\FightGamePrivate\server.env。逐行填写 DB_NAME=fightgame、DB_USER=fightgame、DB_PASSWORD、DY_APP_ID、DY_SECRET，均使用 KEY=value 格式。不要把真实文件提交或通过明文面板传输。DB_PORT 默认 3306，PORT 默认 8787。
-4. 在仓库根目录执行 `node --env-file=C:\FightGamePrivate\server.env server/index.js`。首次启动自动执行 [建表脚本](../server/schema.sql)，需本库 CREATE、REFERENCES、SELECT、INSERT、UPDATE 权限。配置 DB_NAME 后仅监听回环地址。数据库初始化失败会退出。缺少抖音凭据时登录接口返回 503。将启动命令配置为单实例开机运行。
+3. 通过安全的服务器控制台在项目外创建仅服务账号和管理员可读的 C:\FightGamePrivate\server.env。逐行填写 `DB_NAME=fightgame`、`DB_USER=fightgame`、`DB_PASSWORD`、`WX_APP_ID`、`WX_APP_SECRET`，均使用 `KEY=value` 格式。保留抖音服务时同时配置 `DY_APP_ID` 和 `DY_SECRET`。不要把真实文件提交或通过明文面板传输。DB_PORT 默认 3306，PORT 默认 8787。
+4. 在仓库根目录执行 `node --env-file=C:\FightGamePrivate\server.env server/index.js`。首次启动自动执行 [建表脚本](../server/schema.sql)，需本库 CREATE、REFERENCES、SELECT、INSERT、UPDATE 权限。配置 DB_NAME 后仅监听回环地址。数据库初始化失败会退出。缺少对应平台凭据时，服务端换码会返回 503。将启动命令配置为单实例开机运行。
 5. game.3feather.cn 的 A 记录指向游戏服务器。确认 443 未被占用，在云防火墙和系统防火墙放行 TCP 443。使用 Caddy 时运行 `caddy run --config server/Caddyfile --adapter caddyfile`，保留证书目录并配置开机运行。如果已有站点代理，只添加该域名的独立站点并保留 Host 和 WebSocket 升级。本配置通过 443 使用 TLS-ALPN-01 验证证书，提供 HTTPS 和 WSS，保留原有 80 服务。
-6. 从外网检查 `https://game.3feather.cn/health` 返回 hotpot-v1。再向 /cloud/login 提交 JSON 空对象，应返回 400。健康检查只验证进程。用抖音测试账号完成下述读写验证后再发布。
-7. 将 https://game.3feather.cn 加到小游戏 request 合法域名，将 `wss://game.3feather.cn` 加到 Socket 合法域名，确保 `/arena/ranked` 支持 WebSocket 升级。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
+6. 从外网检查 `https://game.3feather.cn/health` 返回 hotpot-v1。向 `/cloud/wx-login` 提交 JSON 空对象应返回 400。这个检查只验证路由和参数校验。按[微信联机与真机验收](environment.md#微信联机与真机验收)配置域名、构建联机版并验证登录、读写与对战。
+7. 兼容抖音时，将 https://game.3feather.cn 加到抖音小游戏 request 合法域名，将 `wss://game.3feather.cn` 加到 Socket 合法域名，确保 `/arena/ranked` 支持 WebSocket 升级。PowerShell 运行 `$env:DY_API_ORIGIN='https://game.3feather.cn'` 后执行 `.\dev.cmd douyin`，导入 douyin。用同一账号修改设置、完成单机比赛，在另一设备重启核对。清除变量并重新构建即可关闭同步。
 
 ## 当前 Windows 部署的维护
 
@@ -30,17 +30,18 @@ schtasks.exe /Run /TN FightGameAPI
 schtasks.exe /Query /TN FightGameAPI
 schtasks.exe /Query /TN FightGameHTTPS
 curl.exe -sS https://game.3feather.cn/health
+curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn/cloud/wx-login
 curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn/cloud/login
 ```
 
-正常情况下两项任务都在运行，健康检查返回 hotpot-v1，空登录请求应返回 400。若返回 405，检查 DB_NAME 和启动配置。若返回 502，检查后端是否成功启动、MySQL 是否正常及 8787 是否只监听回环地址。实际登录仍需小游戏真机测试。
+正常情况下两项任务都在运行，健康检查返回 hotpot-v1，空登录请求应返回 400。若微信登录路径返回 404，检查已启动的服务端版本和代理路由。若返回 405，检查 DB_NAME 和启动配置。若返回 502，检查后端是否成功启动、MySQL 是否正常及 8787 是否只监听回环地址。实际登录仍需小游戏真机测试。
 
 ## 存储边界
 
 - players 只保留应用和 OpenID 的组合摘要及时间。登录码经服务端换取身份，短期令牌只保存在内存。不要记录请求体、Authorization 或包含密钥的上游 URL。
 - solo_saves 保存角色、难度、音画选项、按键布局、单机局数、胜场和最佳成绩。客户端自报数据只用于恢复存档，不用于奖励或排行榜。首次登录有云档时以云档为准。上传使用版本号，遇到并发冲突停止写入，保留本地副本，暂不自动合并。
 - arena_matches 记录完整联机比赛的双方角色、比分、回合和时间。房间、排队和进行中的输入留在内存。对局写入失败只报错，不阻塞结算。
-- arena_ratings 保存平台隔离的拳手标识、最近出战角色、积分、胜负数。单实例首次排位请求加载榜单，结算时用一条 SQL 同时更新两人，成功后更新内存。未配置数据库时网页版排行榜仅在进程内保存。抖音排位需要登录会话，网页游客密钥仅保存在浏览器，清除网站数据将失去原游客身份。
+- arena_ratings 保存平台隔离的拳手标识、最近出战角色、积分、胜负数。单实例首次排位请求加载榜单，结算时用一条 SQL 同时更新两人，成功后更新内存。未配置数据库时网页版排行榜仅在进程内保存。微信和抖音排位均需要登录会话，网页游客密钥仅保存在浏览器，清除网站数据将失去原游客身份。
 - 在宝塔为 fightgame 配置每日加密备份和异机保存，定期在隔离库演练恢复。升级前先备份。回退时停用客户端云存档，再移除 DB_NAME 重启，保留数据库。
 
 ## 测试

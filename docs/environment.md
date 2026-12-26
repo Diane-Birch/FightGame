@@ -1,6 +1,6 @@
 # 开发环境
 
-只试玩可直接用支持 WebGL 的浏览器打开根目录 Play.html。联机需从 HTTP 服务打开。以下命令均在仓库根目录运行。
+项目以微信小游戏为主要开发和发布平台，保留抖音小游戏与网页版兼容。以下命令均在仓库根目录运行。完成对应系统的环境准备后，按[微信小游戏](#微信小游戏)导入工程。
 
 ## Windows x64
 
@@ -8,13 +8,11 @@
 
 ```powershell
 .\dev.cmd setup
+.\dev.cmd wechat
 .\dev.cmd test
-.\dev.cmd start
 ```
 
 setup 从 npm 安装 Node.js 22.24.0 和 npm 10.9.4 到已忽略的 work/runtime，再根据 server 和 tools 各自的 package-lock.json 重装依赖。脚本只在运行期间调整 PATH。终端直接执行 node 仍使用系统版本。首次安装需要联网，失败后可重试 setup。
-
-start 默认仅监听本机。打开两个窗口访问 [游戏首页](http://127.0.0.1:8787/)，双方都先选「好友房 → 联机对战」，再由一方创建好友房，另一方输入六位房号。外层「创建房间」和「输入房号」用于本地预览。确认双方都能操作、结算并再战。用 Ctrl+C 停止服务。更多设置见[服务端文档](../server/README.md)。
 
 ## macOS、Linux 和其他架构
 
@@ -22,18 +20,39 @@ start 默认仅监听本机。打开两个窗口访问 [游戏首页](http://127
 
 ```sh
 npm run setup
+npm run wechat
 npm test
-HOST=127.0.0.1 npm start
 ```
 
-其他 Windows 架构使用对应版本的 Node.js 和 npm，在 PowerShell 中执行 `npm.cmd run setup`、`npm.cmd test`，启动前设置 `$env:HOST='127.0.0.1'` 再运行 `npm.cmd start`。
+其他 Windows 架构使用对应版本的 Node.js 和 npm，在 PowerShell 中执行 `npm.cmd run setup`、`npm.cmd run wechat`、`npm.cmd test`。
 
 ## 微信小游戏
 
 1. 在仓库根目录执行 `.\dev.cmd wechat` 或 `npm run wechat`，用微信开发者工具以小游戏导入生成目录 `wechat/`。工程使用 AppID wxd5fd21a617b44ee5，横屏 WebGL。修改 mini 后重新构建。构建覆盖同名资源和公共工程配置，保留 project.private.config.json。不要在生成目录开发。
 2. 主包按顺序加载 scenes、fighters 和 ring，网络失败时重试当前包。默认只使用本机存档，训练可用，排位等待 10 至 15 秒后匹配人机，人机不计分。用模拟器验证进入训练、出拳、暂停与返回，再用真机检查音量、触控和切后台恢复。
-3. 联机前按[云服务说明](cloud.md)部署包含微信登录的新服务端。微信后台分别设置 request 合法域名 `https://game.3feather.cn` 和 socket 合法域名 `wss://game.3feather.cn`，开发工具刷新域名信息。PowerShell 执行 `$env:WX_API_ORIGIN='https://game.3feather.cn'` 后重新构建并编译。清除该变量并重新构建即可恢复离线。保持域名校验开启。
-4. 用两个账号测试存档、同段位匹配、排行榜、六位房号和邀请卡片。卡片只预填房号，需手动点加入。好友房不计分。榜单由游戏服务器提供，不读取微信好友列表。
+
+### 微信联机与真机验收
+
+按[云服务说明](cloud.md#微信接入)确认服务端支持 `POST /cloud/wx-login` 和 `WSS /arena/ranked`。在微信后台分别设置 request 合法域名 `https://game.3feather.cn` 和 socket 合法域名 `wss://game.3feather.cn`，在开发者工具刷新域名信息，保持域名校验开启。
+
+`WX_API_ORIGIN` 在构建时写入客户端。Windows x64 用 PowerShell 执行以下命令，再在开发者工具重新编译。构建日志末尾应显示云存档地址。
+
+```powershell
+$env:WX_API_ORIGIN='https://game.3feather.cn'
+.\dev.cmd wechat
+```
+
+macOS 或 Linux 执行 `WX_API_ORIGIN=https://game.3feather.cn npm run wechat`。恢复离线时，在 PowerShell 执行 `Remove-Item Env:WX_API_ORIGIN -ErrorAction SilentlyContinue`，在 macOS 或 Linux 执行 `unset WX_API_ORIGIN`，然后重新构建、编译。
+
+- 用同一微信账号在两台设备上依次登录，修改设置并完成训练挑战，在另一台设备重启核对存档。
+- 用两个同段位的微信账号在两台手机上同时匹配，确认双方进入同一场真人对局，结算后刷新积分榜和胜场榜。等待 10 至 15 秒后补入的人机不计分，不能用来验证真人匹配。
+- 分别用六位房号和邀请卡片测试好友房。卡片只预填房号，需手动点「加入房间」。好友房不计分。榜单由游戏服务器提供，不读取微信好友列表。
+
+## 网页兼容验证
+
+用支持 WebGL 的浏览器直接打开 `Play.html` 可离线试玩。测试网页联机时，Windows x64 执行 `.\dev.cmd start`，macOS 或 Linux 执行 `HOST=127.0.0.1 npm start`。其他 Windows 架构在 PowerShell 设置 `$env:HOST='127.0.0.1'` 后执行 `npm.cmd start`。
+
+打开两个窗口访问[本机游戏](http://127.0.0.1:8787/)，双方都先选「好友房 → 联机对战」，再由一方创建好友房，另一方输入六位房号。外层「创建房间」和「输入房号」用于本地预览。确认双方都能操作、结算并再战。用 Ctrl+C 停止服务。更多设置见[服务端文档](../server/README.md)。
 
 ## 抖音小游戏
 
@@ -59,9 +78,9 @@ HOST=127.0.0.1 npm start
 | 改动 | 验证方式 |
 | --- | --- |
 | 文档 | 检查链接、命令和 git diff --cached --check |
-| 脚本、资源 | Windows x64 运行 `.\dev.cmd bundle`，其余平台用 `npm run bundle`，再跑测试，检查 Play.html 变化 |
+| 客户端脚本、资源 | 重新构建微信工程并编译，确认分包加载、大厅与训练正常。涉及共享代码时验证抖音和网页。改动网页打包输入时先运行 `.\dev.cmd bundle` 或 `npm run bundle`，再跑测试，核对并提交 `Play.html` |
 | 模型、动效 | 运行 `node tools/boot.js` 和 Windows 的 `.\tools\check.ps1`，按 [建模流程](modeling.md) 核对源文件及导出物 |
-| 战斗、网络 | 运行 `.\dev.cmd test` 或 `npm test`，包含 tools/test.js、server/test.js 和 tools/netplay.test.js。联机改动补做双窗口验证 |
+| 战斗、网络 | 运行 `.\dev.cmd test` 或 `npm test`，覆盖战斗、服务端、云存档和联机预测。微信联机改动按[真机验收](#微信联机与真机验收)检查，网页联机另做双窗口验证 |
 | 画面、输入 | 重打包后检查横屏、键鼠和触控。Windows 可补跑 tools/check.ps1，记录浏览器及未通过项 |
 | 角色、擂台、看台模型 | 使用 Blender 5.3.1 对齐原工程，按 [README](../README.md) 导出。用 Node 22 运行 `node tools/lod.js` 更新 Detail.bin，然后打包、检查模型及动画 |
 
