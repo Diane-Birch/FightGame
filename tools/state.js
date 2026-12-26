@@ -5,8 +5,14 @@ require('./pack.js');require('./smoke.js');
 const noop=()=>{};
 function stub(extra={}){return new Proxy(extra,{get(o,k){return k in o?o[k]:noop}})}
 function finite(...args){for(const a of args)if(typeof a==='number'&&!Number.isFinite(a))throw Error('Nonfinite draw argument')}
-const gl=stub({getProgramParameter:()=>true,getShaderParameter:()=>true,getExtension:()=>stub(),
- NO_ERROR:0,getError:()=>0,uniformMatrix4fv:(loc,transpose,m)=>finite(...m),uniform4f:finite});
+// WebGL uniform locations are only valid for their owning program.
+let activeProgram;
+const gl=stub({createProgram:()=>({}),useProgram:p=>{activeProgram=p},
+ getUniformLocation:(program,name)=>({program,name}),getProgramParameter:()=>true,getShaderParameter:()=>true,getExtension:()=>stub(),
+ NO_ERROR:0,getError:()=>0,uniformMatrix4fv:(loc,transpose,m)=>{
+  if(loc.program!==activeProgram)throw Error('Wrong program for matrix '+loc.name);
+  finite(...m)
+ },uniform4f:finite});
 const canvas=()=>({style:{},getContext:t=>t==='webgl'?gl:stub({createLinearGradient:()=>stub(),createRadialGradient:()=>stub(),measureText:s=>({width:s.length*16}),fillText:(s,x,y)=>finite(x,y)})});
 class Image{set src(v){if(!v)throw Error('missing image');this.onload?.()}}
 class KeyboardEvent{constructor(type,e){this.type=type;this.code=e.code}preventDefault(){}}

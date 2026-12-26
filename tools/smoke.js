@@ -38,7 +38,7 @@ const touch=`
  check(!cut&&duel.p[1].hp===45&&!duel.focusEnabled,'slow toggle keeps damage');
  home();render(0);tap(311,66);tap(C+230,258);tap(C+140,596);start();check(duel.focusEnabled,'slow restored');
  start(true);render(0);tap(C,69);tick(.25);check(duel.practice===1&&duel.p[1].guard>.14,'guard dummy');
- tap(C,69);tick(1.64);render(0);check(duel.lesson.phase==='windup','cue');
+ tap(C,69);tick(1.4+moves.heavy[0]-.095);render(0);check(duel.lesson.phase==='windup','cue');
  emit('down',7,W-343,585);tick(.19);render(0);emit('up',7,W-343,585);
  check(duel.lesson.phase==='reply','perfect defense');tap(C+99,67);tick(.55);tap(C,387);
  tap(W-101,592);tick(.48);render(0);check(duel.lesson.phase==='success'&&duel.report.converts===1,'touch counter after pause');
@@ -157,6 +157,19 @@ const arts=`
   duel.p[0].chi=100;duel.p[0].x=-facing*3;duel.p[1].x=facing*3;
   duel.input('super',0,[facing,0]);tick(.47);render(0);
   check(apparitions.length===(skin===2?1:6)&&apparitions.every(p=>p.skin===(skin===2?6:skin)),'strike and trails');
+  if(facing===1&&typeof gl.drawingBufferWidth==='number'){
+   const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,pixels=new Uint8Array(w*h*4);
+   gl.clearColor(.5,.5,.5,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+   drawPhantoms(camera,apparitions.map(p=>({...p,echo:1})));
+   gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   let low=255,high=0;
+   for(let i=0;i<pixels.length;i+=4){
+    low=Math.min(low,pixels[i],pixels[i+1],pixels[i+2]);
+    high=Math.max(high,pixels[i],pixels[i+1],pixels[i+2])
+   }
+   check(low>=126&&high>140,'trails emit light without darkening the background');
+   check(gl.getParameter(gl.DEPTH_WRITEMASK)&&gl.getParameter(gl.BLEND_DST_RGB)===gl.ONE_MINUS_SRC_ALPHA,'trail state restored')
+  }
   tick(1.1);render(0);check(duel.p[1].hp===MAX_HP&&!apparitions.length,'whiff ends cleanly');
   start();duel.cpu=false;change('play');scores=[1,0];
   duel.p[0].chi=100;duel.p[0].x=-facing;duel.p[1].x=facing;duel.p[1].hp=8;
@@ -254,31 +267,45 @@ const audio=`
  duel.input('jab');tick(.17);render(0);
  check(sparks.some(e=>e.skin===3)&&mixer.cache.block,'guard geometry and block sample');
  keys.KeyU=true;tick(.38);duel.input('jab');tick(.32);render(0);
- check(duel.p[1].hp===MAX_HP-12&&sparks.some(e=>e.skin===2)&&mixer.cache.crack,'crush response');
+ check(duel.p[1].hp===MAX_HP-11&&sparks.some(e=>e.skin===2)&&mixer.cache.crack,'crush response');
  check(mixer.cache.bass&&mixer.cache.kick&&mixer.cache.lute&&mixer.playing,'score');
  action('music');check(!mixer.playing&&mixer.enabled,'mute music');
  action('audio');check(!mixer.playing&&!mixer.enabled,'mute all');
  action('audio');action('music');check(mixer.playing,'unmute');
  pause();check(!mixer.playing,'pause BGM');action('pause');check(mixer.playing,'resume BGM');
  tick(.61);render(0);check(!sparks.length,'impact cleanup');
- for(let i=0;i<30;i++)warmSound();
- check(bankReady&&Object.keys(bank.pcm).length>=27,'pre-rendered samples loaded');
+ for(let i=0;i<bank.queue.length;i++)warmSound();
+ check(bankReady&&Object.keys(bank.pcm).length===bank.queue.length,'pre-rendered samples loaded');
  start(true);tick(.1);check(mixer.style===1,'training arrangement');
+ for(const skin of [0,1,2]){
+  pref.skin=skin;start(true);own().x=-.95;duel.p[1].x=.95;
+  duel.input('jab',1);duel.input('dash',0,[1,0]);tick(.126);duel.input('heavy');tick(.14);
+  check(mixer.cache[['ignite','flurry','vortex'][skin]],'counter windup voice');
+  tick(.25);
+  check(mixer.cache[['detonate','thunder','leafburst'][skin]],'counter impact voice')
+ }
+ pref.skin=0;
  start();scores=[1,1];change('play');tick(.1);check(mixer.style===2,'tiebreak arrangement');
  start();duel.time=51;change('play');tick(.1);check(mixer.style===2,'last ten seconds arrangement');
  start();change('play');duel.cpu=false;duel.p[0].x=-.94;duel.p[1].x=.94;
  duel.input('jab');tick(.26);duel.input('jab');tick(.30);duel.input('jab');tick(.26);
  check(mixer.cache.jab&&mixer.cache.hook&&mixer.cache.upper,'distinct combo samples');
- start(true);duel.setPractice(2);tick(1.65);duel.input('dash',0,[0,1]);tick(.15);
+ start(true);duel.setPractice(2);tick(1.4+moves.heavy[0]-.09);duel.input('dash',0,[0,1]);tick(.15);
  check(mixer.cache.slip&&duel.lesson.phase==='reply','dodge has its own cue');
  start(true);duel.setPractice(1);tick(.3);duel.input('jab');tick(.18);
- check(drill.label.includes('被挡')&&drill.label.includes('伤害 1'),'guard coach');
+ check(drill.label.includes('被挡')&&drill.label.includes('伤害 0'),'guard coach');
  start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.p[0].z=duel.p[1].z=0;
- duel.input('jab');duel.input('jab');duel.input('heavy');tick(.86);
- check(mixer.cache.drive&&duel.p[1].hp===MAX_HP-35,'combo ender sound');
- pref.skin=2;start(true);duel.p[0].x=-1;duel.p[1].x=1;duel.p[0].chi=100;
+ duel.input('jab');duel.input('jab');duel.input('heavy');tick(1.04);
+ check(mixer.cache.drive&&duel.p[1].hp===MAX_HP-32,'combo ender sound');
+ const jadeSounds=[],originalHit=mixer.hit;
+ mixer.hit=function(id,...args){jadeSounds.push(id);return originalHit.call(this,id,...args)};
+ pref.skin=2;start(true);duel.p[0].x=-.94;duel.p[1].x=.94;
+ duel.input('jab');tick(.26);duel.input('jab');tick(.30);duel.input('jab');tick(.26);
+ check(['jab','hook','upper'].every(id=>jadeSounds.includes(id)),'Jade shares combo impacts');
+ start(true);duel.p[0].x=-1;duel.p[1].x=1;duel.p[0].chi=100;
  duel.input('super');tick(.57);render(0);
- check(mixer.cache.gale&&mixer.cache.jadeHit,'jade wind and impact samples');
+ mixer.hit=originalHit;
+ check(jadeSounds.includes('gale')&&jadeSounds.includes('finish'),'Jade wind and shared finisher');
  pref.skin=0;
  note(520,680,.17,.2,'sine',.23);pause();check(!mixer.voices.size,'paused voices cleared');
  action('pause');action('home');check(!mixer.voices.size,'no pending stingers');
@@ -325,6 +352,11 @@ const gestures=`
  const send=(kind,id,x,y)=>on[kind]({changedTouches:[point(id,x,y)]});
  const tap=(id,x,y)=>{send('down',id,x,y);send('up',id,x,y)};
  const setup=()=>{start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.p[0].z=duel.p[1].z=0;render(0)};
+ setup();send('down',10,W-232,617);tick(.35);render(0);
+ check(own().dashWindow>0&&!own().dash&&!own().secondDash,'held button only rolls once');
+ send('up',10,W-232,617);tap(11,W-232,617);tick(.04);render(0);
+ check(own().secondDash&&own().cd>1.7&&!own().dashWindow,'second touch enters long cooldown');
+ tap(12,W-232,617);tick(.35);render(0);check(!own().dash&&own().cd>1,'no third roll');
  setup();
  send('down',1,135,567);
  on.down({changedTouches:[point(2,W-232,617)],touches:[point(1,135,489),point(2,W-232,617)]});
@@ -369,17 +401,64 @@ const gestures=`
  send('move',9,W-350,571);tick(.03);check(!duel.p[0].atk,'small guard jitter ignored');
  send('move',9,W-343,514);send('up',9,W-343,514);tick(.36);
  check(duel.p[1].hp===MAX_HP-11,'swipe breaks guard');
- setup();duel.setPractice(2);tick(1.64);send('down',9,W-343,585);tick(.18);
+ setup();duel.setPractice(2);tick(1.4+moves.heavy[0]-.095);send('down',9,W-343,585);tick(.18);
  send('move',9,W-345,503);send('up',9,W-345,503);tick(.44);
  check(duel.report.converts===1&&duel.lesson.phase==='success','single thumb counter');
- setup();tap(11,W-343,585);tick(.024);check(duel.p[0].guard>0,'sub-frame guard tap');tick(.11);check(!duel.p[0].guard,'no sticky guard');
+ setup();duel.input('jab',1);duel.input('dash',0,[1,0]);tick(.126);render(0);
+ check(own().perfect&&hudArt.get('heavy').key.includes('反')&&!hudArt.get('jab').key.includes('反'),'only heavy shows dodge counter');
+ tap(11,W-101,592);tap(12,W-101,592);tap(13,W-149,465);tick(1.5);render(0);
+ check(duel.p[1].hp===MAX_HP-[32,30,29][own().skin],'normal touch combo after perfect dodge');
+ setup();duel.setPractice(2);tick(1.4+moves.heavy[0]-.09);duel.input('dash',0,[0,1]);tick(.15);render(0);
+ tap(13,W-149,465);tick(.5);render(0);
+ check(duel.lesson.phase==='success'&&duel.lesson.heavy,'tap heavy for dodge counter in training');
+ const oldSkin=pref.skin,oldReduced=reduced;
+ let haptics=0;
+ wx.vibrateShort=()=>{haptics++};
+ for(const skin of [0,1,2])for(const miss of [false,true]){
+  pref.skin=skin;setup();reduced=false;
+  const sign=skin===1?-1:1;
+  own().x=-sign;duel.p[1].x=sign;
+  duel.input('jab',1);duel.input('dash',0,[sign,0]);tick(.126);render(0);
+  if(miss)duel.p[1].x=sign*3.85;
+  const before=haptics;
+  tap(13,W-149,465);tick(.15);render(0);
+  check(own().atk?.dodgeCounter&&camera.counter>0&&fx.some(e=>e.type==='start'&&e.dodgeCounter),'counter load '+skin);
+  check(haptics===before&&!recentCounter(0,.6),'never celebrate a predicted hit');
+  tick(.175);render(0);
+  check(duel.p[1].hp===MAX_HP-(miss?0:16)&&haptics===before+(miss?0:1),'one confirmed counter '+skin);
+  check(!!recentCounter(0,.6)!==miss,'counter impact only on contact');
+  tick(.14);render(0);tick(.38);render(0);tick(.42);render(0);
+  check(!kick&&!camera.counter&&!own().atk,'counter cleanup '+skin)
+ }
+ setup();reduced=true;own().perfect=.77;tap(15,W-149,465);tick(.16);render(0);
+ check(!camera.counter&&!camera.sx&&haptics===3&&recentCounter(0,.6),'reduced motion retains damage only');
+ setup();reduced=false;own().perfect=.83;own().parried=true;tap(16,W-101,592);tick(.17);render(0);
+ check(!recentCounter(0,.6)&&haptics===3&&own().atk?.reply,'parry retains its original response');
+ delete wx.vibrateShort;pref.skin=oldSkin;reduced=oldReduced;
+ setup();tap(11,W-343,585);tick(.024);check(duel.p[0].guard>0,'sub-frame guard tap');tick(.16);check(!duel.p[0].guard,'no sticky guard');
  setup();send('down',1,135,567);send('down',2,W-343,585);on.cancel({changedTouches:[]});tick(.02);
  check(!stick&&!defending()&&!duel.p[0].guard,'system cancel all');
+ setup();send('down',3,W-149,465);tick(.26);render(0);
+ check(duel.p[0].atk.charged&&!duel.p[0].atk.fired,'held heavy commits to charge');
+ send('up',3,W-149,465);tick(.5);check(duel.p[1].hp===MAX_HP-22,'charged heavy releases once');
+ setup();tap(3,W-149,465);tick(.46);check(duel.p[1].hp===MAX_HP-17,'short tap stays normal');
+ for(const skin of [0,1,2]){
+  pref.skin=skin;setup();
+  tap(31,W-101,592);tick(.18);render(0);
+  check(own().chain===1&&own().chainTime>.75,'first link '+skin);
+  tap(32,W-101,592);tick(.34);render(0);
+  check(own().chain===2&&hudArt.get('heavy').key.endsWith(','+skin),'finisher badge '+skin);
+  tap(33,W-149,465);tick(.14);render(0);
+  check(own().atk?.id==='fin'&&fx.some(e=>e.type==='start'&&e.id==='fin'&&e.skin===skin),'finisher callout '+skin);
+  tick(.4);render(0);
+  check(duel.p[1].hp===MAX_HP-[32,30,29][skin]&&own().chain===0,'unique touch finish '+skin)
+ }
+ pref.skin=0;
  for(const fps of [12,24,60,120]){
   setup();tap(31,W-101,592);tap(32,W-101,592);tap(33,W-149,465);
   check(tapLabel().includes('拳 › 拳 › 重')&&tapLabel().includes('待出招 3'),'training input display');
   for(let n=0;n<fps;n++)update(1/fps);
-  check(duel.p[1].hp===MAX_HP-35&&duel.p[0].best===3,'same-frame touch finisher '+fps)
+  check(duel.p[1].hp===MAX_HP-32&&duel.p[0].best===3,'same-frame touch finisher '+fps)
  }
  setup();send('down',1,135,567);tap(7,W-101,592);tap(7,W-101,592);on.hide();on.show();action('pause');tick(.5);
  check(!stick&&!duel.p[0].atk&&duel.p[1].hp===MAX_HP,'no background buffered attacks');
@@ -460,7 +539,7 @@ const arena=`
   const a=duel.p[who],b=duel.p[1-who],theta=j*PI/6,dx=sin(theta),dz=cos(theta);
   a.x=-.94*dx;a.z=-.94*dz;b.x=.94*dx;b.z=.94*dz;a.chi=100;b.hp=4;
   a.dir=theta;b.dir=theta+PI;
-  duel.input(attack,who);tick(.58);
+  duel.input(attack,who);tick(.68);
   const snap=JSON.stringify(duel.finishShot),air=attack==='super';
   check(!cut&&mode==='play'&&duel.winner===who&&duel.reason==='击倒','no cutaway '+attack);
   const pose=arenaKO(b);check(pose&&pose.air===air&&!flownOut(b),'correct arena outcome');
@@ -481,9 +560,20 @@ const arena=`
  }
  check(n===216,'arena cases');
  start(true);duel.setPractice(1);tick(.26);
+ // A settled pepper skips the boiling overlay. A moving guard with carrot
+ // speed then draws directly after the particle shader, including at break.
+ const defender=duel.p[1];
+ duel.food.push({k:0,x:-2.8,z:-1,age:1,air:.7,sx:0,sy:0,sz:0});
+ render(0);
+ check(defender.guard&&gl.getError()===gl.NO_ERROR,'shield after settled food');
+ duel.swallow(defender,1);
+ defender.speed=.8;defender.mx=.45;defender.mz=-.89;
+ render(0);
+ check(drawFeast.sprites>0&&gl.getError()===gl.NO_ERROR,'shield after speed particles');
  for(let i=0;i<5;i++){
   const [a,b]=duel.p;a.x=-.94;b.x=.94;b.vx=0;
   duel.input('jab');tick(.16);render(0);
+  check(gl.getError()===gl.NO_ERROR,'shield shards after particles '+i);
   check(b.shield===80-i*20&&fx.some(e=>e.type==='fracture'&&e.stage===i+1),'live damage stage '+i);
   if(i<4)tick(.49)
  }
@@ -607,7 +697,7 @@ const feast=`
  start();change('play');duel.cpu=false;
  const striker=duel.p[0];duel.swallow(striker,2);render(0);
  check(drawFeast.sprites===0,'beef has no idle shock');
- duel.input('heavy');tick(.323);render(0);check(drawFeast.sprites>=12,'beef impact');
+ duel.input('heavy');tick(moves.heavy[0]-.012);render(0);check(drawFeast.sprites>=12,'beef impact');
  tick(.88);render(0);check(!drawFeast.sprites,'beef impulse ends');
  duel.swallow(striker,6);render(0);check(drawFeast.sprites>0,'crown');
  duel.finish(0,'时间到');render(0);check(!drawFeast.sprites,'no residual on KO');home();
@@ -631,7 +721,7 @@ const feast=`
   duel.input('super',0,[-1,0]);tick(.04);render(0);
   check(player.chi===0&&!readRing().ready&&readRing().units===0&&readRing().flash>.8,'spend pulse');
   check(readRing().dir===player.atk.dir,'cast heading');
-  tick(.56);render(0);check(readRing().flash===0,'pulse ends');
+  tick(.62);render(0);check(readRing().flash===0,'pulse ends');
   reduced=true;player.chi=100;render(0);
   check(readRing().ready&&readRing().pulse===0&&readRing().flash===0,'reduced mode');
   reduced=false;home();
@@ -694,9 +784,9 @@ const online=`
   sendKeys();
   check(net.wire.join()==='0,1,false'&&net.axis[1]===0,'preserve dash direction on release');
   update(1/120);render(1/120);
-  check(dash===DASH&&!own().dash&&controlPose().z>own().z,'roll before echo');
+  check(dash===duel.dashSpan&&!own().dash&&controlPose().z>own().z,'roll before echo');
   update(1/120);render(1/120);
-  check(dash>0&&dash<DASH,'distinct local substep');
+  check(dash>0&&dash<duel.dashSpan,'distinct local substep');
   check(JSON.stringify(duel)===state,'unchanged simulation');
   receiveArena(echo);update(1/120);render(1/120);
   check(own().dash&&fx.filter(e=>e.type==='dash').length===1,'no second roll effect');

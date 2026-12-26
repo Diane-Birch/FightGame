@@ -49,6 +49,35 @@ test('jade joins a compatible room and old clients keep their two-fighter roster
   assert.deepEqual((await guest.read('round')).skins,[2,0])
 });
 
+test('combo rules require support from both players',async t=>{
+  const connect=await fixture(t);
+  for(const supported of [true,false]){
+    const a=await connect(),b=await connect();
+    a.send('create',{comboRules:true});
+    const {code}=await a.read('room');
+    b.send('join',{code,comboRules:supported});
+    for(const peer of [a,b])assert.equal((await peer.read('round')).comboRules,supported)
+  }
+});
+
+test('round uses the slower tempo only when both clients support it',async t=>{
+  const connect=await fixture(t);
+  for(const [paced,doubleDash,comboV2,dodgeChoice] of [[false,false,false,false],[true,false,false,false],[true,true,false,false],[true,true,true,false],[true,true,true,true]]){
+    const a=await connect(),b=await connect();
+    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true});
+    const {code}=await a.read('room');
+    b.send('join',{code,comboRules:true,paced,doubleDash,comboV2,dodgeChoice});
+    for(const peer of [a,b]){
+      const round=await peer.read('round');
+      assert.equal(round.paced,paced);
+      assert.equal(round.doubleDash,doubleDash);
+      assert.equal(round.comboV2,comboV2);
+      assert.equal(round.dodgeChoice,dodgeChoice);
+      assert.equal(round.comboRules,true)
+    }
+  }
+});
+
 test('private room: missing code, full room, disconnect and new guest',async t=>{
   const connect=await fixture(t);
   const a=await connect(),b=await connect(),c=await connect();

@@ -20,6 +20,16 @@
 
 ## 当前 Windows 部署的维护
 
+### 从已提交的版本更新
+
+1. 先打包、测试、提交并核对 `main`。在仓库根目录运行 `node tools/windows-release.js`，从当前 HEAD 生成 `work/release-<提交号前10位>/FightGame-<提交号前10位>.ps1` 和同名 ZIP。包中仅含 Play.html、共享对战逻辑和四个服务端文件。依赖或启动方式变化时需另行处理。
+2. 将这两个文件传至服务器 `C:\FightGameCloud`，保持文件名不变，无需解压。在服务器管理员 PowerShell 运行 `& 'C:\FightGameCloud\FightGame-<提交号前10位>.ps1' -CheckPackage` 仅校验发布包。不要直接运行源码模板。
+3. 确认没有玩家对战后，去掉 `-CheckPackage` 执行更新。脚本使用 schtasks.exe 查询、停止和启动 FightGameAPI，保留 HTTPS 进程。缺少微信密钥时按提示在服务器安全控制台输入，已有密钥轮换时加 `-ChangeSecret`。密钥只写入服务器私有配置，不放在命令行或部署包中。
+4. 旧程序和配置备份在 `C:\FightGamePrivate\before-时间戳`。启动会按 schema.sql 补齐缺失的表，已有表和数据保留。复制、启动或登录路由检查失败时脚本尝试回退。若回退也报错，保留备份并检查任务状态，不要反复重启。
+5. 看到 `Updated. Health and both login routes OK.` 后，按下文从外网核验，再用两个不同微信账号同时匹配。空请求返回 400 并不能证明 AppSecret 正确。
+
+### 日常检查
+
 两项计划任务 FightGameAPI 和 FightGameHTTPS 使用 LOCAL SERVICE，程序位于 `C:\FightGameCloud`。80 端口的旧站独立运行。私有配置位于 `C:\FightGamePrivate\server.env`，保留 HOST=127.0.0.1 和 PORT=8787。请勿在工单、聊天或命令历史中填写密码。
 
 在安全桌面更新配置后，确认 DB_NAME 已取消注释。等没有玩家对战时，在管理员 PowerShell 里运行以下命令。重启会清空在线房间和登录会话。

@@ -10,9 +10,42 @@ function field(d=1.92){
 }
 function press(g,id,duration,i=0,dir){g.input(id,i);g.advance(duration,dir)}
 test('perfect side step can cancel straight into a pursuit punch',()=>{
- const g=field();g.input('jab',1);press(g,'dash',.126,0,[0,1]);g.input('jab',0,[1,-1]);g.advance(.45);
- assert.equal(g.p[1].hp,MAX_HP-14);assert.equal(g.p[0].perfect,0);
+ const g=field();g.input('jab',1);press(g,'dash',.126,0,[0,1]);g.input('heavy',0,[1,-1]);g.advance(.45);
+ assert.equal(g.p[1].hp,MAX_HP-16);assert.equal(g.p[0].perfect,0);
  assert.equal(g.p[1].impact.id,'counter');assert(g.p[0].cd>0)
+});
+test('after a perfect dodge all three fighters can land an ordinary unboosted light chain',()=>{
+ for(const skin of [0,1,2])for(const early of [false,true]){
+  const g=field(),[a,b]=g.p;a.skin=skin;
+  g.input('jab',1);g.input('dash',0,[1,0]);
+  if(!early){g.advance(.126);assert(a.perfect>0&&a.dash>0)}
+  g.input('jab');g.input('jab');g.input('heavy');
+  g.advance(early?.15:STEP);
+  assert.equal(a.atk.id,'jab');assert(!a.atk.boost&&!a.perfect&&!a.iframes);
+  g.advance(1.5);
+  const hits=g.events.filter(e=>e.type==='impact'&&!e.i);
+  assert.deepEqual(hits.map(e=>e.id),['jab','hook','fin']);
+  assert.equal(b.hp,MAX_HP-[32,30,29][skin])
+ }
+});
+test('perfect dodge heavy is instant to select, cannot charge, and expires normally',()=>{
+ for(const expired of [false,true]){
+  const g=field(),[a,b]=g.p;
+  g.input('jab',1);g.input('dash',0,[1,0]);g.advance(.126);assert(a.perfect);
+  if(expired)g.advance(1.2);
+  g.input('heavy');g.advance(STEP);assert.equal(a.atk.id,expired?'heavy':'counter');
+  if(!expired){g.advance(.11);g.input('charge');assert(!a.atk.charged);g.advance(.4);assert.equal(b.hp,MAX_HP-16)}
+ }
+});
+test('normal dodge retains rapid follow-ups, but a miss cancels the chain',()=>{
+ for(const twice of [false,true])for(const miss of [false,true]){
+  const g=field(miss?6:1.92);
+  g.input('dash',0,twice?[0,1]:[1,0]);
+  if(twice)g.input('dash',0,[0,-1]);
+  g.input('jab');g.input('jab');g.input('heavy');g.advance(2);
+  assert.equal(g.events.filter(e=>e.type==='dash').length,twice?2:1);
+  assert.deepEqual(g.events.filter(e=>e.type==='start').map(e=>e.id),miss?['jab']:['jab','hook','fin'])
+ }
 });
 test('heavy feint costs dodge cooldown and late cancels are denied',()=>{
  const g=field();press(g,'heavy',.11);press(g,'dash',.6,0,[0,1]);
@@ -34,12 +67,91 @@ test('walk both axes, circle constraint, normalized diagonal and turn',()=>{
  a.advance(1.5,[1,0]);assert(a.p[0].x>a.p[1].x);
 });
 test('light chain, right then left then uppercut',()=>{
- const g=field();press(g,'jab',.26);press(g,'jab',.30);press(g,'jab',.23);
+ const g=field();press(g,'jab',.26);press(g,'jab',.30);press(g,'jab',.34);
  assert.equal(g.p[1].hp,MAX_HP-28);assert.equal(g.p[0].best,3);assert.equal(g.p[0].atk.id,'upper')
 });
 test('light light heavy confirmed finisher',()=>{
- const g=field();press(g,'jab',.26);press(g,'jab',.30);press(g,'heavy',.33);
- assert.equal(g.p[1].hp,MAX_HP-35);assert.equal(g.p[0].atk.id,'fin');assert.equal(g.p[0].chi,56)
+ const g=field();press(g,'jab',.26);press(g,'jab',.30);press(g,'heavy',.49);
+ assert.equal(g.p[1].hp,MAX_HP-32);assert.equal(g.p[0].atk.id,'fin');assert.equal(g.p[0].chi,56)
+});
+test('three finishers have distinct startup, damage and knockback and respect guard',()=>{
+ for(const skin of [0,1,2]){
+  const g=field(),[a,b]=g.p;a.skin=skin;
+  for(const k of ['jab','jab','heavy'])g.input(k);
+  g.advance(1.12);
+  assert.equal(MAX_HP-b.hp,[32,30,29][skin]);
+  assert.equal(g.events.filter(e=>e.type==='impact'&&e.id==='fin').length,1);
+  const h=field(),[u,v]=h.p;u.skin=skin;u.chain=2;u.chainTime=.6;v.braced=1;
+  press(h,'heavy',.38);
+  assert.equal(v.hp,MAX_HP-3);assert.equal(v.shield,64);
+  const s=field(),[p,q]=s.p;p.skin=skin;p.chain=2;p.chainTime=.6;
+  press(s,'heavy',.08);q.x=p.x-1.85;s.advance(.30);
+  assert.equal(q.hp<MAX_HP,skin===2)
+ }
+});
+test('early inputs link real hits, then release the defender before a fresh jab',()=>{
+ for(const skin of [0,1,2]){
+  const g=field(),[a,b]=g.p;a.skin=skin;
+  g.input('jab');g.input('jab');g.input('heavy');
+  g.advance(STEP);assert.equal(a.buffer.ttl,.45);
+  const strikes=[];
+  for(let i=0;i<155;i++){
+   if(strikes.length)b.braced=.15;
+   g.advance(STEP);
+   for(const e of g.events)if(e.type==='impact'){
+    strikes.push(e.id);
+    assert.equal(b.hit,[.30,.38,.347][strikes.length-1]);
+    if(strikes.length<3)assert.equal(a.chainTime,.85)
+   }
+   g.events.length=0;
+   if(strikes.length===3)break;
+   if(strikes.length)assert(b.hit>0,'guard could interrupt a buffered combo '+skin)
+  }
+  assert.deepEqual(strikes,['jab','hook','fin']);
+  assert.equal(MAX_HP-b.hp,[32,30,29][skin]);
+  assert(Math.abs(a.atk.m[0]-[.275,.208,.25][skin]*1.23*.85)<1e-9);
+  b.braced=1.25;g.advance(.42);g.input('jab');g.advance(.45);
+  assert(b.guard>0);assert.equal(MAX_HP-b.hp,[32,30,29][skin])
+ }
+});
+test('late finish is still selectable but can be blocked, expires and never follows a whiff',()=>{
+ for(const delay of [.76,.91]){
+  const g=field(),[a,b]=g.p;g.input('jab');g.input('jab');g.advance(.48);
+  assert.equal(a.chain,2);
+  b.braced=2;g.advance(delay);g.input('heavy');g.advance(STEP);
+  assert.equal(a.atk.id,delay<.85?'fin':'heavy');
+  g.advance(.5);assert(g.events.some(e=>e.type==='block'&&e.id===(delay<.85?'fin':'heavy')))
+ }
+ for(const guard of [false,true]){
+  const g=field(guard?1.92:4);
+  if(guard)g.p[1].braced=1;
+  g.input('jab');g.input('jab');g.input('heavy');g.advance(1.3);
+  assert.deepEqual(g.events.filter(e=>e.type==='start').map(e=>e.id),['jab']);
+  assert.equal(g.p[0].chain,0)
+ }
+});
+test('charged heavy requires a live heavy and breaks shields without spending meter',()=>{
+ const g=field(),[a,b]=g.p;b.braced=1.5;
+ g.input('charge');assert(!a.buffer);
+ press(g,'heavy',.18);g.input('charge');assert(a.atk.charged);
+ assert(!a.atk.fired);g.advance(.63);
+ assert.equal(b.hp,MAX_HP-22);assert(b.guardLock>0);assert(!b.launched);
+ assert.equal(a.chi,24);
+ const h=field();press(h,'heavy',.45);h.input('charge');h.advance(.44);
+ assert.equal(h.p[1].hp,MAX_HP-17)
+});
+test('parry locks the attacker and branches into a light chain or a knockback reply',()=>{
+ for(const id of ['jab','heavy']){
+  const g=field(),[a,b]=g.p;g.focusEnabled=false;
+  press(g,'jab',.15,1,[0,0,true]);
+  assert(a.parried&&a.perfect&&b.atk.recoil);assert.equal(a.chi,15);
+  g.input(id);g.advance(.12);assert(a.atk.reply);assert(b.atk.recoil);
+  g.advance(.21);assert(b.hit);
+  if(id==='jab'){
+   assert.equal(a.chain,1);g.input('jab');g.advance(.3);
+   assert(g.events.some(e=>e.type==='impact'&&e.id==='hook'))
+  }else assert(b.vx>3)
+ }
 });
 test('attack with same x but insufficient depth misses',()=>{
  const g=field(0);g.p[0].z=-2;g.p[1].z=1.5;press(g,'heavy',.5);assert.equal(g.p[1].hp,MAX_HP)
@@ -54,8 +166,42 @@ test('perfect dodge, buff and cooldown',()=>{
 });
 test('tap block, held block and super through block',()=>{
  let g=field();press(g,'jab',.13,1,[0,0,true]);assert.equal(g.p[0].hp,MAX_HP);assert(g.p[0].perfect>0);
- g=field();g.advance(.3,[0,0,true]);press(g,'heavy',.46,1,[0,0,true]);assert.equal(g.p[0].hp,MAX_HP-4);
+ g=field();g.advance(.3,[0,0,true]);press(g,'heavy',.46,1,[0,0,true]);assert.equal(g.p[0].hp,MAX_HP-3);
  g=field();g.p[1].chi=100;press(g,'super',.44,1,[0,0,true]);assert.equal(g.p[0].hp,MAX_HP-21)
+});
+test('a dodge ending beside a steam rescue cannot immediately eject the rescued fighter',()=>{
+ const g=field(),[a,b]=g.p;
+ a.x=R-1.04;a.dash=a.iframes=STEP*1.5;a.dx=a.dz=0;
+ b.x=R-.002;b.vx=1;
+ g.advance(STEP);
+ assert(!b.lifeline&&b.iframes>0&&b.vx<0);
+ g.advance(.5);
+ assert.equal(g.winner,null);assert(b.x<R-.14)
+});
+test('post-rescue roll separation cannot score a ring out, the next strike can',()=>{
+ const g=field(),[a,b]=g.p;
+ a.x=R-1.55;b.x=R-.06;b.lifeline=false;
+ b.dash=b.iframes=STEP/2;b.vx=-.26;
+ g.advance(STEP);
+ assert.equal(g.winner,null);assert(b.x<R);
+ b.vx=0;g.input('jab');g.advance(.38);
+ assert.equal(g.winner,0);assert.equal(g.finishShot.move,'jab')
+});
+test('fresh fighters survive a midfield ultimate but the rim stays dangerous',()=>{
+ for(const skin of [0,1,2])for(const sign of [-1,1]){
+  function launch(x,hp){
+   const g=field(),[a,b]=g.p;
+   a.skin=skin;a.x=sign*(x-2.4);b.x=sign*x;a.chi=100;b.hp=hp;
+   g.input('super');g.advance(1.6);
+   assert.equal(g.events.filter(e=>e.type==='impact'&&e.superHit).length,1);
+   return [g.winner,b.x*sign-x]
+  }
+  const [result,fresh]=launch(R-1.85,MAX_HP);
+  assert.equal(result,null);
+  assert(fresh>1&&fresh<1.55);
+  assert(launch(0,45)[1]>fresh);
+  assert.equal(launch(R-.65,MAX_HP)[0],0)
+ }
 });
 test('one steam rescue, second fall loses, super bypasses rescue',()=>{
  let g=field();g.p[0].x=.01-R;g.p[0].vx=-4;g.advance(.8);assert.equal(g.winner,null);
@@ -86,7 +232,7 @@ test('edge hit at the exact crossing tick: 0 HP flies out, 1 HP splashes',()=>{
  for(const i of [0,1])for(const s of [-1,1])for(const hp of [7,8]){
   const g=field(),a=g.p[i],b=g.p[1-i];
   a.x=s*(R-1.93);b.x=s*(R-.002);b.hp=hp;
-  g.input('jab',i,[s,0]);g.advance(11*STEP);
+  g.input('jab',i,[s,0]);g.advance((Math.ceil(moves.jab[0]/STEP)-1)*STEP);
   assert.equal(g.winner,null);
   b.vx=s*1.6;g.advance(STEP);
   assert(Math.abs(b.x)>=R);
@@ -132,7 +278,7 @@ test('tooth and nose events fire on crossing, for both fighters, once only',()=>
   const g=field(),victim=g.p[1-i];
   for(const hp of [77,52,45,27,20]){
    victim.hp=hp;g.p[0].x=-.96;g.p[1].x=.96;
-   press(g,'jab',.85,i);
+   press(g,'jab',g.chainWindow+.25,i); // Separate jabs, not a hook at the new link window.
    assert.equal(victim.sore,i?-1:1);assert.equal(g.p[i].sore,0);
   }
   const events=g.events.filter(e=>e.type==='detail');
@@ -142,7 +288,7 @@ test('tooth and nose events fire on crossing, for both fighters, once only',()=>
 });
 test('guard damage, rescue, time out and training do not falsely trigger a finish',()=>{
  let g=field();g.p[0].hp=46;g.advance(.3,[0,0,true]);press(g,'heavy',.45,1,[0,0,true]);
- assert(!g.events.some(e=>e.type==='detail'));assert.equal(g.p[0].hp,42);
+ assert(!g.events.some(e=>e.type==='detail'));assert.equal(g.p[0].hp,43);
  g=field();g.p[0].x=R-2.54;g.p[1].x=R-.38;press(g,'heavy',1);assert(!g.p[1].lifeline);
  assert.equal(g.finishShot,null);assert.equal(g.lastContact[1],null);
  g=field();g.duration=.15;press(g,'jab',.3);assert.equal(g.reason,'时间到');assert.equal(g.finishShot,null);
@@ -260,7 +406,7 @@ test('shared focus drops overlapping inserts, rescues and counters at all frame 
 });
 test('focus disabled preserves perfect guard rewards and never queues a slowdown',()=>{
  const g=field();g.focusEnabled=false;press(g,'jab',.17,1,[0,0,true]);
- assert(g.p[0].perfect>0);assert.equal(g.slow,0);assert.equal(g.p[0].chi,22);
+ assert(g.p[0].perfect>0);assert.equal(g.slow,0);assert.equal(g.p[0].chi,15);
  g.focusEnabled=true;g.advance(.1);assert.equal(g.slow,0)
 });
 test('end is final and cancels remaining slow time',()=>{
@@ -324,10 +470,10 @@ test('original music, percussion and strikes have complete finite envelopes',()=
 });
 test('side step leaving the cone earns exactly one counter, distant dashes do not',()=>{
  for(const side of [-1,1]){
-  const g=field();g.input('heavy',1);g.advance(.219);g.input('dash',0,[0,side]);g.advance(.19);
+  const g=field();g.input('heavy',1);g.advance(moves.heavy[0]-.116);g.input('dash',0,[0,side]);g.advance(.19);
   assert(g.p[0].perfect>0);assert.equal(g.events.filter(e=>e.type==='perfect').length,1);
-  g.input('jab',0,[1,-side]);g.advance(.45);assert.equal(g.p[1].hp,MAX_HP-14);
-  const far=field(5);far.input('heavy',1);far.advance(.219);far.input('dash',0,[0,side]);far.advance(.19);
+  g.input('heavy',0,[1,-side]);g.advance(.45);assert.equal(g.p[1].hp,MAX_HP-16);
+  const far=field(5);far.input('heavy',1);far.advance(moves.heavy[0]-.116);far.input('dash',0,[0,side]);far.advance(.19);
   assert.equal(far.p[0].perfect,0);assert.equal(far.p[0].chi,0)
  }
 });
@@ -350,18 +496,18 @@ test('training mode switches clear pending inputs, guard dummy can be cracked',(
  assert(!g.events.length&&!g.freeze&&!g.slow&&g.p[0].chi===100);
  const live=field();live.setPractice(2);assert.equal(live.practice,0)
 });
-test('coach scores parry and lateral dodge on both skins across simulated frame rates',()=>{
- for(let skin=0;skin<2;skin++)for(const fps of [30,60,90,120,144])for(const dash of [true,false]){
+test('coach scores parry and lateral dodge on all skins across simulated frame rates',()=>{
+ for(let skin=0;skin<3;skin++)for(const fps of [30,60,90,120,144])for(const dash of [true,false]){
   const g=new Duel(skin,-1);g.setPractice(2);
   for(let n=0;n<2;n++){
    let guard=false,issued=false;
    for(let j=0;j<fps*5;j++){
     const b=g.p[1],t=g.lesson;
-    if(!issued&&b.atk&&b.atk.age>.215){
+    if(!issued&&b.atk&&b.atk.age>moves.heavy[0]-.12){
      if(dash)g.input('dash',0,[0,1]);else guard=true;
      issued=true
     }
-    if(t.phase==='reply'&&g.fxTime-t.at>=.15&&!g.p[0].atk)g.input('jab',0,dash?[1,-1]:[1,0]);
+    if(t.phase==='reply'&&g.fxTime-t.at>=.15&&!g.p[0].atk)g.input(dash?'heavy':'jab',0,dash?[1,-1]:[1,0]);
     g.advance(1/fps,[0,0,guard]);
     if(g.lesson.phase==='success')break
    }
@@ -373,11 +519,19 @@ test('coach scores parry and lateral dodge on both skins across simulated frame 
 });
 test('coach distinguishes early guard, hit, interruption and expired response',()=>{
  for(const mode of ['early','hit','interrupt','late']){
-  const g=new Duel(0,-1);g.setPractice(2);g.advance(1.64,[0,0,mode==='early']);
+  const g=new Duel(0,-1);g.setPractice(2);g.advance(1.64+(mode==='late'?.08:0),[0,0,mode==='early']);
   if(mode==='interrupt')g.input('jab');
   g.advance(mode==='late'?1.32:.38,[0,0,mode==='early'||mode==='late']);
   assert.equal(g.lesson.phase,mode);assert.equal(g.report.converts,0)
  }
+});
+test('a brief guard tap and heavy reply count in counter practice',()=>{
+ const g=new Duel(2,-1);g.setPractice(2);
+ for(let i=0;i<260&&!(g.p[1].atk?.age>moves.heavy[0]-.12);i++)g.advance(STEP);
+ g.tapGuard(0);g.advance(.15);
+ assert.equal(g.lesson.phase,'reply');g.input('heavy');g.advance(.58);
+ assert.equal(g.lesson.phase,'success');assert(g.lesson.heavy);
+ assert(Number.isFinite(g.lesson.press));assert.equal(g.report.converts,1)
 });
 test('three rapid taps preserve order, extra taps cannot append a fourth move',()=>{
  for(const last of ['jab','heavy']){
@@ -433,7 +587,7 @@ test('block pins the actual shield coordinate, without a combo confirm',()=>{
   const g=field(1.85);
   g.p[0].z=.24;g.p[1].z=-.24;
   if(!parry)g.advance(.25,[0,0,true]);
-  press(g,'jab',.115,1,[0,0,true]);
+  press(g,'jab',.14,1,[0,0,true]);
   const a=g.p[1].atk,shield=g.events.find(e=>e.type==='block');
   assert(shield&&shield.parry===parry);
   assert.deepEqual(a.point,[shield.x,shield.y,shield.z]);
@@ -467,7 +621,7 @@ test('practice respawn and hit stop cannot restart a focus too early',()=>{
  const slow=[];
  for(let j=0;j<3;j++){
   for(let n=0;n<500&&g.lesson.phase!=='windup';n++)g.advance(STEP);
-  while(g.p[1].atk.age<.24)g.advance(STEP);
+  while(g.p[1].atk.age<moves.heavy[0]-.095)g.advance(STEP);
   while(g.lesson.phase==='windup')g.advance(STEP,[0,0,true]);
   slow.push(g.slow>0);g.input('jab');g.advance(1);
   assert.equal(g.lesson.phase,'success')
@@ -479,29 +633,62 @@ test('practice respawn and hit stop cannot restart a focus too early',()=>{
 test('pre-buffered dodge counter records a signed offset and no false reaction time',()=>{
  for(const skin of [0,1]){
   const g=new Duel(skin,-1);g.setPractice(2);
-  g.advance(1.65);g.input('dash',0,[0,1]);g.advance(.033);g.input('jab',0,[1,-1]);g.advance(.63);
+  g.advance(1.4+moves.heavy[0]-.09);g.input('dash',0,[0,1]);g.advance(.033);g.input('heavy',0,[1,-1]);g.advance(.63);
   assert.equal(g.lesson.phase,'success');assert.equal(g.lesson.defense,'闪避');
   assert(g.lesson.press<-.06&&g.lesson.press>-.07);assert.equal(g.report.converts,1)
  }
 });
-test('larger arena, 125 HP, longer sidestep and full dash protection',()=>{
- assert.equal(R,4.42);assert.equal(MAX_HP,125);
+test('larger arena, 140 HP, longer sidestep and full dash protection',()=>{
+ assert.equal(R,4.42);assert.equal(MAX_HP,140);
  for(const skin of [0,1])for(const axis of [[1,0],[0,1],[-.6,-.8]]){
   const g=new Duel(skin,1);g.cpu=false;
   const [a,b]=g.p; a.x=a.z=0;b.x=-3;b.z=2;
-  for(const f of g.p){assert.equal(f.hp,125);assert.equal(f.trail,125)}
+  for(const f of g.p){assert.equal(f.hp,MAX_HP);assert.equal(f.trail,MAX_HP)}
   g.input('dash',0,axis);g.advance(STEP);assert.equal(a.iframes,DASH);assert.equal(a.cd,.85);
   g.advance(DASH+.01);assert.equal(a.dash,0);
   const length=Math.hypot(a.x,a.z);assert(length>2.15&&length<2.27,length);
   assert(Math.abs(a.x*axis[1]-a.z*axis[0])<1e-6)
  }
 });
+test('two presses can turn on the second roll, never chain a third or inherit its penalty',()=>{
+ for(const delay of [0,STEP,.12,.31,.5])for(const carrot of [false,true]){
+  const g=field(3),a=g.p[0];
+  if(carrot)g.swallow(a,1);
+  g.input('dash',0,[0,1]);g.advance(delay);
+  const axis=[0,-1];g.input('dash',0,axis);axis[1]=1;
+  g.input('dash',0,[1,0]);
+  g.advance(Math.max(.34-delay,.03));
+  assert.equal(a.dz,-1);assert(a.secondDash&&a.dash&&!a.dashWindow);
+  assert.equal(a.dashCooldown,carrot?1.44:1.8);
+  assert.equal(a.iframes,a.dash);
+  g.input('dash');g.advance(.7);g.input('dash');g.advance(.4);
+  assert.equal(g.events.filter(e=>e.type==='dash').length,2);
+  assert(!a.dash&&!a.iframes&&a.cd>0);
+  g.advance(a.cd+.03);g.input('dash');g.advance(STEP);
+  assert.equal(a.cd,carrot?.68:.85);assert(a.dashWindow&&!a.secondDash)
+ }
+});
+test('single roll expires normally, attacks close the window, carrots reduce active double recovery once',()=>{
+ for(const attack of [false,true]){
+  const g=field(3),a=g.p[0];g.input('dash',0,[0,1]);g.advance(.32);
+  assert(a.dashWindow>0&&!a.dash&&!a.iframes);
+  if(attack){g.input('jab');g.advance(STEP);assert.equal(a.dashWindow,0)}
+  g.advance(.24);g.input('dash');g.advance(.27);
+  assert(a.cd>0&&!a.dashWindow&&!a.dash);
+  g.advance(.05);assert.equal(a.cd,0);
+  assert.equal(g.events.filter(e=>e.type==='dash').length,1)
+ }
+ const g=field(3),a=g.p[0];g.input('dash',0,[0,1]);g.advance(.38);
+ g.input('dash',0,[0,-1]);g.advance(.4);
+ const before=a.cd;g.swallow(a,1);g.swallow(a,1);
+ assert.equal(a.dashCooldown,1.44);assert(Math.abs(a.cd-.8*before)<1e-8)
+});
 test('one cosmetic choice per accepted dash, three distinct clips and no repeats',()=>{
  let draws=0;const g=new Duel(1,1,()=>{throw Error('AI RNG')},()=>[0,.12,.3,.9][draws++]);
  g.cpu=false;
  for(const [i,style] of [0,1,2,1].entries()){
   g.input('dash',0,[0,i%2?-1:1]);g.advance(STEP);
-  assert.equal(g.p[0].dodgeStyle,style);g.input('dash');g.advance(1);assert.equal(draws,i+1)
+  assert.equal(g.p[0].dodgeStyle,style);g.advance(.56);g.input('dash');g.advance(.5);assert.equal(draws,i+1)
  }
 });
 test('Blender clips have neutral endpoints, distinct airborne poses and finite joints',()=>{
@@ -513,6 +700,18 @@ test('Blender clips have neutral endpoints, distinct airborne poses and finite j
   for(let k=0;k<96;k++)assert(Math.abs(data[offset+k]-data[offset+28*96+k])<.0001);
   const up=data[offset+14*96+4];
   if(i%3===1)assert(up<-.65);else assert(up>0);
+ }
+});
+test('walk back from the outer lip without a dash, but never walk out',()=>{
+ for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.25])for(const guard of [false,true]){
+  const g=field(),a=g.p[0],x=Math.cos(angle),z=Math.sin(angle);
+  a.x=x*(R-.04);a.z=z*(R-.04);
+  g.p[1].x=g.p[1].z=0;
+  g.advance(.1,[x,z,guard]);
+  assert(Math.abs(Math.hypot(a.x,a.z)-(R-.04))<1e-8);
+  g.advance(.15,[-x,-z,guard]);
+  assert(Math.hypot(a.x,a.z)<R-.14);
+  assert.equal(g.winner,null)
  }
 });
 test('tiny residual knockback at the rim cannot drift into a ghost loss',()=>{
@@ -596,8 +795,8 @@ test('all ten moves miss on every dash tick, including start and final tick',()=
 test('pause for hit stop, slow time and counter cancel share the dash clock',()=>{
  const g=field();g.input('dash',0,[0,1]);g.advance(STEP);g.freeze=.1;
  g.advance(.075);assert.equal(g.p[0].dash,DASH);g.slow=.4;
- g.advance(.26);const f=g.p[0];assert(f.dash>0&&f.iframes===f.dash);
- f.perfect=.3;g.input('jab');g.advance(STEP);
+ g.advance(.3);const f=g.p[0];assert(f.dash>0&&f.iframes===f.dash);
+ f.perfect=.3;g.input('heavy');g.advance(STEP);
  assert.equal(f.dash,0);assert.equal(f.iframes,0);assert.equal(f.atk.id,'counter')
 });
 const {dishes,flavour,BITE,BUFF}=require('../mini/duel');
@@ -662,7 +861,7 @@ test('all dishes, both fighters, last bite tick, buffs expire, no extra stacks, 
   g.advance(STEP);assert(!a.eat&&a.flavour.k===k);
   assert.equal(a.hp,k===3?108:k===6?103:88);assert.equal(a.chi,k===4?95:65);
   assert.equal(a.buff[k],k===3||k===4?0:BUFF);g.advance(.7);
-  g.swallow(a,k);assert.equal(a.hp,k===3?125:k===6?118:88);
+  g.swallow(a,k);assert.equal(a.hp,k===3?128:k===6?118:88);
   assert.equal(a.chi,k===4?100:65);assert.equal(a.buff[k],k===3||k===4?0:BUFF);
   g.advance(BUFF);assert(!a.buff.some(Boolean))
  }
@@ -695,7 +894,7 @@ test('no food is lost on guard, insufficient energy or a roll rejected by cooldo
 test('hits interrupt through tick 42, no premature buff, dropped food can change owner',()=>{
  for(const who of [0,1])for(const k of [0,1,2,3,4,5,6])for(const n of [0,19,41,42]){
   const g=kitchen(),a=g.p[who],b=g.p[1-who];readyDish(g,k,a);g.advance(n*STEP);
-  b.atk={id:'jab',m:moves.jab,age:.095,dir:(who?1:-1)*Math.PI/2,fired:false};
+  b.atk={id:'jab',m:moves.jab,age:moves.jab[0]-.001,dir:(who?1:-1)*Math.PI/2,fired:false};
   g.advance(STEP);
   if(n===42){assert(a.flavour&&a.flavour.k===k);assert.equal(g.slots(),0);continue}
   assert(!a.eat&&!a.flavour&&!a.buff.some(Boolean));assert(a.hit);
@@ -709,7 +908,7 @@ test('buff multipliers affect normal, special, knockback, walking, guard and das
   const g=kitchen(),[a,b]=g.p;
   for(const k of own)g.swallow(a,k);for(const k of other)g.swallow(b,k);
   if(guard)b.braced=.7;
-  a.chi=100;g.input(id);g.advance(id==='super'?.41:.36);
+  a.chi=100;g.input(id);g.advance(id==='super'?.48:.44);
   return [MAX_HP-b.hp,b.vx,b.shield]
  }
  assert.equal(hit([0])[0],21);assert.equal(hit([0],[],'super')[0],24);
@@ -795,18 +994,18 @@ test('all 10 actions target the opponent at 16 bearings with 4 different movemen
   if(id==='upper'||id==='fin')a.chain=2;
   if(a.chain)a.chainTime=.55;
   if(id==='crush')g.advance(.21,[0,0,true]);
-  const cmd=['flare','cyclone','gale'].includes(id)?'super':['fin','heavy'].includes(id)?'heavy':'jab';
+  const cmd=['flare','cyclone','gale'].includes(id)?'super':['fin','heavy','counter'].includes(id)?'heavy':'jab';
   g.input(cmd,0,[Math.sin(dir+offset),Math.cos(dir+offset)],id==='crush');
   g.advance(STEP);assert.equal(a.atk.id,id);assert(Math.cos(a.atk.dir-dir)>.99999);
-  g.advance(moves[id][0]+(cmd==='super'?.13:.02));
+  g.advance(a.atk.m[0]+(cmd==='super'?.13:.02));
   assert.equal(b.hp<MAX_HP,true,id+' bearing '+i+' offset '+offset);n++
  }
  assert.equal(n,640);
 });
 test('counter auto-faces after perfect dodge, without steering',()=>{
  const g=field();g.input('jab',1);g.input('dash',0,[0,1]);g.advance(.126);
- assert(g.p[0].perfect>0);g.input('jab',0,[0,0]);g.advance(.42);
- assert.equal(g.p[1].hp,MAX_HP-14);assert.equal(g.p[1].impact.id,'counter')
+ assert(g.p[0].perfect>0);g.input('heavy',0,[0,0]);g.advance(.42);
+ assert.equal(g.p[1].hp,MAX_HP-16);assert.equal(g.p[1].impact.id,'counter')
 });
 test('queued follow-up targets opponent anew, an active heavy can still be sidestepped',()=>{
  const g=field(),[a,b]=g.p;
@@ -819,15 +1018,15 @@ test('queued follow-up targets opponent anew, an active heavy can still be sides
  const h=field();h.input('heavy',0,[-1,0]);h.advance(.09);
  h.p[1].x=-2.95;h.advance(.3,[-1,0]);
  assert.equal(h.p[1].hp,MAX_HP);assert(Math.sin(h.p[0].atk.dir)>.9999);
- h.advance(.36);facingPair(h)
+ h.advance(.48);facingPair(h)
 });
 test('guard follows the opponent while backing up and when sides switch',()=>{
  const g=field(1.75);g.advance(.18,[-1,0,true]);facingPair(g);
  g.input('jab',1,[1,0]);g.advance(.15,[0,0,true]);
- assert(g.lastContact[0].blocked);assert.equal(g.p[0].hp,MAX_HP-1);assert.equal(g.p[0].shield,80);
+ assert(g.lastContact[0].blocked);assert.equal(g.p[0].hp,MAX_HP);assert.equal(g.p[0].shield,80);
  const h=field();h.advance(.18,[0,0,true]);
  h.p[1].x=h.p[0].x-1.9;h.input('jab',1,[-1,0]);h.advance(.15,[0,0,true]);
- facingPair(h);assert(h.lastContact[0].blocked);assert.equal(h.p[0].hp,MAX_HP-1);assert.equal(h.p[0].shield,80)
+ facingPair(h);assert(h.lastContact[0].blocked);assert.equal(h.p[0].hp,MAX_HP);assert.equal(h.p[0].shield,80)
 });
 test('neutral dodge backs away from the target while directional dodge preserves movement',()=>{
  for(const axis of [[0,0],[0,1],[0,-1],[-1,0]]){

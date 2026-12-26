@@ -4,7 +4,8 @@ const MASTER=.72,MUSIC=.50;
 const RATE=24000,TAU=Math.PI*2;
 const {sin,exp,abs,tanh,pow,max,min}=Math;
 const lengths={slip:.32,drive:.64,rim:.19,clap:.24,pluck:.82,hook:.33,upper:.64,cue:.22,reply:.48,jab:.31,heavy:.52,crack:.61,finish:.93,block:.39,perfect:.61,
- air:.18,slide:.25,flame:.58,wind:.5,gale:.61,jadeHit:.49,kick:.34,snare:.23,hat:.1,tom:.36,
+ ignite:.19,flurry:.19,vortex:.23,detonate:.48,thunder:.35,leafburst:.46,
+ air:.18,slide:.25,flame:.58,wind:.5,gale:.61,kick:.34,snare:.23,hat:.1,tom:.36,
  bass:.51,lute:.74,bell:1.05,reed:1.97};
 const ratio=steps=>pow(2,steps/12);
 // Render deterministic PCM in slices. The bank can warm on the title screen
@@ -72,6 +73,26 @@ function* synth(name){
    // Two short wooden taps before the trainer commits to a heavy.
    const tap=u=>u<0?0:(sin(TAU*734*u)+.42*sin(TAU*1516*u))*exp(-39*u);
    v=tap(t)+.63*tap((t-.078)*1.25)+.24*leather*exp(-94*t)
+  }else if(name==='ignite'||name==='flurry'||name==='vortex'){
+   const u=i/n,env=sin(Math.PI*u);
+   if(name==='ignite'){
+    v=env*(.71*sin(h*(66+78*u))+.5*lo+.32*leather*u)+.4*snap*exp(-38*t)
+   }else if(name==='flurry'){
+    const pulse=sin(2.8*Math.PI*u);
+    v=env*(.12+1.4*pulse**4)*(leather+.45*snap)+.14*sin(h*(390+395*u))*env
+   }else{
+    band+=(r-band)*(.09+.45*env);
+    v=env*((band-lo)*(.82+.62*sin(TAU*1.6*u))+.31*sin(h*(233-131*u)))
+   }
+  }else if(name==='detonate'||name==='thunder'||name==='leafburst'){
+   // One leather transient. Body resonance, electric crackle or a receding gust.
+   const boom=name==='detonate',zap=name==='thunder';
+   const base=boom?53:zap?92:69;
+   const body=sin(TAU*(base*t+2.7*(1-exp(-72*t))));
+   v=tanh((2*leather+1.5*snap)*exp(-78*t)+1.4*body*exp(-(boom?10:18)*t));
+   if(boom)v+=2.7*lo*exp(-9*t)+.43*sin(h*101)*exp(-13*t);
+   else if(zap)v+=.78*snap*exp(-21*t)*(.6+.4*sin(h*77))+.29*sin(h*(1200-1850*t))*exp(-22*t);
+   else v+=(1.72*lo+leather*.48)*exp(-7*t)*(.71+.29*sin(h*8))
   }else if(name==='reply'){
    // A dry snap followed by a descending skin tone and two bright overtones.
    const u=max(0,t-.019),a=TAU*(69*u+1.38*(1-exp(-90*u)));
@@ -88,9 +109,6 @@ function* synth(name){
    band+=(r-band)*(.13+.56*u);
    v=(band-lo)*env*(.56+.42*spin)+.54*lo*env+
      (.19*sin(h*1175)+.12*sin(h*1760))*exp(-7*t)+.22*sin(h*(116+262*t))*env
-  }else if(name==='jadeHit'){
-   v=tanh((1.9*leather+2.7*lo)*exp(-38*t)+1.4*sin(TAU*(68*t+1.85*(1-exp(-77*t))))*exp(-14*t))
-     +(.19*sin(h*1568)+.13*sin(h*2349))*exp(-11*t)
   }else if(airflow){
    const u=i/n,s=sin(Math.PI*u),wind=name==='wind',fire=name==='flame';
    band+=(r-band)*(.07+.46*s*s);
@@ -333,11 +351,13 @@ class Mixer{
  hit(name,vol=1,pitch=0){
   if(!this.enabled)return;
   const t=this.now();
-  if(this.playing&&['reply','crack','upper','drive'].includes(name))this.accent=true;
+  const windup=['ignite','flurry','vortex'].includes(name);
+  const counter=['detonate','thunder','leafburst'].includes(name);
+  if(this.playing&&(counter||['reply','crack','upper','drive'].includes(name)))this.accent=true;
   this.voice(name,pitch+((this.count++*7)%11-5)*.084,vol,t,this.fx)
   // Start the impact first. Optional music attenuation must never swallow it.
-  if(this.playing&&['jab','hook','upper','heavy','crack','finish','block','perfect','reply','drive','slip','jadeHit'].includes(name)){
-   const light=name==='slip'||name==='jab'||name==='hook'||name==='block';
+  if(this.playing&&(windup||counter||['jab','hook','upper','heavy','crack','finish','block','perfect','reply','drive','slip'].includes(name))){
+   const light=windup||name==='slip'||name==='jab'||name==='hook'||name==='block';
    const low=light?.64:.28,end=t+(light?.19:.39);
    this.fade(this.duck,low,.013);
    if(this.directGain)this.recovery={low,start:t+.013,end};

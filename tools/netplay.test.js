@@ -7,6 +7,78 @@ const {releaseBites}=require('../server/index.js');
 
 const still=[0,0,false],plain=game=>JSON.parse(JSON.stringify(game));
 const close=(x,y,msg)=>assert.ok(Math.abs(x-y)<1e-7,msg+' '+x+' != '+y);
+test('old rounds preserve HP, guard healing, jab timing and dodge timing in prediction',()=>{
+ const game=new Arena([0,1],19,false),play=new Netplay(game,0,true);
+ assert.equal(game.maxHp,125);assert.equal(game.p[0].hp,125);
+ game.swallow(game.p[0],3);assert.equal(game.p[0].hp,125);
+ play.press('dash',[0,1,false]);play.advance(STEP,still,43);
+ assert.equal(play.view.p[0].dash,.234);
+ game.frame([[...still,'jab'],still]);assert.equal(game.p[0].atk.m[0],.096)
+});
+test('both seats agree on perfect dodge inputs in new and mixed rooms',()=>{
+ for(const seat of [0,1])for(const modern of [true,false])for(const id of ['jab','heavy']){
+  const create=()=>new Arena([2,1],19,true,true,true,modern);
+  const server=create(),client=create(),play=new Netplay(client,seat,true);
+  for(const game of [server,client]){
+   game.p[0].x=-.95;game.p[1].x=.95;game.p[0].z=game.p[1].z=0
+  }
+  assert.equal(play.preview.dodgeChoice,modern);
+  for(let t=0;t<55;t++){
+   const pair=[still,still];
+   if(t===0){
+    const axis=[seat?-1:1,0,false];
+    play.press('dash',axis);pair[seat]=[...axis,'dash'];pair[1-seat]=[...still,'jab']
+   }
+   if(t===9){
+    assert(server.p[seat].perfect>0);play.press(id,still);pair[seat]=[...still,id]
+   }
+   server.frame(pair);play.receive(pair);play.advance(2*STEP,still,33);
+   assert.deepEqual(plain(client),plain(server))
+  }
+  assert.equal(server.p[1-seat].hp,140-(modern?(id==='jab'?7:16):(id==='jab'?14:23)))
+ }
+});
+test('both seats predict the negotiated finish and keep the older link timing for mixed rooms',()=>{
+ for(const seat of [0,1])for(const modern of [true,false])for(const skin of [0,1,2]){
+  const skins=[0,0];skins[seat]=skin;
+  const create=()=>new Arena(skins,19,true,true,modern);
+  const server=create(),client=create(),play=new Netplay(client,seat,true);
+  for(const game of [server,client]){
+   game.p[0].x=-.95;game.p[1].x=.95;game.p[0].z=game.p[1].z=0
+  }
+  assert.equal(play.preview.comboV2,modern);
+  for(let t=0;t<68;t++){
+   const pair=[still,still],id=({1:'jab',9:'jab',17:'heavy'})[t];
+   if(id){play.press(id,still);pair[seat]=[...still,id]}
+   server.frame(pair);play.receive(pair);play.advance(2*STEP,still,33);
+   if(t===9){
+    assert.equal(server.p[seat].chainTime,modern?.85:.6);
+    assert.equal(client.p[1-seat].impact.span,modern?.30:.236)
+   }
+   assert.deepEqual(plain(client),plain(server))
+  }
+  assert.equal(server.p[1-seat].hp,140-[32,30,29][skin])
+ }
+});
+test('ordered clients agree on charge and mixed-version finishers in both seats',()=>{
+ for(const seat of [0,1])for(const modern of [false,true])for(const charge of [false,true]){
+  const {client,server,play,deliver,render}=rig(seat,23,true);
+  for(const sim of [client,server]){
+   sim.comboRules=modern;
+   sim.p[0].x=-.95;sim.p[1].x=.95;sim.p[0].z=sim.p[1].z=0
+  }
+  const commands=charge?{0:'heavy',12:'charge'}:{0:'jab',3:'jab',6:'heavy'};
+  for(let n=0;n<70;n++){
+   const pair=[still,still],id=commands[n];
+   if(id){
+    play.press(id,still);pair[seat]=[...still,id]
+   }
+   render();render();deliver(pair)
+  }
+  const damage=charge?(modern?22:17):modern?(seat?30:32):35;
+  assert.equal(server.p[1-seat].hp,server.maxHp-damage)
+ }
+});
 function rig(seat=0,seed=25,ordered=false){
  const server=new Arena([0,1],seed),client=new Arena([0,1],seed);
  const play=new Netplay(client,seat,ordered),sounds=[];
@@ -54,7 +126,7 @@ for(const seat of [0,1])test('seat '+seat+': local roll, jab and heavy, echoed 0
     poses++
    }
   }
-  assert.equal(poses,{dash:29,jab:34,heavy:83}[id]);
+  assert.equal(poses,{dash:35,jab:40,heavy:98}[id]);
   assert.deepEqual(sounds.map(e=>e.type),[id==='dash'?'dash':'start']);
   assert.equal(play.pending.length,0)
  }
@@ -96,14 +168,39 @@ test('ordered rapid presses survive packet coalescing on either seat and at diff
  }
 });
 
+test('second roll keeps its own direction, animation and sound under delayed echoes',()=>{
+ for(const seat of [0,1])for(const delay of [0,6,16,30]){
+  const {play,server,sounds,deliver,render}=rig(seat,34,true);
+  const pad=new ArenaInput();
+  let turns=0;
+  for(let t=1;t<175;t++){
+   const z=t===41?1:t===55?-1:t===91?1:0;
+   if(z)play.press('dash',[0,z,false]);
+   if(t%2){
+    const pair=[still,still],n=t-delay,now=t*1000*STEP;
+    if([41,55,91].includes(n)){
+     pad.push(0,n===55?-1:1,false,'dash',now);pad.push(...still,null,now)
+    }
+    pair[seat]=pad.sample(server.p[seat],now);deliver(pair)
+   }
+   const f=render(still,STEP,delay*1000*STEP);
+   if(f.secondDash&&f.dash){
+    if(!turns)assert(f.dash>DASH-.035);
+    assert.equal(f.dz,-1);turns++
+   }
+  }
+  assert(turns>30);assert.equal(server.p[seat].dashCooldown,1.8);
+  assert.deepEqual(sounds.map(e=>e.type),['dash','dash'])
+ }
+});
 test('input grace survives near-ready cooldown, but cannot skip a real lock or replay stale taps',()=>{
- const pad=new ArenaInput(),g=new Arena([0,1],34),f=g.p[0],seen=[],wire=[];
+ const pad=new ArenaInput(),g=new Arena([0,1],34,true,false),f=g.p[0],seen=[],wire=[];
  for(let n=0;n<241;n++){
   const now=n*1000/60;
   const push=(id,z=0)=>pad.push(0,z,id==='guard',id,now);
   if(n===8||n===26){push('dash',1);push(null)}
   if(n===70){push('jab');push('dash',-1);push(null)}
-  if(n===132){push('dash',1);push('jab');push(null)}
+  if(n===151){push('dash',1);push('jab');push(null)}
   if(n===192){push('guard');push('guard');push('guard');push('jab');push(null)}
   const keys=pad.sample(f,now+6);
   wire.push(...keys.slice(3));g.frame([keys,still]);
@@ -117,7 +214,7 @@ test('input grace survives near-ready cooldown, but cannot skip a real lock or r
  assert.deepEqual(seen.map(e=>e[1]),['dash','jab','dash','dash','jab','jab']);
  const rolls=seen.filter(e=>e[1]==='dash');
  assert.deepEqual(rolls.map(e=>e[2]),[1,-1,1]);
- assert.ok((rolls[2][0]-rolls[1][0])/60>=.85,'must not bypass cooldown');
+ assert.ok((rolls[2][0]-rolls[1][0])/60>=1.04,'must not bypass cooldown');
  for(let n=0;n<100;n++)pad.push(1,0,false,'jab',5000);
  assert.equal(pad.queue.length,8);
  assert.deepEqual(pad.sample(f,5260),[1,0,false]);
@@ -141,8 +238,8 @@ test('remote animation uses both physics substeps under packet jitter and snapsh
   if(other.dash)dash.push(other.dash);
   if(other.atk)jab.push(other.atk.age)
  }
- assert.equal(dash.length,29);
- assert.equal(jab.length,34);
+ assert.equal(dash.length,35);
+ assert.equal(jab.length,40);
  dash.forEach((d,k)=>close(d,DASH-k*STEP,'remote roll'));
  jab.forEach((a,k)=>close(a,(k+1)*STEP,'remote punch'))
 });
@@ -206,7 +303,7 @@ test('no unconfirmed HP, shield, food, score, charge, combo or hit events from p
  assert.equal(JSON.stringify(client),before)
 });
 
-test('guard tap, buffered jabs, hit-stop and cooldown rejection do not double-play',()=>{
+test('guard tap, buffered jabs, hit-stop and two rolls play once each',()=>{
  const {server,client,play,deliver,sounds,render}=rig(1);
  for(const g of [server,client]){g.p[0].x=-.9;g.p[1].x=.9}
  for(let t=1;t<=170;t++){
@@ -221,8 +318,8 @@ test('guard tap, buffered jabs, hit-stop and cooldown rejection do not double-pl
   if(t===11)assert.ok(me.guard>0);
   if(t===43)assert.equal(client.p[1].buffer.parent,client.p[1].atk)
  }
- assert.ok(server.p[0].hp<125);
- assert.deepEqual(sounds.map(e=>e.id||e.type),['jab','hook','dash'])
+ assert.ok(server.p[0].hp<server.maxHp);
+ assert.deepEqual(sounds.map(e=>e.id||e.type),['jab','hook','dash','dash'])
 });
 
 test('bounded loss burst and background resume do not replay expired inputs',()=>{
@@ -261,7 +358,7 @@ test('an input on the first frame back is predicted while old presses expire',()
 test('a confirmed hit cancels a predicted dash, with no second activation on the echo',()=>{
  const {client,server,play,deliver,sounds,render}=rig();
  for(const g of [server,client]){g.p[0].x=-.88;g.p[1].x=.88}
- for(let t=0;t<5;t++){
+ for(let t=0;t<7;t++){
   deliver([still,t===0?[...still,'jab']:still]);
   render();render()
  }

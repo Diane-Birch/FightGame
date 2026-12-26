@@ -34,7 +34,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
   });
   const sockets = new WebSocketServer({noServer:true,maxPayload:256,perMessageDeflate:false});
   const guests=new Set(), rooms=new Map(), matches=new Set(), queue=new Set(), limits=new Map();
-  const actions=new Set(['jab','heavy','dash','super','guard']);
+  const actions=new Set(['jab','heavy','dash','super','guard','charge']);
   function send(p,msg) {
     if(p.ws.readyState!==1) return;
     if(p.ws.bufferedAmount>65536) return p.ws.terminate();
@@ -97,11 +97,12 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     m.next=performance.now()+intro;
     m.frame=0;
     const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
-    m.game=new Arena(skins,seed);
+    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice));
+    m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true})
+      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice})
     });
   }
   function pair(a,b) {
@@ -156,10 +157,15 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
       if(msg.type!=='input'||m.phase!=='play')return;
       const {x,z,g,a}=msg;
       if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||typeof g!=='boolean')return;
-      p.controls.push(x,z,g,actions.has(a)?a:null,now);
+      p.controls.push(x,z,g,actions.has(a)&&(a!=='charge'||p.match.game.comboRules)?a:null,now);
       return;
     }
     if(p.requested||p.code||queue.has(p)||![0,1,2].includes(msg.skin))return;
+    p.comboRules=msg.comboRules===true;
+    p.paced=p.comboRules&&msg.paced===true;
+    p.doubleDash=p.paced&&msg.doubleDash===true;
+    p.comboV2=p.paced&&msg.comboV2===true;
+    p.dodgeChoice=p.comboV2&&msg.dodgeChoice===true;
     p.roster=msg.roster===3?3:2;
     if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;

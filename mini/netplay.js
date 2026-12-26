@@ -22,11 +22,12 @@ function copyPlayer(f){
 }
 class Preview extends Arena{
  constructor(game,seat){
-  super(game.p.map(f=>f.skin),game.seed);
+  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice);
   this.seat=seat
  }
  reset(game){
   this.time=game.time;this.fxTime=game.fxTime;this.duration=game.duration;
+  this.comboRules=game.comboRules;
   this.biteCancel=game.biteCancel;
   this.freeze=game.freeze;this.seed=game.seed;this.nextBoil=game.nextBoil;
   this.events.length=0;this.winner=null;this.finishShot=null;this.after=0;
@@ -53,6 +54,7 @@ function motion(f,out={}){
  out.mx=f.mx;out.mz=f.mz;out.dash=f.dash;out.dodgeStyle=f.dodgeStyle;
  out.dx=f.dx;out.dz=f.dz;out.atk=f.atk&&{...f.atk};
  out.guard=f.guard;out.braceHit=f.braceHit;out.cd=f.cd;out.dashCooldown=f.dashCooldown;
+ out.dashWindow=f.dashWindow;out.secondDash=f.secondDash;
  return out
 }
 
@@ -114,7 +116,7 @@ class Netplay{
   for(let j=start;j<this.game.events.length;j++){
    const e=this.game.events[j];
    if(e.i!==i)continue;
-   if(e.type==='dash'&&f.dash&&shown.dash||
+   if(e.type==='dash'&&f.dash&&shown.dash&&f.secondDash===shown.secondDash||
       e.type==='start'&&f.atk?.id===e.id&&shown.atk?.id===e.id){
     const delta=e.type==='dash'?f.dash-shown.dash:shown.atk.age-f.atk.age;
     this.lead=clamp(this.received-this.clock+round(delta/STEP),0,LIMIT-2)
@@ -157,7 +159,7 @@ class Netplay{
     if(this.ordered&&holdInput(sim.p[i],c.id,(t-c.born)*STEP)){
      c.tick=t+1;break
     }
-    if(c.id==='guard')sim.p[i].guardTap=.067;
+    if(c.id==='guard')sim.tapGuard(i);
     else sim.input(c.id,i,c.axis,c.axis[2]);
     index++;
     if(this.ordered&&index<this.pending.length){
@@ -177,7 +179,7 @@ class Netplay{
   }
   // A server tick can fall on either side of a local button edge. Do not
   // replay the wind-up or change the Blender roll variant halfway through.
-  if(f.dash&&prev.dash){
+  if(f.dash&&prev.dash&&f.secondDash===prev.secondDash){
    f.dodgeStyle=prev.dodgeStyle;
    if(!sim.freeze&&f.dash!==prev.dash)f.dash=clamp(f.dash,max(0,prev.dash-1.25*dt),max(1e-6,prev.dash-.75*dt))
   }
@@ -233,8 +235,8 @@ class Netplay{
   else if(gap===0)f=this.history[(this.clock+this.lead)%WINDOW][i];
   else f=this.predict(gap,steps);
   if(emit){
-   if(f.dash&&!me.dash)emit({i,type:'dash',x:me.x,z:me.z});
-   if(f.atk&&!sameMove(f.atk,me.atk))emit({i,type:'start',id:f.atk.id,x:me.x,z:me.z})
+   if(f.dash&&(!me.dash||f.secondDash!==me.secondDash))emit({i,type:'dash',x:me.x,z:me.z});
+   if(f.atk&&!sameMove(f.atk,me.atk))emit({i,type:'start',id:f.atk.id,x:me.x,z:me.z,dodgeCounter:f.atk.dodgeCounter})
   }
   Object.assign(me,here,f);
   if(discard)me.eat=null;
