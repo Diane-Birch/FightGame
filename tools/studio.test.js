@@ -21,17 +21,20 @@ function readModel(name){
   const length=byte(),key=raw.toString('ascii',p,p+length);p+=length;
   const frame=[num(),num(),num(),num()],parts=word(),motion=new Set();
   let triangles=0;
+  const hulls=new Set(),mirrors=new Set();
   for(let k=0;k<parts;k++){
    const mesh=word(),finish=byte()&127,rig=byte();
-   assert(mesh<n&&finish<=13&&rig<=14,key);
+   assert(mesh<n&&finish<=13&&rig<=18,key);
    motion.add(rig);triangles+=shapes[mesh];p+=4;
    const a=Array.from({length:12},num);
    const [x,y,z,,u,v,w,,r,s,t]=a;
    assert(Math.abs(x*(v*t-w*s)+y*(w*r-u*t)+z*(u*s-v*r))>1e-9,key);
-   num();num()
+   const pivot=[num(),num()].join(',');
+   if(rig===17)hulls.add(pivot);
+   if(rig===18)mirrors.add(pivot)
   }
   assert(!assets.has(key)&&triangles>100&&parts>5,key);
-  assets.set(key,{frame,motion})
+  assets.set(key,{frame,motion,hulls,mirrors})
  }
  assert.equal(raw.length,p);
  return assets
@@ -69,11 +72,13 @@ module.exports=function(test){
    assert(x>=0&&y>=0&&w>170&&h>160&&x+w<=864&&y+h<=864)
   }
   for(const [name,rigs] of Object.entries({
-   Gym:[3,4,5,6,7,8,10,11,13,14],Inn:[4,5,6,7,8,9,13,14],Stage:[4,5,7,8,10,11,13],Dali:[4,5,9]
+   Gym:[3,4,5,6,7,8,10,13,14,15,16,17,18],Inn:[4,5,6,7,8,9,13,14],Stage:[4,5,7,8,10,11,13],Dali:[4,5,9,15,16,17,18]
   })){
    const scene=stages.get(name);
    assert.deepEqual(scene.frame,name==='Dali'?[0,0,1672,941]:[0,0,1440,720]);
    for(const rig of rigs)assert(scene.motion.has(rig),name+': '+rig)
+   assert.equal(scene.hulls.size,name==='Gym'||name==='Dali'?3:0);
+   assert.deepEqual(scene.mirrors,scene.hulls,'one waterline pivot per boat')
   }
  });
  test('font outlines have valid contour and fill indices and cover the shipped labels',()=>{

@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from studio_mesh import *
 from landscape import horizon,profile,light,Patch,template
+from erhai import daylight
 from veranda import beam,spar,roof,cottage,compound,window_house,shrub,flower,flowering_branch,petals
 from deck import stamp,deck,paving,bench,pepper,supper
 from random import Random
@@ -79,10 +80,20 @@ def punchbag():
 
 def gym():
     rng=Random(61)
-    horizon('Gym',1440)
-    for i in range(13):
-        x=764+i*57;y=355+rng.uniform(-8,36)-max(x-1120,0)*.29
-        cottage(x,y,-130+i*4,.58+i*.078)
+    daylight('Gym')
+    # The quay slopes up behind the front garden. Continue it under the
+    # closer houses, so no lake shows through beneath the stone footings.
+    bank=[(722,411),(841,393),(983,395),(1110,385),(1217,351),(1290,338),(1448,340)]
+    band([[(x,y,-159,'93a353') for x,y in bank],
+          [(x,y+20,-157,'526e3d') for x,y in bank],
+          [(x,456,-155,'69873f') for x,_ in bank]],name='Village • Garden bank')
+    # Roof spans measured on the daylight camera, farthest row first.
+    houses=[(771,369,.61),(839,367,.75),(931,354,.86),(1062,365,.84),
+            (1146,343,.95),(1203,312,1.12),(1326,286,1.23),(1428,291,1.34),
+            (952,386,.67),(1013,381,.73),(1114,378,.72),(1184,362,.81),(1253,339,.85)]
+    for i,(x,y,k) in enumerate(houses):
+        rng.random()  # keep the existing foreground shrubs and petals in place
+        cottage(x,y,-153+i*11,k)
     band([[(0,396,-5,'8ea63d'),(635,437,-5,'bed741'),(1439,392,-5,'bbc82a')],
           [(0,491,-3,'396e38'),(635,488,-3,'5d7f27'),(1439,534,-3,'547c31')]],name='Lake • Garden')
     for i in range(48):
@@ -117,7 +128,7 @@ def gym():
 
 def dali():
     rng=Random(11)
-    horizon('Dali',1672)
+    daylight('Dali')
     for x,y,k in [(489,373,.92),(394,332,1.27),(1250,407,.88),(535,375,.52)]:
         cottage(x,y,-154,k)
     for x,y,s in [(179,244,1),(1469,233,-1)]:

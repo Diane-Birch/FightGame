@@ -275,11 +275,45 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
     // Rolling waves across the exposed broth. The copper rim stays put.
     float wave=sin(d.x*.135+d.y*.288+t*5.2)+.68*sin(d.x*.31-d.y*.24-t*6.7);
     v.y+=.71*wave;v.z+=wave*1.45;tint.rgb*=1.+.087*wave;
-   }else{
+   }else if(k<14.5){
     // A widening wake on the surface follows each disappearing bubble.
     float u=fract(t*.79+s+.028);
     v.xy+=d*(.42+2.05*u-1.);
     tint.a*=smoothstep(.02,.17,u)*(1.-smoothstep(.23,.61,u));
+   }else if(k<15.5){
+    // Erhai: crossed wave trains on a fixed shoreline, with translucent
+    // crest strips and sun glints moving above the actual water mesh.
+    float a=sin(point.x*.071+point.y*.41-t*2.13+s);
+    float b=sin(point.x*.039-point.y*.79+t*1.54);
+    if(finish>8.5){
+     float u=smoothstep(.1,19.,d.y);
+     v.z+=u*(a+b);v.y+=u*(.59*a+.39*b);
+     tint.rgb*=1.+.035*(a+b);
+    }else{
+     float swash=sin(.048*point.x+.11*point.y-1.89*t+s);
+     if(point.z>-270.)swash=sin(s-1.89*t);
+     v.x+=4.2*swash;v.y+=.43*sin(2.1*t+s);
+     tint.a*=.39+.61*smoothstep(-.9,1.6,swash+sin(3.*t+s));
+    }
+   }else if(k<16.5){
+    float phase=point.y*1.31+s-2.1*t;
+    v.x+=smoothstep(.4,12.,d.y)*(3.7*sin(phase)+1.8*sin(.57*phase));
+    tint.a*=.75+.22*cos(phase);
+   }else{
+    // Hull and broken mirror have the same waterline pivot and phase.
+    float course=(.119+.009*s)*t;
+    float speed=cos(course);
+    float heave=sin(t*2.24+s);
+    v.xy+=vec2(31.*sin(course),.89*heave+.31*sin(course*3.));
+    if(k<17.5){
+     spin=.033*sin(2.24*t+s+.74);
+     v.x+=.55*sin(3.2*t+s+d.y*.14)*smoothstep(7.,26.,-d.y);
+    }else{
+     float ripple=sin(d.y*1.2-t*3.2+s);
+     v.x+=smoothstep(.5,12.,d.y)*3.3*ripple;
+     v.y+=.38*ripple;
+     tint.a*=(.94+.06*ripple)*(1.-smoothstep(10.,26.,abs(d.x))*smoothstep(-.9,.8,sign(d.x)*speed));
+    }
    }
    if(abs(spin)>.00001)v.xy+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*d-d;
   }
@@ -292,6 +326,9 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    tint.rgb=vec3(lo)+dye.rgb*(max(paint.r,max(paint.g,paint.b))-lo)*dye.w;
   }
   kind=finish;
+  if(abs(k-15.)<.5&&abs(finish-9.)<.5){
+   kind=-1.;coord.z=wind.y*t;
+  }
   if(finish>13.5){
    float hi=max(paint.r,max(paint.g,paint.b)),lo=min(paint.r,min(paint.g,paint.b));
    if(finish<14.5){
@@ -331,6 +368,14 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   vec3 col=tint.rgb;
   if(style.z>.1){
    col=style.z>1.5?vec3(.39,.99,1.):mix(vec3(.088,.27,.37),vec3(.01,.087,.18),smoothstep(115.,440.,pixel.y));
+  }else if(kind<-.5){
+   // Long, sparse facets running across the lake, not screen-space grain.
+   float x=coord.x,y=coord.y,t=coord.z;
+   float a=sin(x*.049+sin(x*.012+y*.32)+y*1.31-t*1.84);
+   float b=sin(x*.088-y*.48+t*1.35+sin(y*.74));
+   float c=sin(x*.028+y*2.43+t*1.62);
+   col+=vec3(.023,.031,.037)*(.72*a+.38*b+.29*c);
+   col+=vec3(.59,.91,1.)*.18*smoothstep(2.09,2.95,a+b+c);
   }else if(kind>.5){
    vec3 n=normalize(N+vec3(.0,.0,.0001));if(n.z<-.025)n=-n;
    vec3 sun=normalize(vec3(-.57,.84,.54));

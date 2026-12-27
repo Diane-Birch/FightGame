@@ -50,8 +50,8 @@ for path in files:
                 assert ob.parent.animation_data and ob.parent.animation_data.action,ob.name
                 controls.setdefault(k,ob)
             required={
-                'Fighters':{1,2,12},'Medals':set(),'Gym':{3,4,5,6,7,8,10,11,13,14},
-                'Inn':{4,5,6,7,8,9,13,14},'Stage':{4,5,7,8,10,11,13},'Dali':{4,5,9}
+                'Fighters':{1,2,12},'Medals':set(),'Gym':{3,4,5,6,7,8,10,13,14,15,16,17,18},
+                'Inn':{4,5,6,7,8,9,13,14},'Stage':{4,5,7,8,10,11,13},'Dali':{4,5,9,15,16,17,18}
             }[sc.name]
             assert set(controls)==required,(sc.name,set(controls))
             def matrices(frame):

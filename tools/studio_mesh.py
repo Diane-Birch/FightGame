@@ -505,6 +505,7 @@ def export(name,verify=False):
 # frame is always the bind pose. Blender keys make the pivots independently
 # inspectable; the runtime adds wind propagation and per-vertex falloff.
 SCARF,EYE,BAG,TREE,PETAL,STEAM,BUBBLE,CHILLI,LANTERN,PENNANT,BOAT,LASH,BROTH,RIPPLE=range(1,15)
+SWELL,REFLECTION,SAILER,TRAIL=range(15,19)
 def keyframes():
     for sc in bpy.data.scenes:
         anchors={}
@@ -516,7 +517,8 @@ def keyframes():
             key=(k,round(x,3),round(y,3))
             if key not in anchors:
                 role=['','Silk','Eyelid','Swing','Branch','Petal','Steam','Bubble',
-                      'Chilli','Lantern','Flags','Sail','Lash','Soup','Wake'][k]
+                      'Chilli','Lantern','Flags','Sail','Lash','Soup','Wake',
+                      'Lake','Shore mirror','Erhai sail','Sail mirror'][k]
                 ctrl=bpy.data.objects.new('Wind • '+role,None)
                 ctrl['hinge']=k;ctrl.empty_display_size=.13
                 ob.users_collection[0].objects.link(ctrl)
@@ -538,6 +540,19 @@ def keyframes():
                         if k==PETAL:
                             ctrl.location=point+V((.5*sin(t),1.24*(cos(t)-1),0))
                             ctrl.keyframe_insert(data_path='location',frame=f)
+                    elif k in (SWELL,REFLECTION,SAILER,TRAIL):
+                        # The moving mirror and hull share the waterline pivot.
+                        # A short seamless excursion for scrubbing the Blender timeline.
+                        if k in (SAILER,TRAIL):
+                            dx=12*sin(t)
+                            dy=.82*(sin(3*t+phase)-sin(phase))
+                            ctrl.rotation_euler.z=.033*sin(3*t)*(1 if k==SAILER else -1)
+                            ctrl.keyframe_insert(data_path='rotation_euler',frame=f)
+                        else:
+                            dx=(1.7 if k==REFLECTION else 3.1)*(sin(2*t+phase)-sin(phase))
+                            dy=.36*sin(3*t)
+                        ctrl.location=point+V((dx*UNIT,dy*UNIT,0))
+                        ctrl.keyframe_insert(data_path='location',frame=f)
                     else:
                         a={STEAM:.17,BUBBLE:.036,CHILLI:.018,BOAT:.009,BROTH:.014,RIPPLE:.023}[k]
                         ctrl.location=point+V((a*sin(t*3),a*(sin(phase+t*5)-sin(phase)),0))

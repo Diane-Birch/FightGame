@@ -38,6 +38,27 @@ module.exports=function sculptQA(){
   console.log('MOTION '+name+' '+n);
   check(n>=min,name+' was static: '+n)
  }
+ // Test projected motion, not just the presence of a rig. Isolate bright
+ // sailcloth above the hull and sample open water far from any sails.
+ function sailCentre(pixels,x,y){
+  let sum=0,count=0;
+  for(let j=Math.ceil(sy*y);j<sy*(y+20);j++){
+   for(let i=Math.ceil(sx*(x-22));i<sx*(x+50);i++){
+    const n=((h-1-j)*w+i)*4;
+    if(pixels[n]>206&&pixels[n+1]>201&&pixels[n+2]>174){sum+=i;count++}
+   }
+  }
+  check(count>=9,'visible canvas sail at '+x);
+  return sum/count/sx
+ }
+ function regatta(name,x,y,water){
+  const first=image(name,0),before=uploads,later=image(name,6);
+  const distance=sailCentre(later,x,y)-sailCentre(first,x,y);
+  check(distance>14&&distance<36,name+' drift '+distance);
+  test(name+' ripples',first,later,86,...water);
+  check(!changes(image(name,0,false),image(name,6,false)),name+' reduced motion');
+  check(uploads===before,name+' should reuse lake and boat geometry')
+ }
  for(const id of [0,1]){
   const name='Hero'+id,a=image(name,1.25),before=uploads,b=image(name,1.65),c=image(name,2.25);
   const eyes=id?[[829,309,855,348],[901,325,934,364]]:[[348,279,384,320],[443,269,469,306]];
@@ -56,8 +77,9 @@ module.exports=function sculptQA(){
  test('branches',a,b,95,2,0,520,126);
  test('steam',a,b,25,765,273,900,352);
  test('broth',a,b,8,744,386,917,414);
- check(!changes(image('Gym',.24,false),image('Gym',1.7,false)),'reduced gym');
  check(uploads===before,'wind must not upload any new mesh');
+ regatta('Gym',477,303,[307,312,410,375]);
+ regatta('Dali',912,336,[573,330,661,394]);
  for(const name of ['Stage','Inn','Dali']){
   const a=image(name,.2),b=image(name,.88);
   test(name,a,b,120)

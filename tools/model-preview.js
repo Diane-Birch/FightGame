@@ -28,7 +28,7 @@ function viewer(files,createStudio){
  const shade=program('attribute vec2 p;uniform vec4 T;varying vec2 uv;void main(){uv=p;gl_Position=vec4(T.xy+p*T.zw,0.,1.);}',
    'varying vec2 uv;void main(){gl_FragColor=vec4(.17,.05,.08,.77*(1.-smoothstep(.08,1.,length(uv))));}');
  const vb=buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1])),xy=gl.getAttribLocation(shade,'p'),T=gl.getUniformLocation(shade,'T');
- let scene='Gym',hero='pair',focus='all',time=.35,previous=0,step=1,paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let scene='Gym',hero='clear',focus='all',time=.35,previous=0,step=1,paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let request=0;
  function plan(){
   if(!request&&!document.hidden)request=requestAnimationFrame(render)
@@ -41,6 +41,7 @@ function viewer(files,createStudio){
   gl.clearColor(.04,.07,.1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   const W=scene==='Dali'?1672*720/941:1440;
   const presets={all:[1,W/2,360],bag:[2.47,236,257],tree:[2.9,244,105],
+    lake:scene==='Dali'?[2.35,W*.52,205]:[2.24,735,246],
     pot:scene==='Inn'?[2.65,720,334]:[2.86,822,370]};
   const [zoom,cx,cy]=presets[focus]||presets.all;
   const dx=Math.max(W*(1-zoom),Math.min(0,W/2-cx*zoom)),dy=Math.max(720*(1-zoom),Math.min(0,360-cy*zoom));
@@ -67,6 +68,7 @@ function viewer(files,createStudio){
   document.querySelectorAll('[data-scene]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scene===scene));
   document.querySelectorAll('[data-hero]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.hero===hero&&(focus==='all'||focus==='face')));
   for(const option of $('focus').options)option.disabled=(option.value==='bag'&&scene!=='Gym')||
+    (option.value==='lake'&&scene!=='Dali'&&scene!=='Gym')||
     (option.value==='pot'&&scene!=='Inn'&&scene!=='Gym');
   $('focus').value=focus;$('play').textContent=paused?'播放':'暂停';
   $('slow').setAttribute('aria-pressed',step!==1);
@@ -131,10 +133,12 @@ button,nav button,select,#play{font-size:12px;padding:4px 6px}.panel{margin-top:
 <div class="panel"><nav aria-label="拳手"><button data-hero="pair">双人</button><button data-hero="0">牛肝菌</button>
 <button data-hero="1">羊肚菌</button><button data-hero="clear">仅场景</button></nav>
 <div class="tools"><span id="status" role="status"></span><select id="focus" aria-label="镜头">
-<option value="all">全景</option><option value="face">拳手特写</option><option value="bag">沙包特写</option>
+<option value="all">全景</option><option value="lake">苍山洱海特写</option><option value="face">拳手特写</option><option value="bag">沙包特写</option>
 <option value="tree">樱花特写</option><option value="pot">火锅特写</option></select>
 <button id="blink">定格眨眼</button><button id="slow">0.25×</button><button id="next">下一帧</button><button id="play">暂停</button></div>
-</div></main><script>const module={};${read('studio.js')}
+</div></main><script>const module={};
+const require=()=>{const module={};${read('gear.js')};return module.exports};
+${read('studio.js')}
 ;(${viewer})(${JSON.stringify(sources)},module.exports);</script></body></html>`;
 fs.mkdirSync(path.dirname(out),{recursive:true});
 fs.writeFileSync(out,page);
