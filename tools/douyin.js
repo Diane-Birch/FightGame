@@ -11,7 +11,7 @@ if(!fs.existsSync(config)){
   },null,2)+'\n');
 }
 for(const name of fs.readdirSync(path.join(root,'mini'))){
-  if(name==='game.json'||name==='OFL.txt'||/\.(js|bin|glb)$/.test(name))
+  if(name==='game.json'||name==='OFL.txt'||/\.(js|bin|glb|mp3)$/.test(name))
     fs.copyFileSync(path.join(root,'mini',name),path.join(out,name));
 }
 // Clean only the exact legacy files copied here by the previous exporter.

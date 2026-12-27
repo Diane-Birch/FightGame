@@ -566,6 +566,60 @@ test('dash near cooldown expiry waits briefly and retains its captured axis',()=
  h.advance(.27);assert.equal(h.p[1].hp,MAX_HP-7);assert(!h.p[0].dash)
 });
 require('./studio.test.js')(test);
+test('wardrobe persists independent styles, shared gloves and legacy dyes in one wallet',()=>{
+ const create=require('../mini/front'),gear=require('../mini/gear');
+ let wallet='legacy',blocked=false;
+ const load=()=>create({pref:{skin:0},hero:['a','b','c'],readLooks:()=>'[1,2,1]',readWallet:()=>wallet,
+  writeWallet:s=>{if(blocked)throw Error('quota');wallet=s}});
+ let ui=load();
+ const act=(...ids)=>ids.forEach(id=>ui.handle(id));
+ assert.deepEqual([0,1,2].map(ui.loadout),[10,20,10]);
+ act('dress','item/4','equip');assert.equal(ui.loadout(0),10);
+ blocked=true;act('find','purchase');assert.equal(wallet,'legacy');assert.equal(ui.coins(),2680);
+ blocked=false;
+ for(let i=0;i<3;i++)for(let j=3;j<=5;j++){
+  act('shop','tab/1','browse/'+i,'item/'+j,'purchase','purchase');
+  ui=load();assert.equal(ui.loadout(i),10*j);
+  const mesh=gear.ornament(i,j);
+  assert(mesh.xyz.every(Number.isFinite)&&mesh.idx.every(k=>k<mesh.vertices))
+ }
+ for(let j=1;j<=5;j++){
+  act('shop','tab/2','item/'+j,'purchase','purchase');
+  ui=load();assert.deepEqual([0,1,2].map(ui.loadout),[50+j,50+j,50+j]);
+  assert(gear.ornament(0,0,j).nor.every(Number.isFinite))
+ }
+ assert.equal(ui.coins(),2400);assert(JSON.parse(wallet).legacy);
+ for(let j=0;j<6;j++)for(let i=0;i<3;i++){
+  act('dress','browse/'+i,'item/'+j,'equip','tab/1','item/'+j,'equip');
+  ui=load();assert.equal(ui.loadout(i),11*j);assert.equal(ui.coins(),2400)
+ }
+ blocked=true;act('dress','item/0','equip');assert.equal(ui.loadout(0),55);
+ wallet='{"items":["s09","g6","g3","g3",42],"glove":5,"looks":[5,5,5]}';
+ ui=load();assert.equal(ui.loadout(0),0);assert.equal(ui.coins(),2660)
+});
+test('glove modifiers are small, local only and never enter authoritative arenas',()=>{
+ const {Arena}=require('../mini/duel');
+ const run=(glove,online=false)=>{
+  const d=online?new Arena([0,1],7):field();
+  d.trainingGlove=glove;
+  const [a,b]=d.p;
+  a.shield=30;a.rest=1;
+  const x=a.x;d.motion(a,b,.5,0,.01);
+  const dx=a.x-x;
+  d.hit({f:a,e:b,a:{id:'jab',m:moves.jab},rx:1,rz:0});
+  return [a.shield,dx,a.chi,b.hp]
+ };
+ const base=run(0);
+ for(let i=0;i<=5;i++){
+  const current=run(i);
+  assert.deepEqual(run(i,true),run(0,true));
+  for(let j=0;j<4;j++){
+   const bonus=[2,3,i===5?5:4,-1][j]===i;
+   if(bonus)assert(current[j]>base[j]&&current[j]<=base[j]*1.051);
+   else assert.equal(current[j],base[j])
+  }
+ }
+});
 test('runtime mesh integrity and resource inventory',()=>{
  const size=fs.readdirSync('mini').reduce((n,f)=>n+fs.statSync('mini/'+f).size,0);
  console.log(size,'bytes of mini assets');

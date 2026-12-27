@@ -448,6 +448,8 @@ class Duel{
   }
   this.event('start',f,{id,dodgeCounter:f.atk.dodgeCounter});
  }
+ // Never consume client equipment in authoritative or predicted Arena play.
+ localGlove(f){return !this.online&&f.i===0?this.trainingGlove:0}
  motion(f,e,mx,mz,dt,defend=false){
   for(const k of ['hit','flash','dash','dashWindow','cd','comboTime','chainTime','perfect','iframes','braced','braceHit'])f[k]=max(0,f[k]-dt);
   for(let i=0;i<7;i++)if(f.buff[i])f.buff[i]=f.buff[i]<=dt+1e-8?0:f.buff[i]-dt;
@@ -468,7 +470,7 @@ class Duel{
   f.guard=!f.guardLock&&!f.atk&&!f.hit&&!f.dash?f.guardHeld:0;
   // Tapping or holding guard never restores durability between hits.
   f.rest=f.guardHeld||f.guardLock||f.hit?0:f.rest+dt;
-  if(f.rest>.6&&f.shield<100)f.shield=min(100,f.shield+dt*36);
+  if(f.rest>.6&&f.shield<100)f.shield=min(100,f.shield+dt*36*(this.localGlove(f)===2?1.03:1));
   let x=0,z=0;
   if(f.dash){
    const rush=1.24*(4.9+4.1*sin(f.dash/this.dashSpan*PI))*(this.paced?classicDash/DASH:1);
@@ -482,7 +484,7 @@ class Duel{
    }
    if(a.recoil?a.age>=a.m[0]+.25:a.age>=a.m[0]+a.m[1])f.atk=null;
   }else if(!f.hit){
-   const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?(this.comboRules?.5:.34):1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
+   const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?(this.comboRules?.5:.34):1)*(this.localGlove(f)===3?1.02:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
   }
   if(x*x+z*z>.01){f.mx=x;f.mz=z}
   f.speed+=(min(1,hypot(x,z)/3.3)-f.speed)*min(1,dt*23);f.walk+=dt*f.speed*16;
@@ -600,7 +602,10 @@ class Duel{
   f.combo++;f.best=max(f.best,f.combo);f.comboTime=1.16;
   f.chain=a.id==='jab'||(a.reply&&a.id==='counter')?1:a.id==='hook'?2:0;
   f.chainTime=this.chainWindow;
-  if(!superHit)f.chi=min(100,f.chi+(big?24:16));
+  if(!superHit){
+   const g=this.localGlove(f);
+   f.chi=min(100,f.chi+(big?24:16)*(g===5?1.05:g===4?1.04:1))
+  }
   e.chi=min(100,e.chi+damage*1.45);
   const stop=superHit?.15:(a.id==='fin'||a.charged)?.10:big?.07:.04;
   this.freeze=max(this.freeze,this.comboRules?stop:superHit?.128:big?.083:.043);

@@ -25,7 +25,7 @@ for(const [group,assets] of Object.entries(groups)){
  }
 }
 for(const file of fs.readdirSync(src)){
- if(!/\.(js|bin|glb)$/.test(file)&&file!=='OFL.txt')continue;
+ if(!/\.(js|bin|glb|mp3)$/.test(file)&&file!=='OFL.txt')continue;
  let data=fs.readFileSync(path.join(src,file));
  if(file==='cloud.js')data=data.toString().replace("const origin='';",'const origin='+JSON.stringify(origin)+';');
  write(file==='game.js'?'main.js':paths[file]||file,data)

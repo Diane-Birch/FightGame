@@ -102,7 +102,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice})
+      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice})
     });
   }
   function pair(a,b) {
@@ -169,6 +169,8 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     p.roster=msg.roster===3?3:2;
     if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;
+    // Visual IDs only. Older clients omit the field and use default gear.
+    p.outfit=Number.isInteger(msg.outfit)&&msg.outfit>=0&&msg.outfit<60&&msg.outfit%10<6?msg.outfit:0;
     if(msg.type==='rank'||msg.type==='board')return enter(p,msg).catch(()=>p.ws.close(1011));
     if(p.mobile){
       // Room matches require a session but never get a ranked id or award points.

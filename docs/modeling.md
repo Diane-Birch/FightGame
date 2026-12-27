@@ -2,6 +2,14 @@
 
 游戏使用一块 WebGL 画布。没有导入图集、场景照片、字体图或离屏 UI 纹理。九张旧图只在 `art/reference/` 和[设计索引](ui-assets.json)中留作比对，不进小游戏或离线网页。系统应用图标、发布物截图不属于游戏画面。
 
+## 皮肤和拳套
+
+[装备模型](../mini/gear.js) 按需生成带法线与顶点色的索引网格。头饰、短衣、左右拳套分别使用原 GLB 的 Cap、Torso、GloveL 和 GloveR 局部坐标。试穿、头像与实战共享网格。调整造型时修改 ornament，在 [试穿相机](../mini/studio.js) 和实战各看一次。未改原 GLB 时不需要重新生成 Detail.bin。
+
+皮肤编号 0 至 2 保留旧配色，3 至 5 为新造型。联机可选字段 outfit 的十位是皮肤编号，个位是通用拳套编号。服务端仅在 round 消息的 outfits 数组里按座位转发外观，缺失或无效时使用 0。禁止把外观编号写入联机属性或伤害判定。
+
+运行 `node tools/boot.js` 和 `.\tools\check.ps1 -Cases wardrobe` 检查购买、重复扣费、穿戴及实战绘制。真机还要检查镜像对局、击倒特写和关闭动效后的表现。
+
 ## 青头菌
 
 [青头菌工程](../models/Jade.blend) 使用 Blender 5.3.1，所有网格由 `tools/green.py` 和通用建模工具 `tools/studio_mesh.py` 生成，不依赖其他角色模型。可在 Blender 顶部切换场景。

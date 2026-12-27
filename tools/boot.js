@@ -48,7 +48,10 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   return {drawn,style:{},addEventListener:bind,getContext:t=>t==='webgl'?gl:ctx2}
  };
  const screen=canvas(),storage=()=>bad?'{"skin":9,"played":7,"level":99,"best":null,"wins":"oops","pad":{"jab":false}}':'{';
- const save=()=>{throw Error('simulated quota')};
+ const save=(key,value)=>{
+  if(key==='pot2-role'&&!JSON.parse(value).morel)return;
+  throw Error('simulated quota')
+ };
  class Image{set src(url){images.push(url);this.onload()}}
  let tapTime=0;
  const ctx={console,watchVector,Date:class extends Date{static now(){return tapTime}},innerWidth:1280,innerHeight:720,devicePixelRatio:1,Image,atob,
@@ -85,6 +88,12 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    return path==='./vector.js'?watchVector(api):api
   }
  }else ctx.window=ctx;
+ const menuMusic={active:false,plays:0,
+  play(){assert(!this.active);this.active=true;this.plays++},
+  pause(){assert(this.active);this.active=false}
+ };
+ if(wxMode)(ctx.tt||ctx.wx).createInnerAudioContext=()=>menuMusic;
+ else ctx.Audio=function(){return menuMusic};
  let socket;
  const mobileRank=wxMode&&!bad&&!baseline;
  if(mobileRank){
@@ -118,6 +127,14 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  };
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
  advance();seen(baseline?'自由训练':'排位赛');
+ if(!baseline){
+  assert(menuMusic.active&&menuMusic.loop&&menuMusic.plays===1);
+  assert(wxMode?menuMusic.src==='Cangshan.mp3':menuMusic.src.startsWith('data:audio/mpeg;base64,'));
+  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}
+  assert(!menuMusic.active);
+  if(wxMode)handlers.Show();else{ctx.document.hidden=false;handlers.visibilitychange()}
+  assert(menuMusic.active&&menuMusic.plays===2);advance()
+ }
  if(!baseline)assert(![...labels].some(v=>/undefined|NaN|null|oops/.test(v)),'corrupt storage surfaced in UI');
  assert.equal(images.length,baseline?3:0);assert.equal(files.length,wxMode?(baseline?7:22):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
@@ -140,8 +157,8 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
    socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
    seen('重新匹配');press(769,475,'排位赛')
   }
-  press(440,355,'选择出战角色');press(1032,361,'青头菌  ·  翠旋破风拳');press(852,579,'500 金币解锁');
-  press(69,56,'选择出战角色');press(852,361,'前往商店');press(852,579,'1200 金币解锁');
+  press(440,355,'选择出战角色');press(1032,361,'青头菌  ·  翠旋破风拳');press(852,579,'50 金币解锁');
+  press(69,56,'选择出战角色');press(852,361,'前往商店');press(852,579,'40 金币解锁');
   press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');back();
   press(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
@@ -179,10 +196,11 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   press(311,66,'最后一击动画');
   if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
   press(40,368,'训练场');
-  press(260,652,'赤焰原色');press(852,420,'穿戴皮肤');press(852,576,'已穿戴');
-  press(852,271,'苍岚原色');press(1033,420,'穿戴皮肤');press(852,576,'已穿戴');
+  press(260,652,'赤焰原色');press(852,341,'穿戴皮肤');press(852,576,'已穿戴');
+  press(852,271,'苍岚原色');press(1033,341,'穿戴皮肤');press(852,576,'已穿戴');
   press(672,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
-  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,420,'试穿预览  ·  暂未开售');
+  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,467,'30 金币购买并穿戴');press(852,584,'购买成功，已穿戴');
+  press(920,193,'原装拳套');press(1032,467,'回气 +5%');press(852,584,'购买成功，已穿戴');
   press(1032,193,'训练卷');back();
   press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
   if(wxMode){
@@ -203,6 +221,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
  }
  if(baseline)tap(640,657);else tap(915,483);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
+ if(!baseline)assert(!menuMusic.active,'lobby music overlaps combat');
  if(host==='tt'&&!baseline)assert(audioStarts>=3,'training music not scheduled');
  if(host==='tt'&&!baseline){
   const full=screen.height;
@@ -233,6 +252,7 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
  const background=draws;advance(50);assert.equal(draws,background);
  if(wxMode)handlers.Show();else{ctx.document.hidden=false;handlers.visibilitychange()}
  advance();seen('继续游戏');tap(751,490);advance();seen('训练场');
+ assert(menuMusic.active,'lobby music resumes');
  if(host==='tt')assert.equal(screen.height,bad?1200:1080,'home restores HD');
  tap(1040,630);advance();seen('开始挑战');
  tap(915,364);advance(85);seen('第 1 局');assert.equal(queue.length,1);

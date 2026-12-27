@@ -822,15 +822,39 @@ const online=`
   home()
  }
 `;
+const wardrobe=`
+
+ pref.skin=0;home();front.handle('shop');front.handle('tab/1');
+ const initial=front.coins();
+ for(let i=0;i<3;i++){
+  front.handle('browse/'+i);
+  for(let j=3;j<6;j++){
+   front.handle('item/'+j);front.handle('purchase');
+   check(front.loadout(i)===j*10,'outfit '+i+j);
+   front.handle('purchase');buttons=[];render(0)
+  }
+ }
+ front.handle('tab/2');
+ for(let j=1;j<6;j++){
+  front.handle('item/'+j);front.handle('purchase');buttons=[];render(0);
+  check(front.loadout(0)===50+j,'glove '+j)
+ }
+ check(initial-front.coins()===280,'one charge per item');
+ for(let i=0;i<3;i++){
+  pref.skin=i;start(true);render(0);duel.input('jab');tick(.12);render(0);home()
+ }
+ front.handle('shop');front.handle('tab/1');front.handle('item/5');render(.4);render(0)
+`;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
-for(let [name,s] of Object.entries({touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
+for(let [name,s] of Object.entries({wardrobe,touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
  ${s}
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
- fs.writeFileSync('work/'+name+'QA.html',html.replace('const module={exports:{}};', (['touch','gestures'].includes(name)?shim:'')+'const module={exports:{}};')
+ fs.writeFileSync('work/'+name+'QA.html',html.replace('const module={exports:{}};', (name==='wardrobe'?"localStorage.removeItem('pot2-wardrobe-wallet');":['touch','gestures'].includes(name)?shim:'')+'const module={exports:{}};')
+ .replaceAll("'pot2-role'",name==='wardrobe'?"'pot2-wardrobe-wallet'":"$&")
  .replaceAll("'pot2'","'pot2-test-"+name+"'")
  .replace("const inst=gl.getExtension('ANGLE_instanced_arrays');",name==='touch'?'const inst=null;':"$&")
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)'));

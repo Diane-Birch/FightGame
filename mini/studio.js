@@ -3,6 +3,7 @@
 // then placements referencing them. Expand only the requested model into
 // indexed WebGL batches. Never manufacture a framebuffer or a sprite sheet.
 module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet','Terraces','Views','Jade']){
+ const gear=require('./gear.js');
  const catalog=new Map(),cameras=new Map();
  function read(file){
   const raw=assetBytes(file+'.bin'),view=new DataView(raw);
@@ -53,6 +54,68 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
     indices:io,origin:[0,0,0],step:[1/16384,1/16384,1/16384],signed:true};
    catalog.set(name,{frame:[0,0,224,224],load:()=>[{mesh,finish:6,color:white,m}]})
   }
+ }
+ // Project the same battle geometry and joint-local accessories into a
+ // single depth interval. Share base, hat and glove batches across outfits.
+ const rigs=[];
+ function fitting(role,j,get,lite){
+  const slots={},body=[];
+  function collect(i,x,y,z){
+   const node=j.nodes[i],id=node.name.split('_')[1];
+   if(/^(Loose|Grimace|Incisor|Bruise|Cheek|Drip)/.test(id))return;
+   const [dx,dy,dz]=node.translation||[0,0,0];
+   x+=dx;y+=dy;z+=dz;
+   slots[id]=[x,y,z];
+   if(node.mesh!=null){
+    const prim=j.meshes[node.mesh].primitives[0],a=prim.attributes,low=lite[node.mesh];
+    const data=(i,Type)=>{const b=get(i).bytes;return new Type(b.buffer,b.byteOffset,b.byteLength/Type.BYTES_PER_ELEMENT)};
+    const idx=low?new Uint16Array(low.bytes.buffer,low.bytes.byteOffset,low.count):data(prim.indices,Uint16Array);
+    const mesh={xyz:data(a.POSITION,Float32Array),nor:data(a.NORMAL,Float32Array),rgb:data(a.COLOR_0,Uint16Array),idx,vertices:get(a.POSITION).count,count:idx.length};
+    const finish=id.startsWith('Cap')?14:id.startsWith('Glove')?15:/^(Torso|Scarf|Arm|Foot)/.test(id)?16:6;
+    body.push({mesh,id,finish})
+   }
+   for(const k of node.children||[])collect(k,x,y,z)
+  }
+  collect(j.scenes[0].nodes[0],0,0,0);
+  rigs[role]={slots,body,cache:new Map()}
+ }
+ function dressed(kit,mitt,victory){
+  const {role,look,hand}=kit,{slots,body,cache}=rigs[role];
+  const pieces=[];
+  const group=(key,load)=>{
+   const id=(mitt?'m':victory?'v':'b')+key;
+   if(!cache.has(id)){
+    const asset={load:()=>load().map(({mesh,id,finish})=>{
+     let [x,y,z]=slots[id];
+     if(mitt){x=y=z=0}
+     // Rotate the entire forearm about its shoulder when saluting.
+     const arm=(!mitt&&victory&&/^(Arm|Glove)/.test(id))?slots['Arm'+(id.startsWith('Arm')?id[3]:id[5])]:null;
+     if(arm){
+      const h=y-arm[1],d=z-arm[2];
+      y=arm[1]+.6*h+.8*d;z=arm[2]-.8*h+.6*d
+     }
+     const a=mitt?-.72:.39,u=Math.cos(a),v=Math.sin(a),p=.14,q=Math.sqrt(1-p*p),k=mitt?390:100;
+     const m=[k*u,0,k*v,160+k*(u*x+v*z),
+      -k*p*v,-k*q,k*p*u,(mitt?160:309)-k*(p*v*x+q*y-p*u*z),
+      -k*q*v,k*p,k*q*u,k*(-v*q*x+p*y+q*u*z)];
+     if(arm)for(let j=0;j<12;j+=4){
+      const y=m[j+1],z=m[j+2];m[j+1]=.6*y-.8*z;m[j+2]=.8*y+.6*z
+     }
+     const motion=id.startsWith('Lid')?2:id.startsWith('Scarf')?1:0;
+     return {mesh,finish,m,motion,px:m[3],py:m[7]}
+    })};
+    build(asset);cache.set(id,asset)
+   }
+   pieces.push(cache.get(id))
+  };
+  group('body',()=>mitt?body.filter(p=>p.id==='GloveL Matte'):body);
+  if(!mitt&&look>=3)group('cap'+look,()=>[
+   {mesh:gear.ornament(role,look),id:'Cap',finish:17},
+   {mesh:gear.ornament(role,look,0,true),id:'Torso',finish:17}
+  ]);
+  if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:gear.ornament(role,0,hand),id,finish:18})));
+  const scale=mitt?1:look===5?[1.04,1.125,1.1][role]:role===1?1.06:1;
+  return {frame:[160-160*scale,320-320*scale,320*scale,320*scale],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
  }
  function portrait(name,j,get,lite){
   const parts=[];
@@ -143,7 +206,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
  attribute float finish;
  attribute vec4 joint;
  uniform vec4 wind;
- uniform vec4 X,Y,depth,dye,style;
+ uniform vec4 X,Y,depth,dye,style,capPaint,mittPaint;
  varying vec4 tint;
  varying vec3 N,coord;
  varying vec2 pixel;
@@ -227,6 +290,22 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    tint.rgb=vec3(lo)+dye.rgb*(max(paint.r,max(paint.g,paint.b))-lo)*dye.w;
   }
   kind=finish;
+  if(finish>13.5){
+   float hi=max(paint.r,max(paint.g,paint.b)),lo=min(paint.r,min(paint.g,paint.b));
+   if(finish<14.5){
+    if(capPaint.w>0.)tint.rgb=mix(paint.rgb,capPaint.rgb*(.4+.76*hi)+.19*lo,.87*smoothstep(.06,.26,hi-lo));
+    kind=11.;
+   }else if(finish<16.5){
+    float mask=dye.w>0.?min(paint.r-1.28*paint.g,paint.b-paint.g+.14):min(paint.g,paint.b)-paint.r;
+    if(finish<15.5&&mittPaint.w>0.)tint.rgb=mittPaint.rgb*(.45+.67*hi)+.09*lo;
+    else if(dye.w!=0.)tint.rgb=mix(paint.rgb,vec3(lo)+dye.rgb*(hi-lo),smoothstep(.01,.15,mask));
+    kind=finish<15.5?3.:6.;
+   }else{
+    float pulse=wind.y>0.?.5+.5*sin(4.*wind.x+point.y*.08):.55;
+    tint.rgb*=1.+(finish>17.5?mittPaint.w:capPaint.w)*pulse*.096;
+    kind=paint.r>.8&&paint.b<.55?4.:3.;
+   }
+  }
   N=normal*vec3(1.,-1.,1.);
   vec2 pos=vec2(pixel.x*X.w-1.,1.-pixel.y*Y.w)*(1.+style.w*.47);
   gl_Position=vec4(pos,depth.x-(v.z-depth.y)*depth.z,1.);
@@ -317,10 +396,11 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   gl_FragColor=vec4(col*(1.-style.w*.45),opacity);
  }`);
  const attr=['point','normal','finish','paint','joint'].map(s=>gl.getAttribLocation(shader,s));
- const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind'])loc[s]=gl.getUniformLocation(shader,s);
+ const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint'])loc[s]=gl.getUniformLocation(shader,s);
  function draw(call,W,order,focus=0,time=0,animate=true){
   const {name,t,x,y,w,h,dye,clip,opacity=1,style=0}=call;
-  const entry=catalog.get(name);
+  const kit=dye?.style?dye:null;
+  const entry=kit?dressed(kit,name==='Mitt',/^(Hero[23]|Jade1)$/.test(name)):catalog.get(name);
   if(!entry)throw Error('Missing sculpture: '+name);
   if(!entry.batches)build(entry);
   const [u,v,sw,sh]=entry.frame,sx=w/sw,sy=h/sh;
@@ -331,7 +411,12 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   gl.uniform4f(loc.Y,b*sx,d*sy,b*dx+d*dy+f,2/720);
   // Give each separate camera its own depth interval; no per-icon clears.
   gl.uniform4f(loc.depth,order?.01-order*.012:.99,entry.far,(order?.0119:.98)/entry.depth,0);
-  if(dye)gl.uniform4f(loc.dye,...dye);else gl.uniform4f(loc.dye,0,0,0,0);
+  if(kit){
+   const s=kit.style;
+   gl.uniform4f(loc.dye,s[1]||0,s[2]||0,s[3]||0,kit.look?(kit.role?-1:1):0);
+   gl.uniform4f(loc.capPaint,...(kit.cap||[0,0,0]),Math.max(0,kit.look-2));
+   gl.uniform4f(loc.mittPaint,...(kit.glove||[0,0,0]),kit.hand);
+  }else if(dye)gl.uniform4f(loc.dye,...dye);else gl.uniform4f(loc.dye,0,0,0,0);
   if(clip)gl.uniform4f(loc.clip,clip[0],clip[1],clip[2],clip[3]);else gl.uniform4f(loc.clip,0,0,0,0);
   gl.uniform4f(loc.style,clip?clip[4]:0,opacity,style,focus);
   const breathe=call.breathe&&animate;
@@ -351,5 +436,5 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   gl.depthMask(true);
   for(const slot of attr)gl.disableVertexAttribArray(slot)
  }
- return {pantry,portrait,draw}
+ return {pantry,portrait,fitting,draw}
 };

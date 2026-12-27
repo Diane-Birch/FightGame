@@ -49,6 +49,17 @@ test('jade joins a compatible room and old clients keep their two-fighter roster
   assert.deepEqual((await guest.read('round')).skins,[2,0])
 });
 
+test('both seats see cosmetic IDs, including fallback for old and invalid clients',async t=>{
+  const connect=await fixture(t);
+  for(const outfit of [undefined,55,26,'40',30.1,-1]){
+    const a=await connect(),b=await connect();
+    a.send('create',{outfit:34});
+    const {code}=await a.read('room');
+    b.send('join',{code,outfit});
+    for(const peer of [a,b])assert.deepEqual((await peer.read('round')).outfits,[34,outfit===55?55:0])
+  }
+});
+
 test('combo rules require support from both players',async t=>{
   const connect=await fixture(t);
   for(const supported of [true,false]){
