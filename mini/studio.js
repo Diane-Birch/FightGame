@@ -114,8 +114,10 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    {mesh:gear.ornament(role,look,0,true),id:'Torso',finish:17}
   ]);
   if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:gear.ornament(role,0,hand),id,finish:18})));
-  const scale=mitt?1:look===5?[1.04,1.125,1.1][role]:role===1?1.06:1;
-  return {frame:[160-160*scale,320-320*scale,320*scale,320*scale],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
+  // Fixed per fighter, anchored at the boots. Tallest projected tips sit
+  // at y=21, -22 and -11 respectively, before the idle animation.
+  const size=mitt?320:[320,348,338][role];
+  return {frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
  }
  function portrait(name,j,get,lite){
   const parts=[];

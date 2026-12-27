@@ -6,7 +6,7 @@
 
 在服务端进程的私有环境中配置 `WX_APP_ID` 和 `WX_APP_SECRET`。客户端通过 wx.login 获取临时 code，仅向 POST /cloud/wx-login 提交 code。服务端调用微信 code2Session，用平台前缀、AppID 和 OpenID 的摘要标识账号，沿用现有 MySQL 表。抖音仍使用 POST /cloud/login，原账号和存档不变。不要记录含密钥的请求地址，不要将密钥写入小游戏、仓库或构建命令。
 
-代理需转发 `POST /cloud/wx-login` 和 `POST /cloud/save`，并支持 `/arena/ranked` 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和榜单。无需读取好友关系链。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
+代理需转发 `POST /cloud/wx-login`、`POST /cloud/save` 和 `POST /cloud/wardrobe`，并支持 `/arena/ranked` 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和榜单。无需读取好友关系链。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
 
 ## Windows 单机部署
 
@@ -25,7 +25,7 @@
 1. 先打包、测试、提交并核对 `main`。在仓库根目录运行 `node tools/windows-release.js`，从当前 HEAD 生成 `work/release-<提交号前10位>/FightGame-<提交号前10位>.ps1` 和同名 ZIP。包中仅含 Play.html、共享对战逻辑和四个服务端文件。依赖或启动方式变化时需另行处理。
 2. 将这两个文件传至服务器 `C:\FightGameCloud`，保持文件名不变，无需解压。在服务器管理员 PowerShell 运行 `& 'C:\FightGameCloud\FightGame-<提交号前10位>.ps1' -CheckPackage` 仅校验发布包。不要直接运行源码模板。
 3. 确认没有玩家对战后，去掉 `-CheckPackage` 执行更新。脚本使用 schtasks.exe 查询、停止和启动 FightGameAPI，保留 HTTPS 进程。缺少微信密钥时按提示在服务器安全控制台输入，已有密钥轮换时加 `-ChangeSecret`。密钥只写入服务器私有配置，不放在命令行或部署包中。
-4. 旧程序和配置备份在 `C:\FightGamePrivate\before-时间戳`。启动会按 schema.sql 补齐缺失的表，已有表和数据保留。复制、启动或登录路由检查失败时脚本尝试回退。若回退也报错，保留备份并检查任务状态，不要反复重启。
+4. 旧程序和配置备份在 `C:\FightGamePrivate\before-时间戳`。停止前若本机 8787 持续有已建立连接，脚本会中止，请在空闲时重试。启动会按 schema.sql 补齐缺失的表，已有表和数据保留。复制、启动或登录路由检查失败时脚本尝试回退。若回退也报错，保留备份并检查任务状态，不要反复重启。
 5. 看到 `Updated. Health and both login routes OK.` 后，按下文从外网核验，再用两个不同微信账号同时匹配。空请求返回 400 并不能证明 AppSecret 正确。
 
 ### 日常检查
@@ -49,6 +49,7 @@ curl.exe -i -H 'Content-Type: application/json' -d '{}' https://game.3feather.cn
 ## 存储边界
 
 - players 只保留应用和 OpenID 的组合摘要及时间。登录码经服务端换取身份，短期令牌只保存在内存。不要记录请求体、Authorization 或包含密钥的上游 URL。
+- player_wardrobes 按玩家保存已解锁角色、商品编号和穿戴，使用独立版本号。登录返回 wardrobe，购买或穿戴后经登录会话写入。若两台设备同时修改，合并已购物品，按角色和拳套保留本机修改的槽位。断网后下次登录重试。旧客户端写入 solo_saves 不会删除装扮。测试金币根据商品记录重算，客户端可申报已有商品，仅适用于免费测试，接入付费前需改为服务端核价扣款。
 - solo_saves 保存角色、难度、音画选项、按键布局、单机局数、胜场和最佳成绩。客户端自报数据只用于恢复存档，不用于奖励或排行榜。首次登录有云档时以云档为准。上传使用版本号，遇到并发冲突停止写入，保留本地副本，暂不自动合并。
 - arena_matches 记录完整联机比赛的双方角色、比分、回合和时间。房间、排队和进行中的输入留在内存。对局写入失败只报错，不阻塞结算。
 - arena_ratings 保存平台隔离的拳手标识、最近出战角色、积分、胜负数。单实例首次排位请求加载榜单，结算时用一条 SQL 同时更新两人，成功后更新内存。未配置数据库时网页版排行榜仅在进程内保存。微信和抖音排位均需要登录会话，网页游客密钥仅保存在浏览器，清除网站数据将失去原游客身份。

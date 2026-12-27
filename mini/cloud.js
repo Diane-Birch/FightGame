@@ -1,6 +1,70 @@
 'use strict';
 const origin='';
-function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false){
+// Keep test purchases independent of score/settings revisions and old clients.
+// Persist the last acknowledged wallet with the local copy, including offline edits.
+function closet(tt,ui,send){
+ const key='pot2-role';
+ let active;
+ function local(k){
+  try{return JSON.parse(tt.getStorageSync(k)||'{}')||{}}catch{return {}}
+ }
+ function combine(a,b,base){
+  if(!a)return b;
+  if(!b)return a;
+  // Only override slots actually changed here. A second device may have
+  // changed a different fighter while this device was offline.
+  const looks=a.looks.map((v,i)=>base&&v!==base.looks[i]?v:b.looks[i]);
+  const glove=base&&a.glove!==base.glove?a.glove:b.glove;
+  return {morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,
+   items:[...new Set([...a.items,...b.items])].sort(),looks,glove}
+ }
+ function equal(a,b){
+  return a&&b&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
+   a.looks.join()===b.looks.join()&&a.items.length===b.items.length&&a.items.every(k=>b.items.includes(k))
+ }
+ function persist(s,w){
+  tt.setStorageSync(key,JSON.stringify({...w,owner:s.owner,synced:s.synced}))
+ }
+ function flush(s,retry=true){
+  if(s.busy||s.revision===undefined||equal(s.wallet,s.synced))return;
+  s.busy=true;
+  const wallet=s.wallet;
+  send({revision:s.revision,wallet},(status,res)=>{
+   if(s!==active)return;
+   s.busy=false;
+   if(status!==200&&status!==409)return;
+   const base=status===200?wallet:s.synced||res.wallet;
+   s.revision=res.revision;s.synced=res.wallet;
+   s.wallet=combine(s.wallet,res.wallet,base);
+   try{persist(s,s.wallet)}catch{return}
+   if(!equal(s.wallet,ui.read()))ui.restore(s.wallet);
+   if(status===200||retry)flush(s,status===200)
+  })
+ }
+ function bind(data,previous){
+  active=null;
+  const entry=local(key),owner=data.owner,prior=entry.owner||previous;
+  let w=ui.read(),last=entry.synced;
+  if(prior&&prior!==owner){
+   tt.setStorageSync(key+'-'+prior,JSON.stringify({...w,synced:last}));
+   const saved=local(key+'-'+owner);
+   last=saved.synced;
+   w=saved.items?saved:null
+  }
+  const synced=data.wardrobe?.wallet;
+  const wallet=combine(w,synced,last?.looks?last:null)||
+   {morel:false,legacy:false,jade:false,items:[],looks:[0,0,0],glove:0};
+  active={owner,wallet,synced,revision:data.wardrobe?.revision};
+  persist(active,wallet);ui.restore(wallet);flush(active)
+ }
+ function dress(raw){
+  const w=JSON.parse(raw);
+  if(!active)return persist(local(key),w);
+  persist(active,w);active.wallet=w;flush(active)
+ }
+ return {bind,dress}
+}
+function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrobe){
  if(!base)return;
  let expires=0,token,owner,revision,busy=false,pending=false,blocked=false;
  function post(path,data,callback){
@@ -8,8 +72,12 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false){
    tt.request({url:base+'/cloud/'+path,method:'POST',data,
     header:{'content-type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
     success:r=>callback(r.statusCode,r.data),fail:()=>callback(0)})
-  }catch{busy=false}
+  }catch{callback(0)}
  }
+ const outfits=wardrobe&&closet(tt,wardrobe,(data,done)=>post('wardrobe',data,(status,result)=>{
+  done(status,result);
+  if(status===401&&!busy)login()
+ }));
  function remember(snapshot){
   tt.setStorageSync('pot2-cloud',JSON.stringify({owner,revision,snapshot}))
  }
@@ -25,6 +93,7 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false){
      onLogin();
      try{
       const last=JSON.parse(tt.getStorageSync('pot2-cloud')||'{}');
+      if(outfits)outfits.bind(data,last.owner);
       const switched=last.owner&&last.owner!==data.owner;
       const local=JSON.stringify(pref);
       const changed=pending||last.owner&&last.snapshot!==local;
@@ -63,7 +132,7 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false){
   })
  }
  login();
- return Object.assign(()=>{pending=true;flush()},{session:()=>{
+ return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,session:()=>{
   if(token&&Date.now()<expires)return {token,base};
   if(!busy)login();
  }})

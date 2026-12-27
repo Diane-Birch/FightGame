@@ -34,6 +34,19 @@ function Invoke-GameTask([string]$operation){
     & "$env:SystemRoot\System32\schtasks.exe" $operation /TN $task | Out-Null
     if($LASTEXITCODE -ne 0){throw "FightGameAPI $operation failed ($LASTEXITCODE)."}
 }
+function Wait-GameIdle {
+    # Live WebSockets and idle proxy connections share the loopback listener.
+    # Allow HTTP keep-alives to drain, then fail closed before stopping the task.
+    $tcp=[System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    for($i=0;$i -le 10;$i++){
+        $active=$tcp.GetActiveTcpConnections() | Where-Object {
+            $_.LocalEndPoint.Port -eq 8787 -and $_.State -eq 'Established'
+        }
+        if(!$active){break}
+        if($i -eq 10){throw 'Active game connections. Retry later. API was not stopped.'}
+        Start-Sleep -Seconds 1
+    }
+}
 function Stop-GameApi {
     Invoke-GameTask '/End'
     for($i=0;$i -lt 20;$i++){
@@ -86,6 +99,7 @@ foreach($file in $files){
 }
 Copy-Item -LiteralPath $config -Destination (Join-Path $backup 'server.env')
 Write-Host "Backup: $backup"
+Wait-GameIdle
 Stop-GameApi
 try {
     foreach($file in $files){

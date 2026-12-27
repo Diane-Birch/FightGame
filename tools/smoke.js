@@ -825,15 +825,32 @@ const online=`
 const wardrobe=`
 
  pref.skin=0;home();front.handle('shop');front.handle('tab/1');
+ const drawKit=studio.draw,uniform4f=gl.uniform4f,frames=new Map();
+ studio.draw=function(call,...args){
+  if(!/^(Hero|Jade)/.test(call.name))return drawKit(call,...args);
+  check(call.dye?.style&&call.w===call.h,'one fitting camera for all colours');
+  const key=call.dye.role+'-'+call.h;
+  const frame=[];
+  gl.uniform4f=function(loc,...v){if(frame.length<2)frame.push(v);return uniform4f.call(gl,loc,...v)};
+  try{drawKit(call,...args)}finally{gl.uniform4f=uniform4f}
+  // Compare scale only: thumbnails occupy different cells. Y baseline is
+  // anchored to the same boot position in the large dressing-room preview.
+  const signature=[frame[0][0],frame[1][1],call.h>100?frame[1][2]:0].join();
+  if(frames.has(key))check(signature===frames.get(key),'skin changed body size or footing '+key);
+  frames.set(key,signature)
+ };
  const initial=front.coins();
  for(let i=0;i<3;i++){
   front.handle('browse/'+i);
+  front.handle('item/0');buttons=[];render(0);
   for(let j=3;j<6;j++){
    front.handle('item/'+j);front.handle('purchase');
    check(front.loadout(i)===j*10,'outfit '+i+j);
    front.handle('purchase');buttons=[];render(0)
   }
  }
+ check(frames.size>=6,'full-size and thumbnail previews');
+ studio.draw=drawKit;
  front.handle('tab/2');
  for(let j=1;j<6;j++){
   front.handle('item/'+j);front.handle('purchase');buttons=[];render(0);
@@ -853,9 +870,12 @@ for(let [name,s] of Object.entries({wardrobe,touch,keys,layout,arts,audio,timing
  ${s}
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
- fs.writeFileSync('work/'+name+'QA.html',html.replace('const module={exports:{}};', (name==='wardrobe'?"localStorage.removeItem('pot2-wardrobe-wallet');":['touch','gestures'].includes(name)?shim:'')+'const module={exports:{}};')
- .replaceAll("'pot2-role'",name==='wardrobe'?"'pot2-wardrobe-wallet'":"$&")
+ const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
+ const fixture=html.replace('const module={exports:{}};',reset+(['touch','gestures'].includes(name)?shim:'')+'const module={exports:{}};')
+ .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');
+ fs.writeFileSync('work/'+name+'QA.html',fixture
+ .replaceAll("'pot2-role'","'pot2-test-"+name+"-wallet'")
+ .replaceAll("'pot2-outfits'","'pot2-test-"+name+"-outfits'")
  .replaceAll("'pot2'","'pot2-test-"+name+"'")
- .replace("const inst=gl.getExtension('ANGLE_instanced_arrays');",name==='touch'?'const inst=null;':"$&")
- .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)'));
+ .replace("const inst=gl.getExtension('ANGLE_instanced_arrays');",name==='touch'?'const inst=null;':"$&"));
 }

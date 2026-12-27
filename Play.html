@@ -997,8 +997,10 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    {mesh:gear.ornament(role,look,0,true),id:'Torso',finish:17}
   ]);
   if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:gear.ornament(role,0,hand),id,finish:18})));
-  const scale=mitt?1:look===5?[1.04,1.125,1.1][role]:role===1?1.06:1;
-  return {frame:[160-160*scale,320-320*scale,320*scale,320*scale],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
+  // Fixed per fighter, anchored at the boots. Tallest projected tips sit
+  // at y=21, -22 and -11 respectively, before the idle animation.
+  const size=mitt?320:[320,348,338][role];
+  return {frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
  }
  function portrait(name,j,get,lite){
   const parts=[];
@@ -1892,23 +1894,27 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  let hand=0;
  const cost=key=>key[0]==='g'?gloves[+key[1]][3]:gear.prices[+key[2]];
  const coins=()=>2680-(morel?prices[1]:0)-(jade?prices[2]:0)-Array.from(purchases).reduce((n,k)=>n+cost(k),0);
- function record(paid,green,items=purchases,looks=equipped,glove=hand){
-  writeWallet(JSON.stringify({morel:paid,legacy,jade:green,items:[...items],looks,glove}))
+ function wallet(paid=morel,green=jade,items=purchases,looks=equipped,glove=hand){
+  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove}
  }
- try{
-  const saved=readWallet();
-  const raw=saved==='morel'||saved==='legacy'?{[saved]:true}:JSON.parse(saved||'{}');
+ function record(...args){writeWallet(JSON.stringify(wallet(...args)))}
+ function restoreWallet(raw,local=false){
+  purchases.clear();equipped.fill(0);hand=0;
   morel=raw?.morel===true;
-  legacy=legacy||raw?.legacy===true;
-  jade=jade||raw?.jade===true;
+  legacy=raw?.legacy===true||local&&!morel&&pref.skin===1;
+  jade=raw?.jade===true||local&&pref.skin===2;
   if(Array.isArray(raw?.items))for(const k of raw.items)
    if(typeof k==='string'&&/^(g[1-5]|s[0-2][3-5])$/.test(k))purchases.add(k);
-  const old=raw?.looks||JSON.parse(readLooks()||'[]');
+  const old=raw?.looks||(local?JSON.parse(readLooks()||'[]'):[]);
   for(let i=0;i<3;i++){
    const v=old?.[i];
    if(Number.isInteger(v)&&v>=0&&v<6&&(v<3||purchases.has('s'+i+v)))equipped[i]=v
   }
   if(Number.isInteger(raw?.glove)&&purchases.has('g'+raw.glove))hand=raw.glove;
+ }
+ try{
+  const saved=readWallet();
+  restoreWallet(saved==='morel'||saved==='legacy'?{[saved]:true}:JSON.parse(saved||'{}'),true)
  }catch(_){}
  function unlock(){
   if(page!=='shop'||tab!==0||!prices[item]||owned(item)||coins()<prices[item])return;
@@ -2131,9 +2137,13 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // Cabinet stores two poses per pair. Jade is in its own library.
  const roleOf=index=>index>=4?2:index%2;
  function figure(index,x,feet,h,flip=false,look=equipped[roleOf(index)],style=0,breathe=false,right=false,glove=right?0:hand){
-  const [,,sw,sh]=poses[index>=4?index===4?0:2:index],w=h*sw/sh;
+  const [,,sw,sh]=poses[index>=4?index===4?0:2:index];
+  // Use the same square GLB camera for originals, recolours and accessories.
+  const fitting=page==='shop'||page==='dress'||page==='select';
+  const w=fitting?h:h*sw/sh,role=roleOf(index);
+  const dye=fitting?gear.appearance(role,look*10+glove):paint(role,look,glove);
   c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
-  c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,paint(roleOf(index),look,glove),style,breathe,right);
+  c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,dye,style,breathe,right);
   c.restore()
  }
  function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false){
@@ -2528,7 +2538,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='daily')daily();
   else if(page==='profile')profile();
   else catalog(page==='shop');
-  const hints={shop:tab===3?'':'测试价  ·  使用本机金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
+  const hints={shop:tab===3?'':'测试价  ·  使用金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
   if(mitts())text(C,687,'拳套全角色通用  ·  属性仅训练与人机生效',23,ivory,ink,6);
   else if(costumes()&&!owned(browse))text(C,687,'可提前穿戴，角色需单独解锁',23,ivory,ink,6);
   else if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
@@ -2553,7 +2563,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   });
   c.restore()
  }
- return {palette,portrait,loadout,coins,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
+ return {palette,portrait,loadout,coins,wallet,restoreWallet,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
   entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home'}
 };
 })(frontModule);(function(module){// Original score "沸点". 24 kHz dry one-shots, shared by WeChat, WebKit and offline QA.
@@ -6392,7 +6402,7 @@ function tickQueue(ms){
 }
 const front=require('./front.js')({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,
  readWallet:()=>miniMode?platform.getStorageSync('pot2-role'):localStorage.getItem('pot2-role'),
- writeWallet:s=>miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
+ writeWallet:s=>syncSave?.dress?syncSave.dress(s):miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
  readLooks:()=>miniMode?platform.getStorageSync('pot2-outfits'):localStorage.getItem('pot2-outfits')
 });
 let resultPlayers=null;
@@ -7906,7 +7916,7 @@ if(miniMode&&platform.login&&platform.request){
   if(!match)return refreshBoard();
   const auth=rankAccess();
   if(auth&&!net)joinRank(auth)
- },0),!douyin)
+ },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);dirty=true}})
 }else if(!miniMode)refreshBoard();
 requestAnimationFrame(frame);
 

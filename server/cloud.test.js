@@ -39,6 +39,35 @@ test('WeChat login uses its own endpoint and existing save revision protocol',()
  assert.equal(requests[1].header.Authorization,'Bearer session')
 });
 
+const empty={morel:false,legacy:false,jade:false,items:[],looks:[0,0,0],glove:0};
+test('wardrobe merges purchases, serializes quick changes and isolates accounts',()=>{
+ const memory={},requests=[];
+ const wx={getStorageSync:k=>memory[k],setStorageSync:(k,v)=>memory[k]=v,
+  login:o=>o.success({code:'test'}),request:o=>requests.push(o)};
+ let w={...empty,items:['g1'],glove:1};
+ const login=(owner,wardrobe)=>{
+  const client=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true,
+   {read:()=>w,restore:value=>w=value});
+  respond(200,{token:'token',owner,wardrobe,save:{skin:0},revision:1});
+  return client
+ };
+ const respond=(statusCode,data)=>requests.shift().success({statusCode,data});
+ const sync=login('a',{revision:0,wallet:null});
+ assert.equal(requests[0].url,'https://test.invalid/cloud/wardrobe');
+ const first=requests[0].data.wallet;
+ sync.dress(JSON.stringify(w={...w,items:['g1','g5'],glove:5}));
+ assert.equal(requests.length,1);
+ respond(200,{revision:1,wallet:first});
+ assert.equal(requests[0].data.wallet.glove,5);
+ respond(409,{revision:2,wallet:{...empty,jade:true,items:['s25']}});
+ assert.deepEqual(requests[0].data.wallet.items,['g1','g5','s25']);
+ respond(200,{revision:3,wallet:requests[0].data.wallet});
+ assert.equal(w.jade,true);
+ const a={revision:4,wallet:{...w,looks:[0,0,5]}};
+ login('b',{revision:1,wallet:empty});assert.deepEqual(w,empty);
+ login('a',a);assert.deepEqual(w,a.wallet);
+ assert.equal(requests.length,0)
+});
 test('MySQL login, isolation, revisions, validation and arena storage',{skip:!process.env.TEST_MYSQL_PORT},async t=>{
  const store=await openStore({DB_NAME:'fightgame_test',DB_USER:'root',DB_PORT:process.env.TEST_MYSQL_PORT});
  const keys=new Map([['a',randomBytes(32)],['b',randomBytes(32)]]);
@@ -54,6 +83,20 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  assert.equal((await login('invalid')).status,401);
  const a=await login('a');
  assert.equal(a.revision,0);
+ assert.deepEqual(a.wardrobe,{revision:0,wallet:null});
+ const wallet={...empty,jade:true,items:['s25','g5'],glove:5,looks:[0,0,5]};
+ const wear=(revision,wallet)=>post('wardrobe',{revision,wallet},a.token);
+ assert.equal((await post('wardrobe',{revision:0,wallet})).status,401);
+ for(const bad of [{coins:3000},{items:[]},{glove:4},{looks:[3,0,5]},{items:['g5','s25','g5']}])
+  assert.equal((await wear(0,{...wallet,...bad})).status,400);
+ assert.equal((await wear(0,wallet)).revision,1);
+ assert.equal((await wear(0,empty)).status,409);
+ assert.deepEqual((await login('a')).wardrobe.wallet,wallet);
+ assert.equal((await login('b')).wardrobe.wallet,null);
+ const updated=await wear(1,empty);
+ assert.deepEqual(updated.wallet.items,wallet.items);
+ assert.equal(updated.wallet.jade,true);
+ assert.equal(updated.wallet.glove,0);
  const save={skin:0,level:2,played:3,wins:2,best:12,music:false};
  assert.equal((await post('save',{revision:0,save})).status,401);
  assert.equal((await post('save',{revision:0,save:{...save,wins:4}},a.token)).status,400);

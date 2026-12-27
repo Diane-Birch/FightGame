@@ -3197,7 +3197,7 @@ function tickQueue(ms){
 }
 const front=require('./front.js')({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,
  readWallet:()=>miniMode?platform.getStorageSync('pot2-role'):localStorage.getItem('pot2-role'),
- writeWallet:s=>miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
+ writeWallet:s=>syncSave?.dress?syncSave.dress(s):miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
  readLooks:()=>miniMode?platform.getStorageSync('pot2-outfits'):localStorage.getItem('pot2-outfits')
 });
 let resultPlayers=null;
@@ -4711,7 +4711,7 @@ if(miniMode&&platform.login&&platform.request){
   if(!match)return refreshBoard();
   const auth=rankAccess();
   if(auth&&!net)joinRank(auth)
- },0),!douyin)
+ },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);dirty=true}})
 }else if(!miniMode)refreshBoard();
 requestAnimationFrame(frame);
 
