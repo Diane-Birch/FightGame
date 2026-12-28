@@ -160,9 +160,24 @@ test('the third hit offers dodge, ordinary guard or a lift, but no attack interr
   if(id==='parry'){
    assert.equal(a.chi,charge+12);assert.equal(a.shield,100);assert.equal(b.knee,1);
    assert.equal(g.events.filter(e=>e.type==='deflect').length,1);
-   g.advance(1);assert(!b.knee&&!b.hit&&!a.atk&&a.liftCD);
+   g.advance(1);assert.equal(b.knee,1);
+   g.advance(.35);assert(!b.knee&&!b.hit&&!a.atk&&a.liftCD);
    g.input('parry');assert(!a.liftLock)
   }
+ }
+});
+test('either seat can execute on the last kneeling tick, but not after recovery',()=>{
+ for(const seat of [0,1])for(const ticks of [0,120,143,144]){
+  const g=field(),a=g.p[seat],b=g.p[1-seat];
+  g.deflect(b,a,{id:'upper'});
+  while(g.freeze)g.advance(STEP);
+  assert.equal(b.hit,1.2);
+  g.advance(ticks*STEP);
+  assert.equal(b.knee,ticks<144?1:0);
+  g.input('parry',seat);g.input('parry',seat);
+  g.advance(.7);
+  assert.equal(b.hp,MAX_HP-(ticks<144?18:0));
+  assert.equal(g.events.filter(e=>e.type==='impact'&&e.id==='execute').length,ticks<144?1:0)
  }
 });
 test('an early lift commits to the full hit, and does not deflect other moves',()=>{
@@ -182,9 +197,9 @@ test('an early lift commits to the full hit, and does not deflect other moves',(
  }
 });
 test('one kneel pays out one spinning kick, two lights, a heavy, or a full-meter special',()=>{
- for(const skin of [0,1,2])for(const id of ['parry','jab','heavy','super']){
+ for(const delay of [.1,1.25])for(const skin of [0,1,2])for(const id of ['parry','jab','heavy','super']){
   const g=incoming(0,'heavy'),[a,b]=g.p;a.skin=skin;a.chi=100;
-  press(g,'parry',.1);assert(b.knee);
+  press(g,'parry',delay);assert(b.knee);
   g.input(id);if(id==='jab')g.input('jab');
   for(let i=0;i<150&&b.knee;i++){
    g.advance(STEP);

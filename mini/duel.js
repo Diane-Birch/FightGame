@@ -4,7 +4,7 @@
 const {sin,cos,abs,min,max,hypot,atan2,exp,PI}=Math;
 const clip=(n,l,h)=>min(h,max(l,n)),R=4.42,MAX_HP=140,DASH=.285,STEP=1/120;
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
-const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=.82;
+const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
 // A kick is only reachable through a second button edge after a confirmed lift.
 const execution=[.22,.45,2.68,18,6.1,1.34,.34,.39];
 // Give takeoff another 80 ms without extending the full move.
@@ -93,7 +93,7 @@ class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
   this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
-  this.longThird=true;this.wideLift=true;
+  this.longThird=true;this.wideLift=true;this.longKneel=true;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
   this.p=[fighter(0,skin),fighter(1,skin===0?1:0)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
   this.winner=null;this.reason='';this.splash=false;this.after=0;this.acc=0;
@@ -101,6 +101,7 @@ class Duel{
   this.cpu=true;this.training=level===-1;this.practice=0;this.duration=60;this.fxTime=0;this.facePair();
  }
  get liftWindow(){return this.wideLift?LIFT:.11}
+ get kneelDuration(){return this.longKneel?KNEEL:.82}
  event(type,f,data={}){this.events.push({type,i:f.i,x:f.x,z:f.z,...data})}
  // One gate for both players. Rejected cues are discarded, never deferred.
  focus(seconds,kind='defense'){
@@ -138,7 +139,12 @@ class Duel{
   if(id==='parry'){
    if(!this.shieldLift||f.atk||f.dash||f.eat||f.guardLock)return;
    if(e.knee===1&&!f.hit){
-    if(!f.buffer)f.buffer={id:'execute',ttl:.22};
+    if(!f.buffer){
+     f.buffer={id:'execute',ttl:.22};
+     // Both seats can commit on the last kneeling tick, even when the
+     // opponent's motion runs first. act() covers the kick startup.
+     if(this.longKneel)e.hit=max(e.hit,2*STEP)
+    }
     return
    }
    // Never buffer a timed lift through stun, cooldown, or a dodge.
@@ -368,7 +374,7 @@ class Duel{
   // Respond only to visible actions. Each new windup gets one defensive roll,
   // not a fresh roll every 1/120 s. A baited response remains committed.
   const attack=e.atk,free=!f.hit&&!f.atk&&!f.dash&&!f.liftLock;
-  if(this.shieldLift&&e.knee===1&&!f.atk&&!f.buffer&&e.hit<.55){
+  if(this.shieldLift&&e.knee===1&&!f.atk&&!f.buffer&&e.hit<this.kneelDuration-.27){
    strike(f.chi===100&&hypot(e.x,e.z)>R-1.45?'super':'parry');return [0,0]
   }
   f.feints=max(0,f.feints-dt*.23);
@@ -532,6 +538,7 @@ class Duel{
    f.guardLock=max(0,f.guardLock-dt);
    if(!f.guardLock)f.shield=60
   }
+  if(this.longKneel&&f.knee===1&&f.hit<1e-8)f.hit=0;
   if(!f.hit)f.knee=0;
   this.act(f,e,mx,mz,defend||f.braced);
   f.guardHeld=!f.liftLock&&!f.eat&&(defend||f.braced)?f.guardHeld+dt:0;
@@ -593,7 +600,7 @@ class Duel{
   // No retaliatory hit, damage, or automatic follow-up. The original
   // attacker stays in reach until the punish or the timeout.
   f.atk=f.buffer=null;f.combo=f.chain=f.perfect=f.braced=f.guardTap=f.plan=0;
-  f.hit=KNEEL;f.knee=1;f.vx=f.vz=f.vy=f.y=0;f.impact=null;
+  f.hit=this.kneelDuration;f.knee=1;f.vx=f.vz=f.vy=f.y=0;f.impact=null;
   e.liftWin=true;e.liftLock=LIFT_RECOVER;e.chi=min(100,e.chi+12);
   if(this.practice===3&&!e.i)this.report.perfect++;
   e.vx=e.vz=0;this.freeze=max(this.freeze,.09);
@@ -834,12 +841,13 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,wideLift=longThird){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,wideLift=longThird,longKneel=wideLift){
   super(skins[0]);
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
   this.longThird=this.shieldLift&&longThird;
   this.wideLift=this.longThird&&wideLift;
+  this.longKneel=this.wideLift&&longKneel;
   if(!paced){
    this.paced=false;this.maxHp=125;this.dashSpan=classicDash;
    for(const f of this.p){f.hp=f.trail=this.maxHp;f.dashCooldown=.85}

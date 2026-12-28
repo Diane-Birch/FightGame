@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL}=require('./duel.js');
+const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD}=require('./duel.js');
 const gear=require('./gear.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -739,8 +739,9 @@ function punishPose(f,pose,root,scale){
  const {x,y,z,dir,atk:a}=f,hand=sin(dir)<0?-1:1;
  const base=mat(x,y,z,dir,0,0,scale,scale,scale);
  if(f.knee){
-  const bend=smooth(0,.14,KNEEL-f.hit)*(duel.p[1-f.i].atk?.punish?1:smooth(0,.12,f.hit));
-  const drop=sin(PI*smooth(0,.21,KNEEL-f.hit));
+  const age=duel.kneelDuration-f.hit;
+  const bend=smooth(0,.14,age)*(duel.p[1-f.i].atk?.punish?1:smooth(0,.12,f.hit));
+  const drop=sin(PI*smooth(0,.21,age));
   pose.Torso=mat(0,-.27*bend,-.06*bend,hand*.18*bend,-.18*hand*bend,.44*bend-.24*drop,1,1-.12*bend,1);
   pose.Cap=mat(0,-.046*bend,0,0,-.08*hand*bend,.12*bend+.15*drop);
   pose.Eyes=mat(0,0,0,0,0,0,1,1-.9*bend,1);
@@ -3058,8 +3059,8 @@ function connectArena(type,auth){
  socket.onclose=socket.onerror=fail;
  socket.onopen=()=>{
   if(net!==session)return;
-  // p=2 negotiates the wider parry and flying kick within the 256-byte join limit.
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?2:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
+  // Keep the parry version in one digit within the 256-byte join limit.
+  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?3:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
   if(net!==session)return;
@@ -3099,7 +3100,7 @@ function receiveArena(m){
    if(net.ranked)front.reset();
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p===2);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p===2||m.p===3,m.p===3);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3898,7 +3899,7 @@ function pad(){
    if(!reduced)star(x+(r-5)*cos(end),y+(r-5)*sin(end),7,cream)
   }
   if(lift&&(cooling||execute)){
-   const k=sat(execute?target.hit/KNEEL:1-f.liftCD/LIFT_CD);
+   const k=sat(execute?target.hit/duel.kneelDuration:1-f.liftCD/LIFT_CD);
    c.beginPath();c.arc(x,y,r-3,-PI/2,T*k-PI/2);c.lineWidth=5;c.strokeStyle=execute?'#fff88c':'#75fff6';c.stroke()
   }
   if(!editor&&(id==='super'||id==='dash')){
