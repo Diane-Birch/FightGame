@@ -170,9 +170,10 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   const back=()=>press(69,56,'排位赛');
   if(mobileRank){
    press(1030,270,'开始匹配');press(1008,633,'取消匹配');
-   socket.open();assert.equal(socket.messages[0].type,'rank');assert.equal(socket.messages[0].token,'test-session');
-   if(host==='wx')assert.equal(socket.messages[0].p,4);
-   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4}:{};
+   socket.open();
+   const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
+   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5});assert.equal(rank.p,4)}
+   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5}:{};
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
    advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
    if(host==='wx'){
@@ -200,14 +201,15 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    for(let i=1;i<=6;i++)press(480,308,'加入房间');
    if(mobileRank){
     press(640,623,'连 接 中');socket.open();
-    assert.equal(socket.messages[0].type,'join');assert.equal(socket.messages[0].code,'111111');
+    assert.deepEqual(socket.messages[0],{type:'rules',p:5});
+    assert.equal(socket.messages[1].type,'join');assert.equal(socket.messages[1].code,'111111');
     socket.receive({type:'missing'});advance();seen('房间不存在、已满或已关闭')
    }
    press(480,536,'创建房间');
    if(mobileRank){
     let share;
     ctx.wx.shareAppMessage=e=>share=e;
-    press(308,590,'连 接 中');socket.open();assert.equal(socket.messages[0].type,'create');
+    press(308,590,'连 接 中');socket.open();assert.equal(socket.messages[1].type,'create');
     socket.receive({type:'room',code:'123456'});advance();seen('邀请好友');
     press(640,665,'房间号');assert.equal(share.query,'room=123456');
     press(106,57,'创建房间')
@@ -264,6 +266,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   advance(11);seen('处决');seen('弹反！');
   if(!bad){touch('Move',937,511);touch('End',937,511)}
   assert.equal(pulses,1);advance(62);seen('处决');tap(937,585);advance(22);
+  assert(!labels.has('旋踢处决  −18'));advance(6);
   seen('旋踢处决  −18');advance(44);assert.equal(pulses,1);
   tap(640,69);advance();seen('木桩');
   touch('Start',937,585);advance(12);seen('破');tap(1179,592);touch('End',937,585);

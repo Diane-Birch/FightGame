@@ -16,7 +16,7 @@ test('old rounds preserve HP, guard healing, jab timing and dodge timing in pred
  game.frame([[...still,'jab'],still]);assert.equal(game.p[0].atk.m[0],.096)
 });
 test('both seats replay a confirmed lift, snapshot and optional kick, legacy rooms ignore it',()=>{
- for(const seat of [0,1])for(const [modern,delayed,rules] of [[true,true,4],[true,true,3],[true,true,2],[true,true,1],[true,false,1],[false,false,1]]){
+ for(const seat of [0,1])for(const [modern,delayed,rules] of [[true,true,5],[true,true,4],[true,true,3],[true,true,2],[true,true,1],[true,false,1],[false,false,1]]){
   const wide=rules>=2,long=rules>=3;
   const create=()=>new Arena([2,1],19,true,true,true,true,modern,delayed,rules);
   const server=create(),client=create(),play=new Netplay(client,seat,true);
@@ -36,10 +36,31 @@ test('both seats replay a confirmed lift, snapshot and optional kick, legacy roo
    server.frame(pair);play.receive(pair);play.advance(2*STEP,still,33);
    assert.deepEqual(plain(client),plain(server));
    if(t===55){assert.equal(server.p[1-seat].knee,modern?1:0);play.sync(plain(server))}
-   if(modern&&t===kick+7)assert.deepEqual(server.p[seat].atk.m.slice(0,2),wide?[.30,.37]:[.22,.45])
+   if(modern&&t===kick+7)assert.deepEqual(server.p[seat].atk.m.slice(0,2),rules>=5?[.39,.43]:wide?[.30,.37]:[.22,.45])
   }
   assert.equal(server.p[1-seat].hp,modern?122:140);
   assert.equal(server.p[seat].hp,modern?125:112)
+ }
+});
+test('either seat can lift an immediate dodge counter after a sync only in v5 rooms',()=>{
+ for(const seat of [0,1])for(const rules of [4,5]){
+  const create=()=>new Arena([2,1],19,true,true,true,true,true,true,rules);
+  const server=create(),client=create(),play=new Netplay(client,seat,true);
+  for(const g of [server,client]){
+   g.p[0].x=-.95;g.p[1].x=.95;g.p[0].z=g.p[1].z=0
+  }
+  for(let t=0;t<60;t++){
+   const pair=[still,still];
+   if(t===0){pair[seat]=[...still,'jab'];pair[1-seat]=[seat?1:-1,0,false,'dash']}
+   if(t===9)pair[1-seat]=[...still,'heavy'];
+   if(t===11)pair[seat]=[0,0,true,'guard'];
+   if(t===12){play.press('parry',still);pair[seat]=[...still,'parry']}
+   server.frame(pair);play.receive(pair);play.advance(2*STEP,still,33);
+   if(t===10){assert(server.p[1-seat].atk.dodgeCounter);play.sync(plain(server))}
+   assert.deepEqual(plain(client),plain(server))
+  }
+  assert.equal(server.p[1-seat].knee,rules===5?1:0);
+  assert.equal(server.p[seat].hp,rules===5?140:124)
  }
 });
 test('both seats agree on perfect dodge inputs in new and mixed rooms',()=>{

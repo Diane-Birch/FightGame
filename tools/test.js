@@ -37,6 +37,51 @@ test('perfect dodge heavy is instant to select, cannot charge, and expires norma
   if(!expired){g.advance(.11);g.input('charge');assert(!a.atk.charged);g.advance(.4);assert.equal(b.hp,MAX_HP-16)}
  }
 });
+test('a perfect dodge counter can be lifted during the evaded strike recovery, with an optional kick',()=>{
+ for(const skin of [0,1,2])for(const focus of [false,true])for(const axis of [[1,0],[0,1]]){
+  const g=field(),[a,b]=g.p;a.skin=skin;g.focusEnabled=focus;
+  g.input('jab',1);g.input('jab',1);press(g,'dash',.126,0,axis);
+  assert(a.perfect&&b.atk.evaded);
+  press(g,'heavy',.04);assert(a.atk.dodgeCounter&&b.atk);
+  g.tapGuard(1);press(g,'parry',.55,1);
+  assert.equal(a.knee,1);assert.equal(b.hp,MAX_HP);assert.equal(b.shield,100);
+  assert.equal(b.chi,12);assert(!b.atk&&!b.buffer);
+  assert.equal(g.events.filter(e=>e.type==='deflect'&&e.id==='counter').length,1);
+  g.input('parry',1);g.advance(46*STEP);assert.equal(a.hp,MAX_HP);
+  g.advance(STEP);assert.equal(a.hp,MAX_HP-18);assert.equal(a.impact.id,'execute')
+ }
+});
+test('expert CPU gets one chance to lift a visible dodge counter, no guaranteed answer',()=>{
+ for(const n of [.01,.18])for(const level of [1,2]){
+  const g=field(),[a,b]=g.p;g.focusEnabled=false;g.level=level;g.rand=()=>n;
+  g.input('jab',1);press(g,'dash',.126,0,[1,0]);
+  g.cpu=true;press(g,'heavy',.21);
+  const lifted=level===2&&n===.01;
+  assert.equal(a.knee,lifted?1:0);assert.equal(b.hp,lifted?MAX_HP:MAX_HP-16)
+ }
+});
+test('lift does not cancel a normal miss, a hit, cooldown or a shield break',()=>{
+ for(const d of [1.92,5]){
+  const g=field();press(g,'jab',.16);g.input('parry');
+  assert(g.p[0].atk&&!g.p[0].liftCD)
+ }
+ for(const lock of ['liftCD','guardLock']){
+  const g=field(),[a,b]=g.p;
+  g.input('jab',1);press(g,'dash',.126,0,[1,0]);b[lock]=.8;
+  press(g,'heavy',.04);g.input('parry',1);
+  assert(b.atk&&!b.liftLock);g.advance(.4);assert.equal(b.hp,MAX_HP-16);assert(!a.knee)
+ }
+});
+test('lifting a dodge bait risks the normal jab, and perfect guard replies are not dodge counters',()=>{
+ const bait=field();bait.input('jab',1);press(bait,'dash',.126,0,[1,0]);
+ bait.input('parry',1);assert(bait.p[1].liftLock);press(bait,'jab',.45);
+ assert.equal(bait.p[1].hp,MAX_HP-7);assert(!bait.p[0].knee);
+ for(const id of ['jab','heavy']){
+  const g=field(),[a,b]=g.p;a.perfect=.5;a.parried=true;
+  press(g,id,.05);assert(a.atk.reply&&!a.atk.dodgeCounter);
+  press(g,'parry',.25,1);assert(!a.knee&&b.hp<MAX_HP)
+ }
+});
 test('normal dodge retains rapid follow-ups, but a miss cancels the chain',()=>{
  for(const twice of [false,true])for(const miss of [false,true]){
   const g=field(miss?6:1.92);

@@ -146,6 +146,10 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
   function handle(p,msg,now) {
     if(!msg || typeof msg!=='object')return;
     if(msg.type==='ping')return send(p,{type:'pong'});
+    if(msg.type==='rules'){
+      if(!p.match&&Number.isInteger(msg.p)&&msg.p>=5&&msg.p<=PARRY_RULES)p.offeredRules=msg.p;
+      return;
+    }
     const m=p.match;
     if(m) {
       if(!p.id&&msg.type==='again'&&m.phase==='done'){
@@ -169,6 +173,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     p.shieldLift=p.dodgeChoice&&msg.shieldLift===true;
     p.longThird=p.shieldLift&&msg.windup===1;
     p.parryRules=Number.isInteger(msg.p)&&msg.p>=1&&msg.p<=PARRY_RULES?msg.p:1;
+    if(p.parryRules===4&&p.offeredRules)p.parryRules=p.offeredRules;
     p.roster=msg.roster===3?3:2;
     if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;

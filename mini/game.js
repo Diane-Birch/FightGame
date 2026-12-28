@@ -729,11 +729,14 @@ const finishJoints=[new Float32Array(3),new Float32Array(3)];
 // Keep the jump in the rig. The feet and their light trail follow the same
 // arc while the fighter's simulation and floor shadow stay on the ring.
 function kickMotion(a){
- const hit=a.m[0],after=a.age-hit,phase=sat((a.age-.05)/(hit+.14));
- const air=4*phase*(1-phase),turn=smooth(.035,hit,a.age);
- const extend=smooth(.56,1,a.age/hit)*(1-smooth(.025,.19,after));
- const squat=sin(PI*sat(a.age/.06))+.86*sin(PI*sat((after-.16)/.18));
- return {air,turn,extend,squat,after}
+ // Retarget the spin and landing separately so the foot peaks at contact.
+ const slow=a.m[0]>.30,hit=slow?.30:a.m[0];
+ const age=slow?min(a.age/a.m[0],1)*hit+max(0,a.age-a.m[0])*.37/a.m[1]:a.age;
+ const after=age-hit,phase=sat((age-.05)/(hit+.14));
+ const air=4*phase*(1-phase),turn=smooth(.035,hit,age);
+ const extend=smooth(.56,1,age/hit)*(1-smooth(.025,.19,after));
+ const squat=sin(PI*sat(age/.06))+.86*sin(PI*sat((after-.16)/.18));
+ return {air,turn,extend,squat,after,age}
 }
 function punishPose(f,pose,root,scale){
  const {x,y,z,dir,atk:a}=f,hand=sin(dir)<0?-1:1;
@@ -3072,8 +3075,10 @@ function connectArena(type,auth){
  socket.onclose=socket.onerror=fail;
  socket.onopen=()=>{
   if(net!==session)return;
-  // Keep the parry version in one digit within the 256-byte join limit.
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?PARRY_RULES:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
+  // A full join uses all 256 bytes. Old servers ignore the announcement
+  // and would downgrade an unknown join version to the first ruleset.
+  if(wechat)sendNet({type:'rules',p:PARRY_RULES});
+  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
   if(net!==session)return;
@@ -3459,7 +3464,7 @@ function help(){
   ['锅沿','蒸汽救场','体力超过 35 可弹回一次，奥义无视救场'],
   ['胜负','三局两胜','落锅或体力耗尽算负，超时比剩余体力']
  ];
- if(wechat)lines.push(['弹反','防键上滑','接第三击，再点处决或改接拳、重、绝']);
+ if(wechat)lines.push(['弹反','防键上滑','接第三击或闪避反击，再点处决或改接拳']);
  lines.forEach(([a,b,d],i)=>{let y=170+i*(wechat?36:40);
   if(mobile&&i<10)b=['左摇杆','拳 × 3','拳 · 拳 · 重','重','方向 + 闪','按住防','绝','松开防御恢复','蒸汽救场','三局两胜'][i];
   text(C-363,y,a,22,gold,null,0,'left');text(C-250,y,b,20,'#9deee2',null,0,'left');text(C-65,y,d,19,cream,null,0,'left')
@@ -4178,7 +4183,7 @@ function finishWake(f){
  c.restore()
 }
 function kickWake(f,x,y,k){
- const {age}=f.atk,{air,turn,after,extend}=kickMotion(f.atk);
+ const {age,air,turn,after,extend}=kickMotion(f.atk);
  const land=after>=.19,t=(land?after-.19:age-.05)/.18;
  if(t>0&&t<1&&!reduced){
   c.save();c.globalAlpha=.84*(1-t);
@@ -4628,8 +4633,7 @@ function resolveGuardSwipe(id,x,y){
   if(!(up>=g.threshold&&abs(x-g.x)<up*.85))return;
   // One gesture per touch. A failed lift cannot turn back into a held guard.
   delete swipes[id];
-  const f=own();
-  if(!duel.shieldLift||f.liftCD||f.guardLock||f.liftLock||f.atk||f.dash||f.eat||f.knee||f.hit&&f.impact?.id!=='hook')return;
+  if(!duel.canLift(own().i))return;
   fingers[id]='parry';
   if(g.tap&&taps[taps.length-1]===g.tap)taps.pop();
   action('parry');return

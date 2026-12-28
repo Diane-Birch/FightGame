@@ -5,11 +5,12 @@ const {sin,cos,abs,min,max,hypot,atan2,exp,PI}=Math;
 const clip=(n,l,h)=>min(h,max(l,n)),R=4.42,MAX_HP=140,DASH=.285,STEP=1/120;
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
 const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
-const PARRY_RULES=4,HOOK_STUN=.50;
+const PARRY_RULES=5,HOOK_STUN=.50;
 // A kick is only reachable through a second button edge after a confirmed lift.
 const execution=[.22,.45,2.68,18,6.1,1.34,.34,.39];
 // Give takeoff another 80 ms without extending the full move.
 const flyingKick=[.30,.37,...execution.slice(2)];
+const slowKick=[.39,.43,...execution.slice(2)];
 function ender(id){return id==='upper'||id==='fin'}
 function defenseOpen(f){
  // Keep the original 180 ms before defensive cancels, even with longer stun.
@@ -140,12 +141,23 @@ class Duel{
  }
  get chainBuffer(){return this.comboV2?CHAIN_BUFFER:this.paced?.305:.245}
  get chainWindow(){return this.comboV2?CHAIN_WINDOW:this.comboRules?.6:.595}
+ liftable(a){
+  return this.shieldLift&&(ender(a.id)||this.parryRules>=5&&a.dodgeCounter)
+ }
+ canLift(i){
+  const f=this.p[i],e=this.p[1-i];
+  if(!this.shieldLift||f.dash||f.eat||f.guardLock||f.liftCD||f.liftLock||f.knee||f.hit&&f.impact?.id!=='hook')return false;
+  // An immediate dodge counter lands before the missed punch has recovered.
+  // Only that evaded strike can be committed to a lift, including a baited one.
+  return !f.atk||!!(this.parryRules>=5&&f.atk.evaded&&
+   (e.perfect&&!e.parried||e.atk?.dodgeCounter&&!e.atk.fired))
+ }
  input(id,i=0,axis=null,guarded=false){
   if(this.winner!==null)return;
   const f=this.p[i],e=this.p[1-i];
   if(id==='parry'){
-   if(!this.shieldLift||f.atk||f.dash||f.eat||f.guardLock)return;
-   if(e.knee===1&&!f.hit){
+   if(!this.shieldLift||f.dash||f.eat||f.guardLock)return;
+   if(e.knee===1&&!f.hit&&!f.atk){
     if(!f.buffer){
      f.buffer={id:'execute',ttl:.22};
      // Both seats can commit on the last kneeling tick, even when the
@@ -155,7 +167,8 @@ class Duel{
     return
    }
    // Never buffer a timed lift through stun, cooldown, or a dodge.
-   if(f.liftCD||f.liftLock||f.hit&&f.impact?.id!=='hook'||f.knee)return;
+   if(!this.canLift(i))return;
+   if(f.atk){f.atk=null;f.iframes=0}
    f.liftCD=LIFT_CD;f.liftLock=this.liftWindow+LIFT_MISS;f.liftWin=false;
    f.hit=f.chain=f.perfect=f.guard=f.guardTap=f.guardHeld=f.braced=f.dashWindow=0;
    f.buffer=null;this.event('lift',f);return
@@ -383,6 +396,7 @@ class Duel{
   // Respond only to visible actions. Each new windup gets one defensive roll,
   // not a fresh roll every 1/120 s. A baited response remains committed.
   const attack=e.atk,free=!f.hit&&!f.atk&&!f.dash&&!f.liftLock;
+  const liftOnly=f.atk?.evaded&&attack?.dodgeCounter&&this.canLift(f.i);
   if(this.shieldLift&&e.knee===1&&!f.atk&&!f.buffer&&e.hit<this.kneelDuration-.27){
    strike(f.chi===100&&hypot(e.x,e.z)>R-1.45?'super':'parry');return [0,0]
   }
@@ -403,16 +417,16 @@ class Duel{
   }else if(level&&f.perfect>0&&!f.hit&&!f.atk&&d<3.20&&
            f.perfect<(level===2?.665:.56)&&!f.buffer){
    strike(this.dodgeChoice&&!f.parried?'heavy':'jab');f.ai=.5;f.braced=0
-  }else if((free||this.shieldLift&&defenseOpen(f))&&level&&attack&&!f.observed&&!attack.fired&&d<2.8&&
+  }else if((free||liftOnly||this.shieldLift&&defenseOpen(f))&&level&&attack&&!f.observed&&!attack.fired&&d<2.8&&
        attack.age>=(level===2?.12:.15)&&attack.m[0]-attack.age<(this.longThird&&this.shieldLift&&ender(attack.id)?.10:.127)){
    f.observed=true;
    const n=this.rand(),unblockable=attack.m[3]>=20;
-   if(this.shieldLift&&ender(attack.id)&&!f.liftCD&&!f.guardLock&&n<.07*level){
+   if(this.liftable(attack)&&this.canLift(f.i)&&n<.07*level){
     strike('parry');f.ai=.45
-   }else if(!f.cd&&n<(unblockable?.34:.16)*level){
+   }else if(!liftOnly&&!f.cd&&n<(unblockable?.34:.16)*level){
     const lateral=f.x*v-f.z*u;
     this.input('dash',1);side=abs(lateral)>.45?Math.sign(lateral):f.orbit;forward=danger?.35:0;f.ai=.31
-   }else if(!unblockable&&n<.32*level+.12){
+   }else if(!liftOnly&&!unblockable&&n<.32*level+.12){
     f.braced=.275;f.ai=.32
    }
   }else if(f.ai<=0&&free){
@@ -506,7 +520,7 @@ class Duel{
   }
   f.dir=dir;
   f.dashWindow=0;
-  const m=id==='execute'?(this.wideLift?flyingKick:execution):(this.paced?moves:classicMoves)[id];
+  const m=id==='execute'?(this.parryRules>=5?slowKick:this.wideLift?flyingKick:execution):(this.paced?moves:classicMoves)[id];
   f.atk={id,age:0,m,dir,fired:false,connected:false,boost:f.perfect>0&&(!dodge||b.id!=='jab')};
   // A choice made before the deadline covers startup, not an extra combo.
   if(e.knee===1||e.knee===2&&id==='hook'){
@@ -603,7 +617,8 @@ class Duel{
    shot.before>marks.tooth&&e.hp<=marks.tooth?'tooth':'';
   if(moment&&!e[moment]){e[moment]=true;this.event('detail',f,{moment,shot:{...shot,after:e.hp}})}
  }
- rewardDodge(f){
+ rewardDodge(f,a){
+  if(this.shieldLift&&this.parryRules>=5)a.evaded=true;
   f.parried=false;f.chi=min(100,f.chi+24);f.perfect=.77;this.focus(.23);this.event('perfect',f,{dodge:true})
  }
  deflect(f,e,a){
@@ -627,7 +642,7 @@ class Duel{
    const sx=e.dashX-f.x,sz=e.dashZ-f.z,sd=hypot(sx,sz);
    if(e.dash&&!e.perfect&&sd>0&&sd<=m[2]&&
       sx*sin(a.dir)+sz*cos(a.dir)>=sd*cos(m[5])){
-    this.rewardDodge(e);return
+    this.rewardDodge(e,a);return
    }
    if(this.training&&!f.i){
     a.offAxis=cosDist<cos(m[5]);
@@ -637,12 +652,12 @@ class Duel{
   }
   // A live dash is untouchable on every physics tick, including both edges.
   if(e.dash||e.iframes){
-   if(e.dash&&!e.perfect)this.rewardDodge(e)
+   if(e.dash&&!e.perfect)this.rewardDodge(e,a)
    return;
   }
   const final=this.shieldLift&&ender(a.id);
   if(final&&e.impact?.third){e.hit=0;e.impact=null}
-  if(final&&!e.liftWin&&e.liftLock>LIFT_MISS){this.deflect(f,e,a);return}
+  if(!e.liftWin&&e.liftLock>LIFT_MISS&&this.liftable(a)){this.deflect(f,e,a);return}
   const blockable=this.comboRules?m[3]<=17||a.charged:m[3]<20;
   if(e.guard&&blockable&&(-rx*sin(e.dir)-rz*cos(e.dir))/d>.1){
    const parry=e.guard<(this.comboRules?.16:.138);

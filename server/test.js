@@ -95,10 +95,12 @@ test('round uses the slower tempo only when both clients support it',async t=>{
 test('mixed rooms use the lower parry rules version for both seats',async t=>{
   const connect=await fixture(t);
   const rules={comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1};
-  for(const p of [2,3]){
+  for(const p of [2,3,4,5]){
     const a=await connect(),b=await connect();
-    a.send('create',{...rules,p});
+    if(p===5)a.send('rules',{p});
+    a.send('create',{...rules,p:Math.min(4,p)});
     const {code}=await a.read('room');
+    b.send('rules',{p:5});
     b.send('join',{code,...rules,p:4});
     for(const peer of [a,b])assert.equal((await peer.read('round')).p,p)
   }
@@ -247,12 +249,14 @@ test('WeChat: authenticated private rooms, invitation, separate accounts and no 
     assert.equal(res.status,status);await res.json()
   }
   const rules={skin:2,roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4};
+  a.send('rules',{p:5});
   a.send('create',{token,...rules});const {code}=await a.read('room');
   b.send('join',{token,code});await b.read('missing');
+  b.send('rules',{p:5});
   b.send('join',{token:await login('player2'),code,...rules});
   for(const peer of [a,b]){
     const round=await peer.read('round');
-    assert.equal(round.shieldLift,true);assert.equal(round.windup,1);assert.equal(round.p,4)
+    assert.equal(round.shieldLift,true);assert.equal(round.windup,1);assert.equal(round.p,5)
   }
   await a.read('go');a.send('input',{x:0,z:0,g:false,a:'parry'});
   let received=false;
