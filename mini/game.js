@@ -2822,7 +2822,7 @@ function event(e){
   [1,1.25,1.5,2].slice(0,e.k===6?4:2).forEach((r,j)=>note(base*r,base*r*1.03,.223,.068,'sine',.074+j*.067));return
  }
  if(duel.training&&e.type==='block'&&e.i===1){
-  const advice=e.parry?'被精准格挡  ·  稍等再破防':'护盾 '+Math.ceil(e.durability)+'  ·  '+(mobile?'按住防再上滑破防':'按住 U 再按 J 破防');
+  const advice=e.parry?'被精准格挡  ·  稍等再破防':'护盾 '+Math.ceil(e.durability)+'  ·  '+(wechat?'按住防再按拳破防':mobile?'按住防再上滑破防':'按住 U 再按 J 破防');
   drill={total:0,label:moveLabel+'被挡  ·  伤害 '+e.dealt+'  ·  '+advice,until:now+2}
  }
  if(duel.training&&e.i===0){
@@ -3453,13 +3453,13 @@ function help(){
   ['专属','J · J · K','两拳命中后按重 · '+finishNames[pref.skin]],
   ['重拳','K','点按出拳，长按蓄力自动出拳破防'],
   ['闪避','方向 + L','亮圈可二闪，精准闪避后按重反击'],
-  ['格挡','按住 U','按住防再按拳，触屏也可按防后上滑'],
+  ['格挡','按住 U',wechat?'按住防再按拳破防':'按住防再按拳，触屏也可按防后上滑'],
   ['奥义','I','脚下金格从正前方亮起，满圈可放'],
   ['护盾','松开防御恢复','精准格挡后按拳追击，按重击退'],
   ['锅沿','蒸汽救场','体力超过 35 可弹回一次，奥义无视救场'],
   ['胜负','三局两胜','落锅或体力耗尽算负，超时比剩余体力']
  ];
- if(wechat)lines.push(['弹反','点弹，再点处决','接第三击，可改接两拳、重拳或奥义']);
+ if(wechat)lines.push(['弹反','防键上滑','接第三击，再点处决或改接拳、重、绝']);
  lines.forEach(([a,b,d],i)=>{let y=170+i*(wechat?36:40);
   if(mobile&&i<10)b=['左摇杆','拳 × 3','拳 · 拳 · 重','重','方向 + 闪','按住防','绝','松开防御恢复','蒸汽救场','三局两胜'][i];
   text(C-363,y,a,22,gold,null,0,'left');text(C-250,y,b,20,'#9deee2',null,0,'left');text(C-65,y,d,19,cream,null,0,'left')
@@ -3646,10 +3646,6 @@ const padDefs=[
  ['super','绝','I',-265,493,47],['guard','防','U',-343,585,44]
 ];
 const padNames=['移动轮盘','轻拳','重拳','闪避','奥义','防御'];
-if(wechat){
- for(const p of padDefs.slice(1)){p[3]+=16;p[4]-=36}
- padDefs.push(['parry','弹','',-393,628,45]);padNames.push('弹反')
-}
 function boundButton(p){
  const pad=p.r+16;
  p.x=clamp(p.x,pad,W-pad);p.y=clamp(p.y,154+pad,H-pad)
@@ -3685,14 +3681,17 @@ function arrange(items,priority=0){
 }
 function readPad(data){
  const width=data&&Number.isFinite(data.width)&&data.width>=1280&&data.width<=1692?data.width:W;
+ // Undo only the previous six-button preset, preserving custom layouts.
+ const shifted=wechat&&data?.parry&&padDefs.slice(1).every(([id,,,x,y])=>{
+  const a=data[id];return a?.[0]===width+x+16&&a[1]===y-36&&a[2]===1
+ });
  return arrange(padDefs.map(([id,tag,key,x,y,r])=>{
-  const a=data&&data[id];
+  const a=data&&(!shifted||id==='stick')&&data[id];
   if(Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)){
    const left=a[0],right=width-left;
    x=left<390?left:right<390?W-right:390+(left-390)*(W-780)/(width-780);
    y=a[1];r*=clamp(a[2],.65,1.5)
-  }else if(id==='parry'&&data?.stick?.[0]>width/2)x=-x;
-  else if(x<0)x+=W;
+  }else if(x<0)x+=W;
   return {id,tag,key,x,y,r}
  }))
 }
@@ -3764,7 +3763,6 @@ function editPointer(id,x,y,kind){
 function closestPad(items,x,y){
  let index=-1,nearest=Infinity;
  items.forEach((p,i)=>{
-  if(!editor&&p.id==='parry'&&!duel.shieldLift)return;
   const d=hypot(x-p.x,y-p.y)-p.r;
   if(d<=10&&d<nearest){nearest=d;index=i}
  });
@@ -3849,6 +3847,9 @@ function finishEmblem(skin,x,y,r){
  }
  c.restore()
 }
+function canExecute(f){
+ return duel.shieldLift&&duel.p[1-f.i].knee===1&&!f.atk&&!f.dash&&!f.eat&&!f.hit&&!f.guardLock
+}
 function pad(){
  const items=currentPad(),base=items[0],j=stick||base;
  c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
@@ -3859,10 +3860,8 @@ function pad(){
  const f=own();
  for(let i=1;i<items.length;i++){
   const {id,tag,key,x,y}=items[i];
-  const lift=id==='parry';
-  if(lift&&!editor&&!duel.shieldLift)continue;
-  const target=duel.p[1-f.i];
-  const execute=lift&&!editor&&target.knee===1&&!f.atk&&!f.dash&&!f.eat;
+  const lift=!editor&&id==='guard'&&duel.shieldLift;
+  const execute=lift&&canExecute(f);
   const pursuit=!editor&&duel.dodgeChoice&&f.perfect>0&&!f.parried&&id==='heavy';
   const follow=!editor&&id==='dash'&&f.dashWindow>0;
   const chain=!editor&&duel.comboRules&&!f.perfect&&!f.hit&&!f.dash&&f.chainTime>0;
@@ -3877,22 +3876,16 @@ function pad(){
   }
   const ready=id==='super'&&(editor||f.chi>=100);
   const down=Object.values(fingers).includes(id)||net?.pressed?.[id]>now;
-  const cooling=!editor&&(lift?!execute&&f.liftCD>0:id==='dash'&&!follow&&f.cd>0&&(f.secondDash||net?.coolUntil>now));
+  const cooling=!editor&&id==='dash'&&!follow&&f.cd>0&&(f.secondDash||net?.coolUntil>now);
   const dark=id==='super'&&!ready;
   if(ready&&!editor)circle(c,x,y,r+11+5*sin(now*9),'#ffbf418a');
-  const prompt=execute?'处决':follow?'二闪':pursuit?'反':!editor&&(id==='guard'||lift)&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
-  const sub=cooling?(Math.ceil((lift?f.liftCD:f.cd)*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
+  const prompt=execute?'处决':follow?'二闪':pursuit?'反':!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
+  const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
   cachedArt(id,[x,y,r,ready,prompt,sub,finish?f.skin:-1].join(),()=>{
    circle(c,x,y+4,r+3,'#42212aec');circle(c,x,y,r+1,ready?'#fff6aa':'#ffecafed');
-   if(lift){
-    circle(c,x,y,r-3,grad(y-r,2*r,...(execute?['#ffc328','#d13a17','#851325']:cooling?['#44616c','#263145']:['#26c9b9','#106779','#163050'])));
-    if(!cooling){
-     const tint=execute?'#fff39f':'#98fff2';
-     for(const s of [-1,1])line([[x,y-r*.79],[x+s*r*.63,y-r*.51],[x+s*r*.52,y+r*.35],[x,y+r*.78]],tint,2.5);
-     star(x,y-r*.69,r*.14,cream,4)
-    }
-    text(x,y-(cooling?7:0),prompt||tag,r*(execute?.54:.68),cream,ink,4);
-    if(sub)text(x,y+r*.48,sub,r*.37,'#9bf6ed');
+   if(execute){
+    circle(c,x,y,r-3,grad(y-r,2*r,'#ffc328','#d13a17','#851325'));
+    text(x,y,prompt,r*.54,cream,ink,4);
     return
    }
    if(finish){
@@ -3911,8 +3904,8 @@ function pad(){
    c.beginPath();c.arc(x,y,r-5,-PI/2,end);c.lineWidth=5;c.strokeStyle=hint;c.stroke();
    if(!reduced)star(x+(r-5)*cos(end),y+(r-5)*sin(end),7,cream)
   }
-  if(lift&&(cooling||execute)){
-   const k=sat(execute?target.hit/duel.kneelDuration:1-f.liftCD/LIFT_CD);
+  if(lift&&(f.liftCD>0||execute)){
+   const k=sat(execute?duel.p[1-f.i].hit/duel.kneelDuration:1-f.liftCD/LIFT_CD);
    c.beginPath();c.arc(x,y,r-3,-PI/2,T*k-PI/2);c.lineWidth=5;c.strokeStyle=execute?'#fff88c':'#75fff6';c.stroke()
   }
   if(!editor&&(id==='super'||id==='dash')){
@@ -3982,7 +3975,7 @@ function hud(){
    const label=b.knee===1?'再点处决旋踢，或接拳拳、重、绝':b.knee===2?'再接一拳':
     drill&&now<drill.until?drill.label:a.liftLock&&!a.liftWin&&a.liftLock<=LIFT_MISS?'举盾过早':
     a.hit&&['upper','fin'].includes(a.impact?.id)?'第三击命中，下次提早一点':
-    duel.lesson.phase==='ready'?'接前两拳，等第三击将至时点弹':'注意第三击，对手也会停手';
+    duel.lesson.phase==='ready'?'接前两拳，第三击将至时上滑防键':'注意第三击，对手也会停手';
    text(C,137,label,21,gold,ink,5)
   }
   else if(duel.practice===1&&(!drill||now>=drill.until))text(C,137,'长按重拳蓄力破防，或按住防再按拳',20,gold,ink,5);
@@ -4627,9 +4620,22 @@ function overlay(dt){
  }
 }
 const controlPose=()=>net?.play?net.play.view.p[net.seat]:own();
-function resolveGuardSwipe(id){
- const f=controlPose(),g=swipes[id];
- if(!g||!g.pending)return;
+function resolveGuardSwipe(id,x,y){
+ const g=swipes[id];
+ if(!g)return;
+ if(wechat){
+  const up=g.y-y;
+  if(!(up>=g.threshold&&abs(x-g.x)<up*.85))return;
+  // One gesture per touch. A failed lift cannot turn back into a held guard.
+  delete swipes[id];
+  const f=own();
+  if(!duel.shieldLift||f.liftCD||f.guardLock||f.liftLock||f.atk||f.dash||f.eat||f.knee||f.hit&&f.impact?.id!=='hook')return;
+  fingers[id]='parry';
+  if(g.tap&&taps[taps.length-1]===g.tap)taps.pop();
+  action('parry');return
+ }
+ if(!g.pending)return;
+ const f=controlPose();
  if(f.hit||f.dash||f.atk||f.buffer||duel.winner!==null){g.pending=false;return}
  if(f.perfect||f.guard>=.14){
   delete swipes[id];action('jab')
@@ -4641,6 +4647,8 @@ function pointer(id,x,y,kind){
  if(kind!==0)dirty=true;
  const X=(x-fit[0])/fit[2],Y=(y-fit[1])/fit[2];
  if(mode==='layout'){editPointer(id,X,Y,kind);return}
+ // A quick flick can reach its threshold only in the final touch sample.
+ if(wechat&&kind===-1&&swipes[id]&&mode==='play')resolveGuardSwipe(id,X,Y);
  if(kind<0){
   const wasGuard=fingers[id]==='guard';
   delete fingers[id];delete swipes[id];
@@ -4649,6 +4657,7 @@ function pointer(id,x,y,kind){
   return
  }
  if(kind===0&&swipes[id]&&mode==='play'){
+  if(wechat)return resolveGuardSwipe(id,X,Y);
   const g=swipes[id],up=g.y-Y,f=controlPose();
   // Accept a deliberate swipe up to 60 ms before break readiness.
   // It stays armed only while held above the threshold with this finger.
@@ -4693,9 +4702,11 @@ function pointer(id,x,y,kind){
    if(hit!=='guard'&&Object.values(fingers).includes(hit))return;
    fingers[id]=hit;
    if(hit==='guard'){
+    if(wechat&&canExecute(own())){fingers[id]='parry';action('parry');return}
     // A very short tap must survive a display frame with zero physics ticks.
     recordTap('guard');if(net)sendKeys('guard');else duel.tapGuard(0);
-    swipes[id]={x:X,y:Y,threshold:max(30,items[i].r*.92)}
+    swipes[id]=wechat?{x:X,y:Y,threshold:max(20,items[i].r*.65),tap:taps[taps.length-1]}:
+     {x:X,y:Y,threshold:max(30,items[i].r*.92)}
    }else action(hit);
    return
   }

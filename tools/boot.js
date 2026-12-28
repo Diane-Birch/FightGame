@@ -73,6 +73,11 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
     createBufferSource:()=>({playbackRate:{value:1},connect:noop,disconnect:noop,stop(){this.stopped=true},
      start(t){assert(Number.isFinite(t));audioStarts++;taps.push({t,source:this})}})};
   if(host==='wx'&&!baseline)ctx.wx.createWebAudioContext=()=>audio;
+  if(host==='wx'&&!baseline&&!bad){
+   const pad={width:1280,stick:[135,567,1],jab:[1195,556,1],heavy:[1147,429,1],
+    dash:[1064,581,1],super:[1031,457,1],guard:[953,549,1],parry:[887,628,1]};
+   ctx.wx.getStorageSync=key=>key==='pot2'?JSON.stringify({pad}):storage()
+  }
   if(host==='tt'){
    ctx.tt=ctx.wx;delete ctx.wx;
    ctx.tt.getAudioContext=()=>audio;
@@ -127,6 +132,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   if(wxMode){handlers.TouchStart({changedTouches:[p]});handlers.TouchEnd({changedTouches:[p]})}
   else{screen.onpointerdown(p);screen.onpointerup(p)}
  };
+ const touch=(kind,x,y)=>handlers['Touch'+kind]({changedTouches:[{identifier:6,clientX:x,clientY:y}]});
  const seen=x=>assert(labels.has(x),x+' missing: '+Array.from(labels).join(','));
  advance();seen(baseline?'自由训练':'排位赛');
  if(!baseline){
@@ -166,8 +172,19 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    press(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();assert.equal(socket.messages[0].type,'rank');assert.equal(socket.messages[0].token,'test-session');
    if(host==='wx')assert.equal(socket.messages[0].p,4);
-   socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60});
+   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4}:{};
+   socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
    advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
+   if(host==='wx'){
+    const actions=()=>socket.messages.filter(m=>m.a).map(m=>[m.a,m.g]);
+    tap(887,628);assert.deepEqual(actions(),[],'removed button still active');
+    touch('Start',937,609);touch('Move',937,594);touch('Move',996,545);touch('End',937,611);
+    touch('Start',937,585);touch('Cancel',937,510);
+    assert.deepEqual(actions(),[['guard',true],['guard',true]]);
+    touch('Start',937,585);advance(12);
+    touch('Move',944,550);touch('Move',937,519);touch('End',937,510);
+    assert.deepEqual(actions().slice(2),[['guard',true],['parry',false]]);
+   }
    socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
    seen('重新匹配');press(769,475,'排位赛')
   }
@@ -240,11 +257,18 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  advance(5);seen('木桩');tap(640,69);advance();seen('持防');
  if(host==='wx'&&!baseline){
   let pulses=0;ctx.wx.vibrateShort=()=>pulses++;
-  seen('弹');tap(640,69);advance();seen('反击');tap(640,69);advance();seen('弹反');
-  advance(127);tap(887,628);advance(11);seen('处决');seen('弹反！');
-  assert.equal(pulses,1);advance(62);seen('处决');tap(887,628);advance(22);
+  seen('防');assert(!labels.has('弹'));tap(640,69);advance();seen('反击');tap(640,69);advance();seen('弹反');
+  advance(127);touch('Start',937,585);
+  if(bad)touch('End',937,538);
+  else touch('Move',937,551);
+  advance(11);seen('处决');seen('弹反！');
+  if(!bad){touch('Move',937,511);touch('End',937,511)}
+  assert.equal(pulses,1);advance(62);seen('处决');tap(937,585);advance(22);
   seen('旋踢处决  −18');advance(44);assert.equal(pulses,1);
-  tap(640,69);advance();seen('木桩');tap(640,69);advance();seen('持防')
+  tap(640,69);advance();seen('木桩');
+  touch('Start',937,585);advance(12);seen('破');tap(1179,592);touch('End',937,585);
+  advance(24);assert([...labels].some(v=>v.startsWith('破防拳')));
+  tap(640,69);advance();seen('持防')
  }
  if(!baseline)assert(!menuMusic.active,'lobby music overlaps combat');
  if(host==='tt'&&!baseline)assert(audioStarts>=3,'training music not scheduled');
