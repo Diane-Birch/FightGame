@@ -2038,7 +2038,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'buy':unlock();break;
    case 'pick':select(item);break;
    case 'refresh':refreshBoard();break;
-   case 'browse':preview(+value);break;
+   case 'browse':if(costumes())preview(+value);break;
    case 'equip':wear(false);break;
    case 'purchase':wear(true);break;
    case 'find':page='shop';tab++;notice='';viaSelect=false;viaDress=true;break;
@@ -2520,7 +2520,13 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   fighter(browse,x,536,320,false,kit.look,kit.hand);
   stamp(x,576,mitt?list[item][0]:hero[browse]+' · '+list[item][0],31);
   text(x,613,notice||'余额  '+coins()+' 金币',21,notice?mint:gold);
-  hero.forEach((s,i)=>chip('browse/'+i,p+(i-1)*180,254,168,46,s,browse===i?'teal':'dark',23));
+  if(mitt){
+   for(const side of [-1,1]){
+    line([[p+side*100,254],[p+side*240,254]],'#66bdbb88',2);
+    star(p+side*86,254,7,gold)
+   }
+   text(p,254,'全角色通用',24,gold)
+  }else hero.forEach((s,i)=>chip('browse/'+i,p+(i-1)*180,254,168,46,s,browse===i?'teal':'dark',23));
   list.forEach(([name],i)=>{
    const cx=p+(i%3-1)*180,cy=341+126*Math.floor(i/3),selected=i===item;
    const k=mitt?'g'+i:'s'+browse+i,paid=!cost(k)||purchases.has(k);
@@ -2584,7 +2590,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='profile')profile();
   else catalog(page==='shop');
   const hints={shop:tab===3?'':'测试价  ·  使用金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
-  if(mitts())text(C,687,'拳套全角色通用  ·  属性仅训练与人机生效',23,ivory,ink,6);
+  if(mitts())text(C,687,'拳套属性仅训练与人机生效',23,ivory,ink,6);
   else if(costumes()&&!owned(browse))text(C,687,'可提前穿戴，角色需单独解锁',23,ivory,ink,6);
   else if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
  }

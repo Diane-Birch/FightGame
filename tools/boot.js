@@ -200,8 +200,9 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   press(852,271,'苍岚原色');press(1033,341,'穿戴皮肤');press(852,576,'已穿戴');
   press(672,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
   press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,467,'30 金币购买并穿戴');press(852,584,'购买成功，已穿戴');
-  press(920,193,'原装拳套');press(1032,467,'回气 +5%');press(852,584,'购买成功，已穿戴');
+  press(920,193,'原装拳套');seen('全角色通用');press(1032,467,'回气 +5%');press(852,584,'购买成功，已穿戴');
   press(1032,193,'训练卷');back();
+  press(260,652,'穿戴中');press(852,193,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
   press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
   if(wxMode){
    const height=host==='wx'?720:bad?1200:1080;
