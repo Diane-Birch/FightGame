@@ -9,6 +9,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  const wxMode=host!=='offline';
  const handlers={},images=[],files=[],labels=new Set(),layers=[];
  let queue=[],draws=0,clock=0,screens=0,audioStarts=0;
+ const taps=[],buffers=[];
  const bind=(k,f)=>{assert(!handlers[k],'duplicate '+k);handlers[k]=f};
  let texture,menuUploads=0;
  const gl=stub({getShaderParameter:()=>true,getProgramParameter:()=>true,getExtension:()=>null,
@@ -65,14 +66,15 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    getStorageSync:storage,setStorageSync:save,getWindowInfo:()=>({windowWidth:1280,windowHeight:720,pixelRatio:1}),
    getFileSystemManager:()=>({readFileSync(name){files.push(name);return Uint8Array.from(fs.readFileSync(root+'/mini/'+name)).buffer}})};
   for(const e of ['TouchStart','TouchMove','TouchEnd','TouchCancel','Hide','Show','WindowResize'])ctx.wx['on'+e]=fn=>bind(e,fn);
+  // A phone may only expose gain.value, unlike the desktop simulator.
+  const audio={state:'running',sampleRate:48000,get currentTime(){return clock/1000},
+    createGain:()=>({gain:{value:1},connect:noop,disconnect:noop}),
+    createBuffer(_,n){const pcm=new Float32Array(n);buffers.push(pcm);return {getChannelData:()=>pcm}},
+    createBufferSource:()=>({playbackRate:{value:1},connect:noop,disconnect:noop,stop(){this.stopped=true},
+     start(t){assert(Number.isFinite(t));audioStarts++;taps.push({t,source:this})}})};
+  if(host==='wx'&&!baseline)ctx.wx.createWebAudioContext=()=>audio;
   if(host==='tt'){
    ctx.tt=ctx.wx;delete ctx.wx;
-   // A phone may only expose gain.value, unlike the desktop simulator.
-   const audio={state:'running',sampleRate:48000,get currentTime(){return clock/1000},
-    createGain:()=>({gain:{value:1},connect:noop,disconnect:noop}),
-    createBuffer(_,n){const pcm=new Float32Array(n);return {getChannelData:()=>pcm}},
-    createBufferSource:()=>({playbackRate:{value:1},connect:noop,disconnect:noop,stop:noop,
-     start(t){assert(Number.isFinite(t));audioStarts++}})};
    ctx.tt.getAudioContext=()=>audio;
    ctx.tt.getSystemInfoSync=()=>({windowWidth:1280,windowHeight:720,pixelRatio:bad?3:1.5});
    delete ctx.tt.getWindowInfo;
@@ -139,6 +141,17 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  assert.equal(images.length,baseline?3:0);assert.equal(files.length,wxMode?(baseline?7:22):0);
  if(!wxMode)assert(images.every(v=>v.startsWith('data:image/')));
  if(!baseline){
+  if(host==='wx'){
+   advance(2);
+   assert.equal(audioStarts,0,'preparing menu buffers must be silent');
+   const count=buffers.length;
+   tap(665,320);
+   assert.equal(taps.length,1);assert.equal(taps[0].t,0);
+   tap(311,66);
+   assert.equal(taps.length,3);assert(taps.every(v=>v.t===0));
+   assert.equal(buffers.length,count,'touch must not synthesize or allocate PCM');
+   advance();seen('最后一击动画');tap(40,368);advance();seen('训练场')
+  }
   if(host==='tt'){
    advance(30);
    const cached=menuUploads,frames=draws;
@@ -152,6 +165,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   if(mobileRank){
    press(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();assert.equal(socket.messages[0].type,'rank');assert.equal(socket.messages[0].token,'test-session');
+   if(host==='wx')assert.equal(socket.messages[0].p,4);
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60});
    advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
    socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
@@ -221,7 +235,9 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   tap(870,336);advance();tap(870,180);advance();seen('决胜时播放特写，结算后可以回看');
   tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
  }
- if(baseline)tap(640,657);else tap(915,483);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
+ if(baseline)tap(640,657);else tap(915,483);
+ if(host==='wx'&&!baseline)assert(!taps.at(-1).source.stopped,'training reset clipped the menu tap');
+ advance(5);seen('木桩');tap(640,69);advance();seen('持防');
  if(host==='wx'&&!baseline){
   let pulses=0;ctx.wx.vibrateShort=()=>pulses++;
   seen('弹');tap(640,69);advance();seen('反击');tap(640,69);advance();seen('弹反');

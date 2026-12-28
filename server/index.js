@@ -5,7 +5,7 @@ const {join} = require('node:path');
 const {gzipSync} = require('node:zlib');
 const {randomInt} = require('node:crypto');
 const {WebSocketServer} = require('ws');
-const {Arena,ArenaInput} = require('../mini/duel');
+const {Arena,ArenaInput,PARRY_RULES} = require('../mini/duel');
 
 function releaseBites(game,inputs) {
   const first=game.abandonBite(0,inputs[0][3]);
@@ -97,12 +97,12 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     m.next=performance.now()+intro;
     m.frame=0;
     const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
-    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),m.players.every(p=>p.wideLift),m.players.every(p=>p.longKneel));
+    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),Math.min(...m.players.map(p=>p.parryRules)));
     m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.longKneel?3:m.game.wideLift?2:1})
+      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules})
     });
   }
   function pair(a,b) {
@@ -168,8 +168,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     p.dodgeChoice=p.comboV2&&msg.dodgeChoice===true;
     p.shieldLift=p.dodgeChoice&&msg.shieldLift===true;
     p.longThird=p.shieldLift&&msg.windup===1;
-    p.wideLift=p.longThird&&(msg.p===2||msg.p===3);
-    p.longKneel=p.wideLift&&msg.p===3;
+    p.parryRules=Number.isInteger(msg.p)&&msg.p>=1&&msg.p<=PARRY_RULES?msg.p:1;
     p.roster=msg.roster===3?3:2;
     if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;

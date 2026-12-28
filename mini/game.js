@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD}=require('./duel.js');
+const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
 const gear=require('./gear.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -2275,7 +2275,8 @@ let pausedAt=0,lastPaint=-Infinity,dirty=true;
 let scores=[0,0],round=1,done=false,stats=0,pausedFrom='',hidden=false,context=null,noise=null;
 const hero=['牛肝菌','羊肚菌','青头菌'],skill=['赤焰幻影拳','苍岚无影腿','翠旋破风拳'],levels=['新手','进阶','高手'];
 const bank=new Bank(miniMode?null:window.pack.sounds);
-let mixer=null,bankReady=false;
+let mixer=null,bankReady=false,primed=false;
+const menuSamples=['lute','bell','pluck'];
 const audioWarnings=new Set();
 let scoreReported=false,impactReported=false;
 function audioWarning(stage,error){
@@ -2283,29 +2284,39 @@ function audioWarning(stage,error){
  audioWarnings.add(stage);console.warn('[Hotpot] audio '+stage,error.message||error)
 }
 function warmSound(){
- if(!pref.audio||bankReady||hidden)return;
+ if(!pref.audio||hidden)return;
+ // Prepare one native buffer per frame before the first menu interaction.
+ // Some hosts require a gesture to resume, so retry there if creation fails.
+ if(wechat&&!primed&&platform.createWebAudioContext){primed=true;audioOn(true)}
+ if(wechat&&mixer&&mixer.menuIndex<menuSamples.length){
+  try{mixer.prepare(menuSamples[mixer.menuIndex++],1,true)}catch(e){audioWarning('menu',e)}
+  return
+ }
+ if(bankReady)return;
  bankReady=bank.warm(!miniMode||mode==='play'||mode==='cinema'?1:4)
 }
-function audioOn(){
+function audioOn(preload=false){
  if(!pref.audio)return;
  try{
   if(context&&context.state==='closed'){if(mixer)mixer.stopVoices(false);context=null;mixer=null;noise=null}
   if(!context){
    context=douyin?platform.getAudioContext():miniMode?platform.createWebAudioContext():new (window.AudioContext||window.webkitAudioContext)();
-   noise=context.createBuffer(1,context.sampleRate*.45|0,context.sampleRate);
-   const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   }
-  if((context.state==='suspended'||context.state==='interrupted')&&context.resume){
+  if(!preload&&(context.state==='suspended'||context.state==='interrupted')&&context.resume){
    const promise=context.resume();if(promise&&promise.catch)promise.catch(()=>{})
   }
-  if(!mixer)mixer=new Mixer(context,bank,douyin);
-  mixLevels()
+  if(!mixer){mixer=new Mixer(context,bank,douyin);mixLevels()}
  }catch(e){audioWarning('init',e);context=null;mixer=null;noise=null}
 }
 function note(freq,to,duration,volume=.1,type='sine',delay=0,melody=false){
  if(!pref.audio||!context||!mixer||!mixer.enabled||!mixer.reserve(melody))return;
  try{
-  const t=context.currentTime+delay,hiss=type==='noise',o=hiss?context.createBufferSource():context.createOscillator();
+  const hiss=type==='noise';
+  if(hiss&&!noise){
+   noise=context.createBuffer(1,context.sampleRate*.45|0,context.sampleRate);
+   const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
+  }
+  const t=context.currentTime+delay,o=hiss?context.createBufferSource():context.createOscillator();
   const g=context.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.009);g.gain.exponentialRampToValueAtTime(.0001,t+duration);
   let filter;
   if(hiss){const f=filter=context.createBiquadFilter();o.buffer=noise;f.type='lowpass';f.frequency.setValueAtTime(freq,t);f.frequency.exponentialRampToValueAtTime(to,t+duration);o.connect(f);f.connect(g)}
@@ -2320,8 +2331,10 @@ function uiSound(id){
  const big=['ui:search','ui:create','ui:roomResult','ui:rankResult','train','start'].includes(id);
  try{
   const t=mixer.now();
-  mixer.voice(id?'lute':'bell',back?-5:id?5:12,id?.49:.31,t,mixer.fx);
-  if(id)mixer.voice(big?'bell':'pluck',back?-12:big?12:9,big?.44:.28,t+(big?.085:.045),mixer.fx)
+  const accent=big?'bell':'pluck',primary=!id&&(!wechat||mixer.cache['ui:bell'])?'bell':'lute';
+  mixer.voice(primary,back?-5:id?5:12,id?.49:.31,t,mixer.fx,wechat);
+  if(id&&(!wechat||mixer.cache['ui:'+accent]))
+   mixer.voice(accent,back?-12:big?12:9,big?.44:.28,t+(wechat?0:big?.085:.045),mixer.fx,wechat)
  }catch(e){audioWarning('ui',e)}
 }
 function music(id){
@@ -3060,7 +3073,7 @@ function connectArena(type,auth){
  socket.onopen=()=>{
   if(net!==session)return;
   // Keep the parry version in one digit within the 256-byte join limit.
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?3:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
+  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?PARRY_RULES:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
   if(net!==session)return;
@@ -3100,7 +3113,7 @@ function receiveArena(m){
    if(net.ranked)front.reset();
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p===2||m.p===3,m.p===3);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3312,7 +3325,7 @@ function home(reset=true){
  bot=false;
  if(reset)front.reset();
  disconnect();
- if(mixer)mixer.stopVoices(false);
+ if(mixer)mixer.stopVoices(false,true);
  cut=null;first=true;
  duel=new Duel(pref.skin,pref.level);duel.p.forEach((f,i)=>{f.x=i?2.14:-2.14;f.z=.02;f.dir=i?-.54:.54});
  scores=[0,0];round=1;done=false;stats=0;fx=[];kick=0;change('home')
@@ -3322,7 +3335,7 @@ function start(training=false,again=false,substitute=again&&bot){
  bot=substitute;
  drill=null;
  cut=null;first=true;
- if(mixer){if(again)mixer.stopVoices(false);else mixer.reset()}
+ if(mixer){if(again)mixer.stopVoices(false,true);else mixer.reset(true)}
  if(!again){scores=[0,0];round=1;stats=0}else round++;
  done=false;duel=new Duel(pref.skin,training?-1:bot?1:pref.level);
  duel.shieldLift=wechat;
@@ -4645,7 +4658,7 @@ function pointer(id,x,y,kind){
  }
  if(kind===1){
   if(fingers[id]!==undefined||stick&&stick.id===id)return;
-  lobbyMusic();audioOn();
+  audioOn();
   if(mode==='showcase'){home();return}
   if(mode==='cinema'){
    if(cut.demo||cut.replay&&cut.t>.31)closeCut();
@@ -4660,6 +4673,8 @@ function pointer(id,x,y,kind){
   if(menu){
    const outside=dialog&&(abs(X-C)>dialog.w/2||abs(Y-360)>dialog.h/2);
    const hit=b?.id||(outside?dialog.close:mode==='home'&&front.dismiss(X,Y)?'ui:back':null);
+   const immediate=wechat&&hit!=='audio'&&mode!=='pause';
+   if(immediate)uiSound(hit);
    front.flash(X,Y,!hit);
    if(hit){
     const before=mode,page=front.current();
@@ -4667,7 +4682,8 @@ function pointer(id,x,y,kind){
     if(douyin&&(before!==mode||page!==front.current()||before==='settings'))
      lastMenuTap={ms,x:X,y:Y}
    }
-   uiSound(hit);return
+   if(!immediate)uiSound(hit);
+   lobbyMusic();return
   }
   if(b){fingers[id]=b.id;note(522,670,.095);action(b.id);return}
   if(mode!=='play'||duel.winner!==null||net&&net.quit)return;

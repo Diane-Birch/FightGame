@@ -149,11 +149,14 @@ function incoming(skin,end,lead=.06){
  return g
 }
 test('the third hit offers dodge, ordinary guard or a lift, but no attack interrupt',()=>{
- for(const skin of [0,1,2])for(const end of ['jab','heavy'])for(const id of ['parry','dash','guard','jab']){
+ for(const skin of [0,1,2])for(const end of ['jab','heavy'])for(const id of ['parry','dash','guard','jab','heavy','super',null]){
   const g=incoming(skin,end),[a,b]=g.p,charge=a.chi;
-  if(id==='guard')g.tapGuard(0);else g.input(id);
+  if(id==='super')a.chi=100;
+  if(id==='guard')g.tapGuard(0);else if(id)g.input(id);
   g.advance(.1);
-  assert.equal(a.hp,MAX_HP-15-(id==='jab'?(end==='jab'?13:[17,15,14][skin]):0));
+  const defended=['parry','dash','guard'].includes(id);
+  assert.equal(a.hp,MAX_HP-15-(defended?0:end==='jab'?13:[17,15,14][skin]));
+  if(id==='super')assert.equal(a.chi,100);
   assert.equal(b.hp,MAX_HP);
   if(id==='guard')assert(!a.perfect&&g.events.some(e=>e.type==='block'));
   if(id==='dash')assert(a.dash&&a.perfect);
@@ -165,6 +168,52 @@ test('the third hit offers dodge, ordinary guard or a lift, but no attack interr
    g.input('parry');assert(!a.liftLock)
   }
  }
+});
+test('mashing cannot interrupt even a late confirmed third attack, for either seat',()=>{
+ for(const seat of [0,1])for(const skin of [0,1,2])for(const end of ['jab','heavy'])for(const wait of [.1,.34,.78]){
+  const g=field(),a=g.p[seat],b=g.p[1-seat];
+  const idle=[0,0,false,[0,0,false]];
+  g.online=true;a.skin=skin;b.chi=100;
+  g.input('jab',seat);g.input('jab',seat);
+  for(let t=0;t<90&&a.chain!==2;t++)g.advance(STEP,idle);
+  assert.equal(b.hit,.5);
+  const at=g.time;
+  let sent=false;
+  for(let t=0;t<170&&b.hp===MAX_HP-15;t++){
+   if(!sent&&g.time-at>=wait){g.input(end,seat);sent=true}
+   g.input(['jab','heavy','super'][t%3],1-seat);
+   g.advance(STEP,idle);
+   assert(!b.atk&&!b.buffer);assert.equal(a.hp,MAX_HP)
+  }
+  assert.equal(b.hp,MAX_HP-15-(end==='jab'?13:[17,15,14][skin]));
+  assert.equal(b.chi,100)
+ }
+});
+test('hook keeps the original defensive opening and releases on timeout or block',()=>{
+ for(const id of ['guard','dash','timeout']){
+  const g=field(),[a,b]=g.p;g.input('jab');g.input('jab');
+  for(let i=0;i<90&&a.chain!==2;i++)g.advance(STEP);
+  while(g.freeze)g.advance(STEP);
+  if(id==='timeout'){
+   g.advance(.87);press(g,'jab',.16,1);assert.equal(a.hp,MAX_HP-7);continue
+  }
+  g.input('heavy');
+  if(id==='dash')g.input('dash',1);
+  const input=[0,0,false,[0,0,id==='guard']];g.online=true;
+  g.advance(21*STEP,input);assert(!b.guard&&!b.dash);
+  g.advance(STEP,input);assert(id==='dash'?b.dash:b.guard);
+  g.advance(.31,input);assert.equal(b.hp,MAX_HP-15);
+  if(id==='guard'){assert(!b.hit);assert(g.events.some(e=>e.type==='block'))}
+ }
+});
+test('automatic food pickup cannot steal a defensive input during a delayed third hit',()=>{
+ const g=field(),[a,b]=g.p;
+ press(g,'jab',.16);press(g,'jab',.94);
+ assert.equal(a.chain,2);assert.equal(b.hit,0);
+ const dish=g.popFood(0,b.x,b.z,.1);dish.age=dish.air+.32;
+ g.advance(STEP);assert(!b.eat);
+ press(g,'heavy',.27);press(g,'parry',.15,1);
+ assert.equal(a.knee,1);assert.equal(b.hp,MAX_HP-15)
 });
 test('either seat can execute on the last kneeling tick, but not after recovery',()=>{
  for(const seat of [0,1])for(const ticks of [0,120,143,144]){

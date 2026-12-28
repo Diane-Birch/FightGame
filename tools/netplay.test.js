@@ -16,8 +16,9 @@ test('old rounds preserve HP, guard healing, jab timing and dodge timing in pred
  game.frame([[...still,'jab'],still]);assert.equal(game.p[0].atk.m[0],.096)
 });
 test('both seats replay a confirmed lift, snapshot and optional kick, legacy rooms ignore it',()=>{
- for(const seat of [0,1])for(const [modern,delayed,wide,long] of [[true,true,true,true],[true,true,true,false],[true,true,false,false],[true,false,false,false],[false,false,false,false]]){
-  const create=()=>new Arena([2,1],19,true,true,true,true,modern,delayed,wide,long);
+ for(const seat of [0,1])for(const [modern,delayed,rules] of [[true,true,4],[true,true,3],[true,true,2],[true,true,1],[true,false,1],[false,false,1]]){
+  const wide=rules>=2,long=rules>=3;
+  const create=()=>new Arena([2,1],19,true,true,true,true,modern,delayed,rules);
   const server=create(),client=create(),play=new Netplay(client,seat,true);
   for(const g of [server,client]){
    g.p[0].x=-.94;g.p[1].x=.94;g.p[0].z=g.p[1].z=0
@@ -25,6 +26,7 @@ test('both seats replay a confirmed lift, snapshot and optional kick, legacy roo
   assert.equal(play.preview.shieldLift,modern);
   assert.equal(play.preview.longThird,delayed);
   assert.equal(play.preview.wideLift,wide);
+  assert.equal(play.preview.parryRules,rules);
   assert.equal(play.preview.kneelDuration,long?1.2:.82);
   const kick=long?122:63;
   for(let t=0;t<kick+45;t++){

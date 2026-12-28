@@ -5,12 +5,19 @@ const {sin,cos,abs,min,max,hypot,atan2,exp,PI}=Math;
 const clip=(n,l,h)=>min(h,max(l,n)),R=4.42,MAX_HP=140,DASH=.285,STEP=1/120;
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
 const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
+const PARRY_RULES=4,HOOK_STUN=.50;
 // A kick is only reachable through a second button edge after a confirmed lift.
 const execution=[.22,.45,2.68,18,6.1,1.34,.34,.39];
 // Give takeoff another 80 ms without extending the full move.
 const flyingKick=[.30,.37,...execution.slice(2)];
 function ender(id){return id==='upper'||id==='fin'}
-function defenseOpen(f){return f.hit>0&&f.hit<=.20&&f.impact?.id==='hook'&&!f.knee}
+function defenseOpen(f){
+ // Keep the original 180 ms before defensive cancels, even with longer stun.
+ return f.hit>0&&f.hit<=(f.impact?.third?HOOK_STUN-.18:.20)&&f.impact?.id==='hook'&&!f.knee
+}
+function awaitingThird(f,e){
+ return f.impact?.third&&(e.chain===2||e.atk&&!e.atk.fired&&ender(e.atk.id))
+}
 function dashDelay(second,carrot,oldPace){
  if(second)return carrot?1.44:1.8;
  if(oldPace)return carrot?.832:1.04;
@@ -93,7 +100,7 @@ class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
   this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
-  this.longThird=true;this.wideLift=true;this.longKneel=true;
+  this.longThird=true;this.wideLift=true;this.longKneel=true;this.parryRules=PARRY_RULES;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
   this.p=[fighter(0,skin),fighter(1,skin===0?1:0)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
   this.winner=null;this.reason='';this.splash=false;this.after=0;this.acc=0;
@@ -154,6 +161,8 @@ class Duel{
    f.buffer=null;this.event('lift',f);return
   }
   if(f.liftLock&&!f.liftWin||f.buffer?.id==='execute')return;
+  // Don't let a queued punch replace a dodge or trade with a delayed finisher.
+  if(id!=='dash'&&awaitingThird(f,e))return;
   // Committing a light uses up the choice. A super cannot be inserted
   // between the two protected lights, even with a pre-buffered press.
   if(e.knee&&(f.atk?.id==='jab'||e.knee===2)&&id!=='jab')return;
@@ -333,7 +342,7 @@ class Duel{
    if(t<.32)continue; // two short hops
    let who=null,best=PLATE;
    for(const f of this.p){
-    if(!canEat(f)||this.training&&f.i)continue;
+    if(!canEat(f)||this.training&&f.i||awaitingThird(f,this.p[1-f.i]))continue;
     const dist=hypot(f.x-d.x,f.z-d.z);
     if(dist<best||who&&dist===best&&this.foodRandom()<.5){best=dist;who=f}
    }
@@ -461,6 +470,7 @@ class Duel{
   let id=b.id;f.buffer=null;
   if(id==='dash'){
    f.hit=0;
+   if(f.impact?.third)f.impact=null;
    const second=f.dashWindow>0;
    if(b.axis)[mx,mz]=b.axis;
    const l=hypot(mx,mz);
@@ -558,7 +568,7 @@ class Duel{
     x=l*sin(a.dir);z=l*cos(a.dir);
    }
    if(a.recoil?a.age>=a.m[0]+.25:a.age>=a.m[0]+a.m[1])f.atk=null;
-  }else if(!f.hit&&!f.liftLock){
+  }else if(!f.hit&&!f.liftLock&&!awaitingThird(f,e)){
    const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?(this.comboRules?.5:.34):1)*(this.localGlove(f)===3?1.02:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
   }
   if(x*x+z*z>.01){f.mx=x;f.mz=z}
@@ -631,6 +641,7 @@ class Duel{
    return;
   }
   const final=this.shieldLift&&ender(a.id);
+  if(final&&e.impact?.third){e.hit=0;e.impact=null}
   if(final&&!e.liftWin&&e.liftLock>LIFT_MISS){this.deflect(f,e,a);return}
   const blockable=this.comboRules?m[3]<=17||a.charged:m[3]<20;
   if(e.guard&&blockable&&(-rx*sin(e.dir)-rz*cos(e.dir))/d>.1){
@@ -685,13 +696,15 @@ class Duel{
   const force=m[4]*(f.buff[2]?1.35:1)*(a.boost?1.18:1)*launch;
   e.vx=rx*force;e.vz=rz*force;e.vy=Math.sqrt(m[6]*48);
   this.lastContact[e.i].speed=hypot(e.vx,e.vz);
-  const stun=this.comboV2&&a.id==='jab'?.30:this.comboV2&&a.id==='hook'?.38:.236;
+  const third=this.shieldLift&&this.parryRules>=4&&a.id==='hook'&&!a.punish&&!broken;
+  const stun=third?HOOK_STUN:this.comboV2&&a.id==='jab'?.30:this.comboV2&&a.id==='hook'?.38:.236;
   e.hit=broken?.46:superHit?.52:big?.347:stun;e.flash=.118;
   if(knee===1&&a.id==='jab'){
    e.knee=2;e.hit=.44;e.vx=e.vy=e.vz=0
   }else if(knee===2&&a.id==='hook')e.hit=.14;
   if(execute)e.hit=e.iframes=.56;
   e.guard=e.guardTap=e.braceHit=0;e.impact={rx,rz,span:e.hit,id:a.id};
+  if(third)e.impact.third=true;
   f.combo++;f.best=max(f.best,f.combo);f.comboTime=1.16;
   f.chain=a.id==='jab'||(a.reply&&a.id==='counter')?1:a.id==='hook'&&!a.punish?2:0;
   f.chainTime=this.chainWindow;
@@ -841,13 +854,14 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,wideLift=longThird,longKneel=wideLift){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES){
   super(skins[0]);
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
   this.longThird=this.shieldLift&&longThird;
-  this.wideLift=this.longThird&&wideLift;
-  this.longKneel=this.wideLift&&longKneel;
+  this.parryRules=this.longThird?parryRules:1;
+  this.wideLift=this.parryRules>=2;
+  this.longKneel=this.parryRules>=3;
   if(!paced){
    this.paced=false;this.maxHp=125;this.dashSpan=classicDash;
    for(const f of this.p){f.hp=f.trail=this.maxHp;f.dashCooldown=.85}
@@ -882,5 +896,5 @@ class Arena extends Duel{
   })
  }
 }
-module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL};
+module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL,PARRY_RULES};
 

@@ -1,7 +1,7 @@
 // Original score "沸点". 24 kHz dry one-shots, shared by WeChat, WebKit and offline QA.
 'use strict';
 const MASTER=.72,MUSIC=.50;
-const RATE=24000,TAU=Math.PI*2;
+const RATE=24000,TAU=Math.PI*2,TAP_DURATION=.14;
 const {sin,exp,abs,tanh,pow,max,min}=Math;
 const lengths={slip:.32,drive:.64,rim:.19,clap:.24,pluck:.82,hook:.33,upper:.64,cue:.22,reply:.48,jab:.31,heavy:.52,crack:.61,finish:.93,block:.39,perfect:.61,
  ignite:.19,flurry:.19,vortex:.23,detonate:.48,thunder:.35,leafburst:.46,
@@ -10,8 +10,8 @@ const lengths={slip:.32,drive:.64,rim:.19,clap:.24,pluck:.82,hook:.33,upper:.64,
 const ratio=steps=>pow(2,steps/12);
 // Render deterministic PCM in slices. The bank can warm on the title screen
 // without creating an AudioContext before the first user gesture.
-function* synth(name){
- const n=Math.round(lengths[name]*RATE),out=new Float32Array(n);
+function* synth(name,duration=lengths[name]){
+ const n=Math.round(duration*RATE),out=new Float32Array(n);
  let seed=61927+name.charCodeAt(0),lo=0,mid=0,band=0,peak=0;
  const hit=['jab','heavy','crack','finish'].indexOf(name),k=[1,.81,.92,.63][hit];
  const airflow=['air','slide','wind','flame'].includes(name);
@@ -145,8 +145,8 @@ function* synth(name){
  for(let i=0;i<n;i++){if(i%8192===0)yield;out[i]*=scale}
  return out
 }
-function sample(name){
- const it=synth(name);let block;
+function sample(name,duration){
+ const it=synth(name,duration);let block;
  do{block=it.next()}while(!block.done);
  return block.value
 }
@@ -252,20 +252,21 @@ class Mixer{
    comp.connect(ctx.destination);this.master.connect(comp);connected=true
   }catch(_){}
   if(!connected)this.master.connect(ctx.destination);
-  this.cache=Object.create(null);this.count=0;this.reset()
+  this.cache=Object.create(null);this.menuIndex=0;this.count=0;this.reset()
  }
  now(){return this.wallClock?Date.now()/1000:this.ctx.currentTime}
- reset(){
-  this.stopVoices(false);this.next=0;this.step=0;this.bpm=124;this.accent=false;this.style=0
+ reset(keepUI=false){
+  this.stopVoices(false,keepUI);this.next=0;this.step=0;this.bpm=124;this.accent=false;this.style=0
  }
- stopVoices(musicOnly){
+ stopVoices(musicOnly,keepUI=false){
   if(this.recovery){this.recovery=null;this.duck.gain.value=1}
-  for(const v of this.voices)if(!musicOnly||v.music)v.release(true)
+  for(const v of this.voices)if((!musicOnly||v.music)&&!(keepUI&&v.ui))v.release(true)
  }
- prepare(name,rate=1){
-  const key=rate===1?name:name+':'+rate;
+ prepare(name,rate=1,ui=false){
+  const key=ui?'ui:'+name:rate===1?name:name+':'+rate;
   if(!this.cache[key]){
-   const pcm=this.bank.get(name),n=Math.round(pcm.length/rate);
+   // Short releases keep consecutive taps distinct and leave score samples intact.
+   const pcm=ui?sample(name,TAP_DURATION):this.bank.get(name),n=Math.round(pcm.length/rate);
    const buf=this.ctx.createBuffer(1,n,RATE),data=buf.getChannelData(0);
    if(rate===1)data.set(pcm);
    else for(let i=0;i<n;i++){
@@ -292,14 +293,14 @@ class Mixer{
   if(this.enabled!==enabled){this.enabled=enabled;this.fade(this.master,enabled?MASTER:0)}
   if(this.playing!==playing){this.playing=playing;this.fade(this.music,playing?MUSIC:0,.082)}
  }
- voice(name,pitch,vol,when,bus){
+ voice(name,pitch,vol,when,bus,ui=false){
   const ctx=this.ctx;
   const music=bus===this.duck;
   if(!this.reserve(music))return;
   const src=ctx.createBufferSource(),g=ctx.createGain();let pan;
   // Keep the melody pitched even on older hosts without playbackRate.
   const rate=(src.playbackRate||music)?ratio(pitch):1;
-  src.buffer=this.prepare(name,src.playbackRate?1:rate);
+  src.buffer=this.prepare(name,src.playbackRate?1:rate,ui);
   if(src.playbackRate)src.playbackRate.value=rate;
   g.gain.value=vol;
   src.connect(g);
@@ -310,7 +311,7 @@ class Mixer{
    p.connect(bus);g.connect(p)
    }catch(_){g.connect(bus)}
   }else g.connect(bus);
-  this.schedule(src,[g,pan],music,when,when+lengths[name]/rate)
+  this.schedule(src,[g,pan],music,when,when+(ui?TAP_DURATION:lengths[name])/rate,false,ui)
  }
  reserve(music){
   // Some WebViews omit onended. The next sound reclaims any expired nodes.
@@ -324,9 +325,9 @@ class Mixer{
   }
   return true
  }
- schedule(src,nodes,music,when,end,stopAtEnd=false){
+ schedule(src,nodes,music,when,end,stopAtEnd=false,ui=false){
   let timer;
-  const v={music,end:end+.05,release:(stop)=>{
+  const v={music,ui,end:end+.05,release:(stop)=>{
    if(!this.voices.delete(v))return;
    if(timer!==undefined)clearTimeout(timer);
    try{src.onended=null}catch(_){}
@@ -335,7 +336,8 @@ class Mixer{
   }};
   this.voices.add(v);
   try{src.onended=()=>v.release(false)}catch(_){}
-  if(this.wallClock&&!stopAtEnd){
+  if(ui)when=0;
+  else if(this.wallClock&&!stopAtEnd){
    const delay=when-this.now();
    if(delay>0){
     timer=setTimeout(()=>{

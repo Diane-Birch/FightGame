@@ -75,7 +75,7 @@ test('round uses the slower tempo only when both clients support it',async t=>{
   const connect=await fixture(t);
   for(const [paced,doubleDash,comboV2,dodgeChoice,shieldLift=false,windup=0] of [[false,false,false,false],[true,false,false,false],[true,true,false,false],[true,true,true,false],[true,true,true,true],[true,true,true,true,true],[true,true,true,true,true,1]]){
     const a=await connect(),b=await connect();
-    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:3});
+    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4});
     const {code}=await a.read('room');
     b.send('join',{code,comboRules:true,paced,doubleDash,comboV2,dodgeChoice,shieldLift,windup});
     for(const peer of [a,b]){
@@ -92,13 +92,16 @@ test('round uses the slower tempo only when both clients support it',async t=>{
   }
 });
 
-test('mixed parry versions keep the wider lift and the original kneel for both seats',async t=>{
-  const connect=await fixture(t),a=await connect(),b=await connect();
+test('mixed rooms use the lower parry rules version for both seats',async t=>{
+  const connect=await fixture(t);
   const rules={comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1};
-  a.send('create',{...rules,p:2});
-  const {code}=await a.read('room');
-  b.send('join',{code,...rules,p:3});
-  for(const peer of [a,b])assert.equal((await peer.read('round')).p,2)
+  for(const p of [2,3]){
+    const a=await connect(),b=await connect();
+    a.send('create',{...rules,p});
+    const {code}=await a.read('room');
+    b.send('join',{code,...rules,p:4});
+    for(const peer of [a,b])assert.equal((await peer.read('round')).p,p)
+  }
 });
 
 test('private room: missing code, full room, disconnect and new guest',async t=>{
@@ -243,13 +246,13 @@ test('WeChat: authenticated private rooms, invitation, separate accounts and no 
     const res=await fetch('http://'+a.host+'/cloud/save',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({revision:0,save})});
     assert.equal(res.status,status);await res.json()
   }
-  const rules={skin:2,roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:3};
+  const rules={skin:2,roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4};
   a.send('create',{token,...rules});const {code}=await a.read('room');
   b.send('join',{token,code});await b.read('missing');
   b.send('join',{token:await login('player2'),code,...rules});
   for(const peer of [a,b]){
     const round=await peer.read('round');
-    assert.equal(round.shieldLift,true);assert.equal(round.windup,1);assert.equal(round.p,3)
+    assert.equal(round.shieldLift,true);assert.equal(round.windup,1);assert.equal(round.p,4)
   }
   await a.read('go');a.send('input',{x:0,z:0,g:false,a:'parry'});
   let received=false;
