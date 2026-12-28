@@ -167,9 +167,9 @@ test('the third hit offers dodge, ordinary guard or a lift, but no attack interr
 });
 test('an early lift commits to the full hit, and does not deflect other moves',()=>{
  for(const end of ['jab','heavy']){
-  const g=incoming(0,end,.15),[a,b]=g.p;
+  const g=incoming(0,end,.22),[a,b]=g.p;
   g.input('parry');g.input('parry');g.input('dash');g.tapGuard(0);g.input('heavy');
-  g.advance(.22,[0,0,true]);assert(!a.dash&&!a.atk&&!b.knee);
+  g.advance(.25,[0,0,true]);assert(!a.dash&&!a.atk&&!b.knee);
   assert.equal(a.hp,MAX_HP-15-(end==='jab'?13:17))
  }
  for(const id of ['jab','heavy','super','charge']){
@@ -209,13 +209,14 @@ test('a light cannot be cashed in twice or converted to a guaranteed third hit',
   assert.equal(b.hp,MAX_HP-(id==='jab'?15:7));assert.equal(a.chi,100)
  }
 });
-test('a lift has a 13 tick window and cannot be extended by repeated presses',()=>{
- for(const ticks of [1,13,14,23]){
-  const g=field(),[a,b]=g.p;b.chain=2;b.chainTime=.6;
-  g.input('jab',1);g.advance(STEP);
+test('a lift lasts 22 ticks (legacy 13) and repeated presses cannot extend it',()=>{
+ for(const wide of [true,false])for(const end of ['jab','heavy'])for(const ticks of [1,13,14,21,22,23,25]){
+  const g=field(),[a,b]=g.p;g.wideLift=wide;b.skin=0;b.chain=2;b.chainTime=.6;
+  g.input(end,1);g.advance(STEP);
   g.advance((Math.ceil(b.atk.m[0]/STEP)-ticks-1)*STEP);
+  const win=ticks<=(wide?22:13);
   for(let i=0;i<ticks;i++)press(g,'parry',STEP);
-  assert.equal(b.knee,ticks<=13?1:0);assert.equal(a.hp,MAX_HP-(ticks<=13?0:13))
+  assert.equal(b.knee,win?1:0);assert.equal(a.hp,MAX_HP-(win?0:end==='jab'?13:17))
  }
 });
 test('near the pot a super beats the rescue, a kick still allows it',()=>{

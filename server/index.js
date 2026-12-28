@@ -97,12 +97,12 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     m.next=performance.now()+intro;
     m.frame=0;
     const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
-    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird));
+    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),m.players.every(p=>p.wideLift));
     m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0})
+      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.wideLift?2:1})
     });
   }
   function pair(a,b) {
@@ -168,6 +168,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     p.dodgeChoice=p.comboV2&&msg.dodgeChoice===true;
     p.shieldLift=p.dodgeChoice&&msg.shieldLift===true;
     p.longThird=p.shieldLift&&msg.windup===1;
+    p.wideLift=p.longThird&&msg.p===2;
     p.roster=msg.roster===3?3:2;
     if(msg.skin>=p.roster)return p.ws.close(1008);
     p.skin=msg.skin;

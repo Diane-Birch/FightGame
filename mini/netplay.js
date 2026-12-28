@@ -22,7 +22,7 @@ function copyPlayer(f){
 }
 class Preview extends Arena{
  constructor(game,seat){
-  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird);
+  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird,game.wideLift);
   this.seat=seat
  }
  reset(game){

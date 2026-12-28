@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL}=require('./duel.js');
+const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL}=require('./duel.js');
 const gear=require('./gear.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -533,9 +533,9 @@ function dodgePose(f,pose,dir,scale,t){
 }
 // Drive both the shield and the wrist from the same simulation clock.
 function liftPose(f){
- const age=LIFT+LIFT_MISS-f.liftLock;
- const t=f.liftWin?1:smooth(0,LIFT,age);
- const size=f.liftWin?smooth(0,LIFT_RECOVER,f.liftLock):1-smooth(LIFT,.32,age);
+ const span=duel.liftWindow,age=span+LIFT_MISS-f.liftLock;
+ const t=f.liftWin?1:smooth(0,.09,age);
+ const size=f.liftWin?smooth(0,LIFT_RECOVER,f.liftLock):1-smooth(span,span+.20,age);
  const reach=.73+.21*t,side=sin(f.dir)<0?1:-1;
  return {t,size,side,x:f.x+sin(f.dir)*reach+side*.33*cos(f.dir),
   y:f.y+.80+.72*t,z:f.z+cos(f.dir)*reach-side*.33*sin(f.dir)}
@@ -726,6 +726,15 @@ function counterEcho(f,draw,alpha){
  if(alpha===1)gl.disable(gl.BLEND)
 }
 const finishJoints=[new Float32Array(3),new Float32Array(3)];
+// Keep the jump in the rig. The feet and their light trail follow the same
+// arc while the fighter's simulation and floor shadow stay on the ring.
+function kickMotion(a){
+ const hit=a.m[0],after=a.age-hit,phase=sat((a.age-.05)/(hit+.14));
+ const air=4*phase*(1-phase),turn=smooth(.035,hit,a.age);
+ const extend=smooth(.56,1,a.age/hit)*(1-smooth(.025,.19,after));
+ const squat=sin(PI*sat(a.age/.06))+.86*sin(PI*sat((after-.16)/.18));
+ return {air,turn,extend,squat,after}
+}
 function punishPose(f,pose,root,scale){
  const {x,y,z,dir,atk:a}=f,hand=sin(dir)<0?-1:1;
  const base=mat(x,y,z,dir,0,0,scale,scale,scale);
@@ -750,19 +759,20 @@ function punishPose(f,pose,root,scale){
   return base
  }
  if(a?.id==='execute'){
-  const t=a.age/a.m[0],after=a.age-a.m[0];
-  const turn=smooth(0,1,t),extend=smooth(.47,1,t)*(1-smooth(.04,.29,after));
-  const crouch=sin(PI*turn),twist=reduced?-.4*crouch:T*turn;
-  pose.Torso=mat(0,-.10*crouch,0,hand*.36*crouch,.17*hand*extend,-.48*extend);
-  pose.Cap=mat(0,0,0,-hand*.35*crouch,0,.15*extend);
-  pose.Scarf=mat(0,0,0,-hand*(1.5*crouch+.8*extend),0,-.28*extend);
+  const {air,turn,extend,squat}=kickMotion(a);
+  const coil=sin(PI*turn),twist=reduced?-.42*coil:T*turn;
+  pose.Torso=mat(0,-.19*squat,0,hand*.47*coil,hand*.22*air,.26*squat-.55*extend,1,1-.12*squat,1);
+  pose.Cap=mat(0,-.05*squat,0,-hand*.4*coil,0,.17*extend-.13*squat);
+  pose.Scarf=mat(0,0,0,-hand*(1.8*coil+.85*extend),0,-.43*air);
   for(const s of [-1,1]){
    const part=s>0?'L':'R',leg=s===hand?extend:0;
-   pose['Arm'+part]=mat(0,0,0,s*(.72*extend+.43*crouch),0,-.14+.49*extend);
-   pose['Foot'+part]=mat(-s*.29*leg,.55*leg,1.28*leg-.14*crouch,0,s*.32*leg,-1.35*leg,
-    1+.35*leg,1+.32*leg,1+.36*leg)
+   const tuck=air*(1-leg);
+   pose['Arm'+part]=mat(0,0,0,s*(.88*air+.26*squat),0,-.24+(s===hand?.8:-.28)*air);
+   pose['Glove'+part]=mat();
+   pose['Foot'+part]=mat(-s*.28*leg,.32*tuck-.24*leg,1.04*leg+(s===hand?.34:-.32)*tuck,
+    0,s*.32*leg,-1.28*leg+.55*tuck,1+.4*leg,1+.36*leg,1+.4*leg)
   }
-  return mul(base,mat(0,.14*extend,0,hand*twist))
+  return mul(base,mat(0,(reduced?.82:1.14)*air,0,hand*twist))
  }
  if(f.hit&&f.impact?.id==='execute'){
   const age=f.impact.span-f.hit;
@@ -994,8 +1004,8 @@ function renderFighter(f,draw,alpha=1,ko=null){
     fist:f.buff[2]?null:project(m[12],m[13],m[14]),punch,hand})
   }
  }
- if(counter||fin||a?.charged){
-  const m=draw.rig[(boot?'Foot':'Glove')+(hand>0?'L':'R')].world,j=finishJoints[id];
+ if(counter||fin||k==='execute'||a?.charged){
+  const m=draw.rig[(boot||k==='execute'?'Foot':'Glove')+(hand>0?'L':'R')].world,j=finishJoints[id];
   j[0]=m[12];j[1]=m[13];j[2]=m[14]
  }
  gl.uniform4f(loc.enchant,0,0,0,0);
@@ -3048,7 +3058,8 @@ function connectArena(type,auth){
  socket.onclose=socket.onerror=fail;
  socket.onopen=()=>{
   if(net!==session)return;
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,code:session.code,token:auth?.token,guest:auth?.guest});ping()
+  // p=2 negotiates the wider parry and flying kick within the 256-byte join limit.
+  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?2:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
   if(net!==session)return;
@@ -3088,7 +3099,7 @@ function receiveArena(m){
    if(net.ranked)front.reset();
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p===2);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3838,13 +3849,12 @@ function pad(){
   if(lift&&!editor&&!duel.shieldLift)continue;
   const target=duel.p[1-f.i];
   const execute=lift&&!editor&&target.knee===1&&!f.atk&&!f.dash&&!f.eat;
-  const warning=lift&&!editor&&!f.liftCD&&!f.guardLock&&f.hit&&f.impact?.id==='hook';
   const pursuit=!editor&&duel.dodgeChoice&&f.perfect>0&&!f.parried&&id==='heavy';
   const follow=!editor&&id==='dash'&&f.dashWindow>0;
   const chain=!editor&&duel.comboRules&&!f.perfect&&!f.hit&&!f.dash&&f.chainTime>0;
   const nextJab=chain&&id==='jab'&&f.chain===1&&f.guard<.14;
   const finish=chain&&id==='heavy'&&f.chain===2&&f.atk?.id!=='fin';
-  const hint=execute?'#ffcd46':warning?'#ffec83':follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
+  const hint=execute?'#ffcd46':follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
    !editor&&duel.comboRules&&f.perfect&&f.parried&&(id==='jab'||id==='heavy')?'#ffdb52':null;
   const r=items[i].r*(hint?1.05:1);
   if(hint){
@@ -4160,6 +4170,39 @@ function finishWake(f){
  }
  c.restore()
 }
+function kickWake(f,x,y,k){
+ const {age}=f.atk,{air,turn,after,extend}=kickMotion(f.atk);
+ const land=after>=.19,t=(land?after-.19:age-.05)/.18;
+ if(t>0&&t<1&&!reduced){
+  c.save();c.globalAlpha=.84*(1-t);
+  const radius=k*(.44+1.08*t);
+  ring(x,y,radius,.36,'#ffcf55',9-6*t);
+  ring(x,y,radius*.9,.36,'#fffce4',3);
+  if(quality.tier<2)spray(x,y,k*.76,10,t,'#ffbd3d',true);
+  c.restore()
+ }
+ if(!air)return;
+ const j=finishJoints[f.i],[u,v]=project(...j);
+ const dx=j[0]-f.x,dz=j[2]-f.z,side=sin(f.dir)<0?-1:1;
+ c.save();c.globalAlpha=air*(1-smooth(.03,.18,after));
+ if(!reduced){
+  // Sweep back from the actual boot in world space, tapering to a point.
+  const n=quality.tier>=2?8:16,arc=side*min(turn*T,4.2);
+  let px=u,py=v,pw=0;
+  for(let i=1;i<=n;i++){
+   const q=i/n,a=arc*q,b=cos(a),d=sin(a);
+   const [cx,cy]=project(f.x+dx*b-dz*d,j[1]+q*(.82*extend-.58),f.z+dz*b+dx*d);
+   const w=k*(.075+.135*extend)*sin(PI*q);
+   poly(c,[[px,py-pw],[cx,cy-w],[cx,cy+w],[px,py+pw]],'#ff8b1cb5');
+   poly(c,[[px,py-pw*.64],[cx,cy-w*.64],[cx,cy+w*.13],[px,py+pw*.13]],'#fff8b3');
+   if(quality.tier<2)line([[px,py+pw*1.6],[cx,cy+w*1.6]],'#ffe74e',2);
+   px=cx;py=cy;pw=w
+  }
+  star(u,v,k*(.12+.22*extend),'#fff8b0',4,.28+turn*PI,.28)
+ }
+ ring(u,v,k*(.1+.17*extend),.94,'#fffadb',3);
+ c.restore()
+}
 function wake(f){
  if(duel.winner!==null&&duel.after>=WIN_START)return;
  const [x,y,k]=project(f.x,.045,f.z);
@@ -4171,15 +4214,7 @@ function wake(f){
  }
  const [cx,cy]=project(f.x,1.57+f.y,f.z);
  if(f.atk?.id==='execute'){
-  const a=f.atk,t=sat(a.age/a.m[0]),fade=1-smooth(0,.18,a.age-a.m[0]);
-  if(!fade)return;
-  const [u,v]=project(f.x,.78,f.z),turn=(sin(f.dir)<0?-1:1);
-  const arc=turn*(reduced?1.2:3.7)*t,head=PI/2-f.dir+turn*T*t;
-  c.save();c.globalAlpha=fade*smooth(0,.35,t);
-  crescent(u,v,k*1.44,.45,head-arc,arc,17,'#34ffe1');
-  crescent(u,v,k*1.47,.45,head-arc,arc,7,'#fffbd1');
-  if(!reduced)crescent(u,v,k*1.62,.45,head-arc*.7,arc*.7,4,'#ffcc47');
-  c.restore()
+  kickWake(f,x,y,k)
  }else if(f.atk?.dodgeCounter){
   if(!cut&&duel.winner===null&&!f.atk.recoil)counterWake(f)
  }else if(f.atk&&duel.comboRules&&(f.atk.id==='fin'||f.atk.charged)){
@@ -4328,22 +4363,47 @@ function gearEffects(){
  }
 }
 function liftBurst(e,x,y,age){
- const stomp=e.type==='impact',t=sat(age/.34),spread=1-(1-t)**3;
- const r=(stomp?117:139)*spread+10;
+ const stomp=e.type==='impact',t=sat(age/.41),spread=1-(1-t)**3;
+ const r=(stomp?150:131)*spread+14,accent=stomp?'#ffae23':'#36ffe9';
  c.save();
  c.globalAlpha=(1-t)*(reduced?.42:1);
  const halo=c.createRadialGradient(x,y,0,x,y,r);
- halo.addColorStop(0,'#fffce5');halo.addColorStop(.36,'#ffdc75aa');halo.addColorStop(1,'#17efdb00');
+ halo.addColorStop(0,'#fffce5');halo.addColorStop(.36,stomp?'#ffbb35ba':'#38ffe7a6');halo.addColorStop(1,stomp?'#ff620000':'#17efdb00');
  circle(c,x,y,r,halo);
- ring(x,y,r,stomp?.5:.82,'#45fce8',8*(1-t)+1);
- ring(x,y,r-6,stomp?.5:.82,'#fff9c7',3);
- if(!reduced){
-  for(let i=0;i<6;i++){
-   const a=i*PI/3+.31+.54*t;
-   crescent(x,y,r*1.1,.85,a,.54,9*(1-t),i%2?'#fffde5':'#ffc53d')
+ if(stomp){c.save();c.translate(x,y);c.rotate((e.rx<0?-1:1)*.32)}
+ const u=stomp?0:x,v=stomp?0:y;
+ ring(u,v,r,stomp?.43:.9,accent,11*(1-t)+1);
+ ring(u,v,r-6,stomp?.43:.9,'#fff9c7',3);
+ if(stomp)c.restore();
+ if(!reduced&&t<1){
+  const low=quality.tier>=2;
+  if(stomp){
+   const side=e.rx<0?-1:1;
+   c.save();c.translate(x,y);c.scale(side,1);c.rotate(.32);
+   crescent(0,0,r*1.28,.69,-1.95,3.24,26*(1-t),'#ff721e');
+   crescent(0,0,r*1.25,.69,-1.95,3.24,13*(1-t),'#fff69c');
+   for(let i=-2;i<=2;i++){
+    const l=r*(i%2?1.22:1.56),h=i*r*.41;
+    poly(c,[[0,-10],[l,h],[0,10]],i%2?'#ffb322':'#fffee1')
+   }
+   c.restore()
+  }else{
+   // The six shield facets open outwards, leaving the kneeling fighter visible.
+   for(let i=0;i<6;i++){
+    const a=i*PI/3+.48*t,dx=cos(a),dy=sin(a);
+    const l=r*(1.05+.23*t),w=min(15,r*.15)*(1-t);
+    const tip=[x+dx*l,y+dy*l],left=[x+dx*r-dy*w,y+dy*r+dx*w];
+    const right=[x+dx*r+dy*w,y+dy*r-dx*w],tail=[x+dx*r*.62,y+dy*r*.62];
+    poly(c,[tip,left,tail],'#fcffff');poly(c,[tip,right,tail],accent);
+    if(!low){
+     line([left,[x+r*.91*cos(a+.52),y+r*.91*sin(a+.52)],[x+r*cos(a+PI/3),y+r*sin(a+PI/3)]],'#fff2a2',3);
+     star(tip[0],tip[1],12*(1-t),'#ffffec',4,a,.28)
+    }
+   }
   }
-  spray(x,y,r*1.45,quality.tier>=2?10:21,t,'#ffd13f',false);
-  star(x,y,70*(1-t)**2,'#fffff1',4,-.26,.17)
+  spray(x,y,r*1.52,low?10:22,t,accent,false);
+  star(x,y,95*(1-t)**3,accent,4,.35,.18);
+  star(x,y,79*(1-t)**3,'#fffff1',4,-.38,.17)
  }
  c.globalAlpha=1-smooth(.31,.54,age);
  if(!e.hideAmount)text(clamp(x,135,W-135),max(196,y-79-48*age),stomp?'旋踢处决  −'+e.dealt:'弹反！',
@@ -4381,6 +4441,7 @@ function effects(){
     const victim=duel.p[1-e.i],[px,py]=project(victim.x,.035,victim.z);
     c.save();c.globalAlpha=1-t;
     ring(px,py,34+92*t,.38,'#ffdf92',6-4*t);
+    if(e.type==='impact')ring(px,py,30+127*t,.38,'#fffad9',4-3*t);
     spray(px,py,93,9,t,'#ffe1a5',false);c.restore()
    }
    continue

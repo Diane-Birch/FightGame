@@ -225,8 +225,8 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  if(host==='wx'&&!baseline){
   let pulses=0;ctx.wx.vibrateShort=()=>pulses++;
   seen('弹');tap(640,69);advance();seen('反击');tap(640,69);advance();seen('弹反');
-  advance(131);tap(887,628);advance(7);seen('处决');seen('弹反！');
-  assert.equal(pulses,1);advance(14);tap(887,628);advance(16);
+  advance(127);tap(887,628);advance(11);seen('处决');seen('弹反！');
+  assert.equal(pulses,1);advance(14);tap(887,628);advance(22);
   seen('旋踢处决  −18');advance(44);assert.equal(pulses,1);
   tap(640,69);advance();seen('木桩');tap(640,69);advance();seen('持防')
  }
