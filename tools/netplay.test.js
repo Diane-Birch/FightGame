@@ -16,17 +16,18 @@ test('old rounds preserve HP, guard healing, jab timing and dodge timing in pred
  game.frame([[...still,'jab'],still]);assert.equal(game.p[0].atk.m[0],.096)
 });
 test('both seats replay a confirmed lift, snapshot and optional kick, legacy rooms ignore it',()=>{
- for(const seat of [0,1])for(const modern of [true,false]){
-  const create=()=>new Arena([2,1],19,true,true,true,true,modern);
+ for(const seat of [0,1])for(const [modern,delayed] of [[true,true],[true,false],[false,false]]){
+  const create=()=>new Arena([2,1],19,true,true,true,true,modern,delayed);
   const server=create(),client=create(),play=new Netplay(client,seat,true);
   for(const g of [server,client]){
    g.p[0].x=-.94;g.p[1].x=.94;g.p[0].z=g.p[1].z=0
   }
   assert.equal(play.preview.shieldLift,modern);
+  assert.equal(play.preview.longThird,delayed);
   for(let t=0;t<108;t++){
    const pair=[still,still];
    if([0,9,26].includes(t))pair[1-seat]=[...still,'jab'];
-   if(t===43||t===63){play.press('parry',still);pair[seat]=[...still,'parry']}
+   if(t===(delayed?48:43)||t===63){play.press('parry',still);pair[seat]=[...still,'parry']}
    server.frame(pair);play.receive(pair);play.advance(2*STEP,still,33);
    assert.deepEqual(plain(client),plain(server));
    if(t===55){assert.equal(server.p[1-seat].knee,modern?1:0);play.sync(plain(server))}

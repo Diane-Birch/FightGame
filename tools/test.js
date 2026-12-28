@@ -117,6 +117,26 @@ test('legacy rooms link real hits, then release the defender before a fresh jab'
   assert(b.guard>0);assert.equal(MAX_HP-b.hp,[32,30,29][skin])
  }
 });
+test('both third strikes add ten startup ticks only, with unchanged damage and recovery',()=>{
+ for(const skin of [0,1,2])for(const end of ['jab','heavy']){
+  function trace(longThird){
+   const g=field(),[a]=g.p,hits=[];a.skin=skin;g.longThird=longThird;
+   for(const id of ['jab','jab',end])g.input(id);
+   for(let tick=1;tick<=140;tick++){
+    g.advance(STEP);
+    for(const e of g.events)if(e.type==='impact')hits.push({tick,id:e.id,damage:e.dealt,move:a.atk.m});
+    g.events.length=0
+   }
+   assert.equal(hits.length,3);return hits
+  }
+  const old=trace(false),now=trace(true);
+  assert.deepEqual(now.slice(0,2),old.slice(0,2));
+  assert.equal(now[2].tick-old[2].tick,10);
+  assert(Math.abs(now[2].move[0]-old[2].move[0]-10*STEP)<1e-9);
+  assert.deepEqual(now[2].move.slice(1),old[2].move.slice(1));
+  assert.equal(now[2].damage,old[2].damage)
+ }
+});
 function incoming(skin,end,lead=.06){
  const g=field(),[a,b]=g.p;b.skin=skin;g.focusEnabled=false;
  // Use the same ordered edges as the training bot and a real opponent.
@@ -192,7 +212,8 @@ test('a light cannot be cashed in twice or converted to a guaranteed third hit',
 test('a lift has a 13 tick window and cannot be extended by repeated presses',()=>{
  for(const ticks of [1,13,14,23]){
   const g=field(),[a,b]=g.p;b.chain=2;b.chainTime=.6;
-  g.input('jab',1);g.advance((Math.ceil(moves.upper[0]/STEP)-ticks)*STEP);
+  g.input('jab',1);g.advance(STEP);
+  g.advance((Math.ceil(b.atk.m[0]/STEP)-ticks-1)*STEP);
   for(let i=0;i<ticks;i++)press(g,'parry',STEP);
   assert.equal(b.knee,ticks<=13?1:0);assert.equal(a.hp,MAX_HP-(ticks<=13?0:13))
  }

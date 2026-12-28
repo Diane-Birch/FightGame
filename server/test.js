@@ -75,7 +75,7 @@ test('round uses the slower tempo only when both clients support it',async t=>{
   const connect=await fixture(t);
   for(const [paced,doubleDash,comboV2,dodgeChoice,shieldLift=false] of [[false,false,false,false],[true,false,false,false],[true,true,false,false],[true,true,true,false],[true,true,true,true],[true,true,true,true,true]]){
     const a=await connect(),b=await connect();
-    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true});
+    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1});
     const {code}=await a.read('room');
     b.send('join',{code,comboRules:true,paced,doubleDash,comboV2,dodgeChoice,shieldLift});
     for(const peer of [a,b]){
@@ -85,6 +85,7 @@ test('round uses the slower tempo only when both clients support it',async t=>{
       assert.equal(round.comboV2,comboV2);
       assert.equal(round.dodgeChoice,dodgeChoice);
       assert.equal(round.shieldLift,shieldLift);
+      assert.equal(round.windup,0);
       assert.equal(round.comboRules,true)
     }
   }
@@ -232,11 +233,12 @@ test('WeChat: authenticated private rooms, invitation, separate accounts and no 
     const res=await fetch('http://'+a.host+'/cloud/save',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({revision:0,save})});
     assert.equal(res.status,status);await res.json()
   }
-  const rules={roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true};
+  const rules={roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1};
   a.send('create',{token,...rules});const {code}=await a.read('room');
   b.send('join',{token,code});await b.read('missing');
   b.send('join',{token:await login('player2'),code,...rules});
   assert.equal((await a.read('round')).shieldLift,true);
+  assert.equal((await b.read('round')).windup,1);
   await a.read('go');a.send('input',{x:0,z:0,g:false,a:'parry'});
   let received=false;
   for(let i=0;i<30&&!received;i++)received=(await b.read('frame'))[0][3]==='parry';

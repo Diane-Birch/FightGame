@@ -65,6 +65,10 @@ const slower=m=>[m[0]*1.23,m[1]*1.14,...m.slice(2)];
 const moves=Object.fromEntries(Object.entries(classicMoves).map(([id,m])=>[id,slower(m)]));
 const pacedFinishers=finishers.map(slower),pacedReply=slower(riposte);
 const quickFinishers=pacedFinishers.map(([startup,...rest])=>[startup*.85,...rest]);
+// Ten more simulation ticks to read the third strike. Keep the link, travel,
+// recovery, damage and character-specific timing differences intact.
+const telegraph=([startup,...rest])=>[startup+10*STEP,...rest];
+const delayedUpper=telegraph(moves.upper),delayedFinishers=quickFinishers.map(telegraph);
 const CHAIN_WINDOW=.85,CHAIN_BUFFER=.45;
 const classicDash=.234;
 function fighter(i,skin){
@@ -87,6 +91,7 @@ class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
   this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
+  this.longThird=true;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
   this.p=[fighter(0,skin),fighter(1,skin===0?1:0)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
   this.winner=null;this.reason='';this.splash=false;this.after=0;this.acc=0;
@@ -381,7 +386,7 @@ class Duel{
            f.perfect<(level===2?.665:.56)&&!f.buffer){
    strike(this.dodgeChoice&&!f.parried?'heavy':'jab');f.ai=.5;f.braced=0
   }else if((free||this.shieldLift&&defenseOpen(f))&&level&&attack&&!f.observed&&!attack.fired&&d<2.8&&
-       attack.age>=(level===2?.12:.15)&&attack.m[0]-attack.age<.127){
+       attack.age>=(level===2?.12:.15)&&attack.m[0]-attack.age<(this.longThird&&this.shieldLift&&ender(attack.id)?.10:.127)){
    f.observed=true;
    const n=this.rand(),unblockable=attack.m[3]>=20;
    if(this.shieldLift&&ender(attack.id)&&!f.liftCD&&!f.guardLock&&n<.07*level){
@@ -490,7 +495,9 @@ class Duel{
   }
   if(dodge&&id==='counter')f.atk.dodgeCounter=true;
   if(this.comboRules){
-   if(id==='fin')f.atk.m=(this.comboV2?quickFinishers:this.paced?pacedFinishers:finishers)[f.skin];
+   const delayed=this.shieldLift&&this.longThird;
+   if(id==='upper'&&delayed)f.atk.m=delayedUpper;
+   if(id==='fin')f.atk.m=(delayed?delayedFinishers:this.comboV2?quickFinishers:this.paced?pacedFinishers:finishers)[f.skin];
    if(f.perfect&&f.parried&&(id==='heavy'||id==='counter')){
     f.atk.reply=true;
     if(id==='heavy')f.atk.m=this.paced?pacedReply:riposte
@@ -823,10 +830,11 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift){
   super(skins[0]);
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
+  this.longThird=this.shieldLift&&longThird;
   if(!paced){
    this.paced=false;this.maxHp=125;this.dashSpan=classicDash;
    for(const f of this.p){f.hp=f.trail=this.maxHp;f.dashCooldown=.85}
