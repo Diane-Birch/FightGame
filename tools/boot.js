@@ -5,7 +5,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('nod
 const root=process.argv[2]||'.',baseline=process.argv.includes('--baseline');
 const read=n=>fs.readFileSync(root+'/'+n,'utf8'),noop=()=>{};
 const stub=x=>new Proxy(x,{get:(o,k)=>k in o?o[k]:noop});
-for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
+for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt'])for(const bad of [false,true]){
  const wxMode=host!=='offline';
  const handlers={},images=[],files=[],labels=new Set(),layers=[];
  let queue=[],draws=0,clock=0,screens=0,audioStarts=0;
@@ -222,6 +222,14 @@ for(const host of ['offline','wx','tt'])for(const bad of [false,true]){
   tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
  }
  if(baseline)tap(640,657);else tap(915,483);advance(5);seen('木桩');tap(640,69);advance();seen('持防');
+ if(host==='wx'&&!baseline){
+  let pulses=0;ctx.wx.vibrateShort=()=>pulses++;
+  seen('弹');tap(640,69);advance();seen('反击');tap(640,69);advance();seen('弹反');
+  advance(126);tap(887,628);advance(7);seen('处决');seen('弹反！');
+  assert.equal(pulses,1);advance(14);tap(887,628);advance(16);
+  seen('旋踢处决  −18');advance(44);assert.equal(pulses,1);
+  tap(640,69);advance();seen('木桩');tap(640,69);advance();seen('持防')
+ }
  if(!baseline)assert(!menuMusic.active,'lobby music overlaps combat');
  if(host==='tt'&&!baseline)assert(audioStarts>=3,'training music not scheduled');
  if(host==='tt'&&!baseline){

@@ -4,6 +4,11 @@
 const {sin,cos,abs,min,max,hypot,atan2,exp,PI}=Math;
 const clip=(n,l,h)=>min(h,max(l,n)),R=4.42,MAX_HP=140,DASH=.285,STEP=1/120;
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
+const LIFT=.11,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=.82;
+// A kick is only reachable through a second button edge after a confirmed lift.
+const execution=[.22,.45,2.68,18,6.1,1.34,.34,.39];
+function ender(id){return id==='upper'||id==='fin'}
+function defenseOpen(f){return f.hit>0&&f.hit<=.20&&f.impact?.id==='hook'&&!f.knee}
 function dashDelay(second,carrot,oldPace){
  if(second)return carrot?1.44:1.8;
  if(oldPace)return carrot?.832:1.04;
@@ -27,7 +32,7 @@ function flavour(roll){return roll<.05?6:min(5,Math.floor((roll-.05)*6/.95))}
 function interruptsBite(f,id){
  return !!f.eat&&!f.hit&&(id==='jab'||id==='heavy'||id==='dash'&&(f.dashWindow>0||f.cd<=.095))
 }
-function canEat(f){return !f.eat&&!f.hit&&!f.atk&&!f.dash&&!f.guardHeld&&!f.iframes&&f.y<.06&&f.hp>0}
+function canEat(f){return !f.eat&&!f.hit&&!f.atk&&!f.dash&&!f.guardHeld&&!f.iframes&&!f.liftLock&&f.y<.06&&f.hp>0}
 function looseDish(k,sx,sy,sz,x,z,toss=false){
  const r=max(1,hypot(x,z)/(R-.79));
  return {k,sx,sy,sz,x:x/r,z:z/r,age:0,air:toss?.46:.72,toss}
@@ -67,6 +72,7 @@ function fighter(i,skin){
  return {i,skin,x:-s*1.88,z:s*.25,y:0,vy:0,vx:0,vz:0,dir:s*PI/2,
  hp:MAX_HP,trail:MAX_HP,chi:0,combo:0,best:0,comboTime:0,chain:0,chainTime:0,
  atk:null,hit:0,flash:0,dash:0,dodgeStyle:-1,cd:0,dx:0,dz:0,walk:0,speed:0,
+ liftLock:0,liftCD:0,liftWin:false,knee:0,
  perfect:0,buffer:null,ai:0,orbit:1,pace:0,braced:0,iframes:0,guard:0,guardHeld:0,guardTap:0,
   buff:[0,0,0,0,0,0,0],buffAt:Array(7).fill(-10),eat:null,flavour:null,dashCooldown:.85,dashWindow:0,secondDash:false,shield:100,guardLock:0,rest:0,braceHit:0,
  plan:0,read:null,habits:0,feints:0,lifeline:true,launched:false,sore:0,impact:null};
@@ -80,7 +86,7 @@ function bearing(f,e){
 class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
   this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
-  this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
+  this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
   this.p=[fighter(0,skin),fighter(1,skin===0?1:0)];this.freeze=0;this.slow=0;this.normalAt=0;this.focusEnabled=true;
   this.winner=null;this.reason='';this.splash=false;this.after=0;this.acc=0;
@@ -112,6 +118,7 @@ class Duel{
   return true
  }
  tapGuard(i){
+  if(this.p[i].liftLock)return;
   // Keep a tap alive for the same window as a held parry, without refreshing guardHeld.
   this.p[i].guardTap=this.comboRules?.16:.067
  }
@@ -119,16 +126,33 @@ class Duel{
  get chainWindow(){return this.comboV2?CHAIN_WINDOW:this.comboRules?.6:.595}
  input(id,i=0,axis=null,guarded=false){
   if(this.winner!==null)return;
+  const f=this.p[i],e=this.p[1-i];
+  if(id==='parry'){
+   if(!this.shieldLift||f.atk||f.dash||f.eat||f.guardLock)return;
+   if(e.knee===1&&!f.hit){
+    if(!f.buffer)f.buffer={id:'execute',ttl:.22};
+    return
+   }
+   // Never buffer a timed lift through stun, cooldown, or a dodge.
+   if(f.liftCD||f.liftLock||f.hit&&f.impact?.id!=='hook'||f.knee)return;
+   f.liftCD=LIFT_CD;f.liftLock=LIFT+LIFT_MISS;f.liftWin=false;
+   f.hit=f.chain=f.perfect=f.guard=f.guardTap=f.guardHeld=f.braced=f.dashWindow=0;
+   f.buffer=null;this.event('lift',f);return
+  }
+  if(f.liftLock&&!f.liftWin||f.buffer?.id==='execute')return;
+  // Committing a light uses up the choice. A super cannot be inserted
+  // between the two protected lights, even with a pre-buffered press.
+  if(e.knee&&(f.atk?.id==='jab'||e.knee===2)&&id!=='jab')return;
   if(id==='charge'){
    const a=this.p[i].atk;
-   if(this.comboRules&&a?.id==='heavy'&&!a.boost&&!a.fired&&!a.charged&&a.age>=.10&&a.age<a.m[0]){
+   if(this.comboRules&&a?.id==='heavy'&&!a.punish&&!a.boost&&!a.fired&&!a.charged&&a.age>=.10&&a.age<a.m[0]){
     a.m=charged;a.charged=true;this.event('charge',this.p[i])
    }
    return
   }
   if(!['jab','heavy','dash','super'].includes(id))return;
   this.abandonBite(i,id);
-  const f=this.p[i],head=f.buffer;
+  const head=f.buffer;
   // Only dodges remember the stick. Buffered punches pick up the target
   // at the start of each move, even if it moved during hit-stop.
   const entry={id,guarded,issued:this.fxTime,ttl:this.paced?.22:.195,axis:id==='dash'&&axis?[axis[0],axis[1]]:null};
@@ -174,7 +198,7 @@ class Duel{
   f.buffer=entry;
  }
  setPractice(mode){
-  if(!this.training||![0,1,2].includes(mode))return;
+  if(!this.training||!Number.isInteger(mode)||mode<0||mode>(this.shieldLift?3:2))return;
   this.food.length=0;this.tasting=false;this.practice=mode;
   this.report={attempts:0,perfect:0,converts:0,streak:0,best:0};
   this.events.length=0;this.resetPractice()
@@ -190,6 +214,22 @@ class Duel{
  train(dt){
   const t=this.lesson,[a,b]=this.p;
   if(this.practice===1){b.braced=.3;return}
+  if(this.practice===3){
+   t.left-=dt;
+   if(t.left>0)return;
+   if(t.phase==='ready'){
+    t.phase='chain';t.left=.16;
+    t.end=this.report.attempts?['jab','heavy',null][Math.floor(this.rand()*3)]:'jab';
+    this.report.attempts++;
+    this.input('jab',1);this.event('cue',b)
+   }else if(t.phase==='chain'&&b.atk?.id==='jab'){
+    this.input('jab',1);t.phase='second';t.left=.27
+   }else if(t.phase==='second'){
+    if(t.end)this.input(t.end,1);
+    t.phase='finish';t.left=2.85
+   }else this.resetPractice();
+   return
+  }
   if(this.practice!==2)return;
   t.left-=dt;
   if(t.left>0)return;
@@ -319,7 +359,10 @@ class Duel{
   if(danger){side=(f.x*v-f.z*u>0?1:-1)*.98;forward+=.22}
   // Respond only to visible actions. Each new windup gets one defensive roll,
   // not a fresh roll every 1/120 s. A baited response remains committed.
-  const attack=e.atk,free=!f.hit&&!f.atk&&!f.dash;
+  const attack=e.atk,free=!f.hit&&!f.atk&&!f.dash&&!f.liftLock;
+  if(this.shieldLift&&e.knee===1&&!f.atk&&!f.buffer&&e.hit<.55){
+   strike(f.chi===100&&hypot(e.x,e.z)>R-1.45?'super':'parry');return [0,0]
+  }
   f.feints=max(0,f.feints-dt*.23);
   f.habits=max(0,f.habits-dt*.42);
   if(attack&&attack!==f.read){
@@ -337,11 +380,13 @@ class Duel{
   }else if(level&&f.perfect>0&&!f.hit&&!f.atk&&d<3.20&&
            f.perfect<(level===2?.665:.56)&&!f.buffer){
    strike(this.dodgeChoice&&!f.parried?'heavy':'jab');f.ai=.5;f.braced=0
-  }else if(free&&level&&attack&&!f.observed&&!attack.fired&&d<2.8&&
+  }else if((free||this.shieldLift&&defenseOpen(f))&&level&&attack&&!f.observed&&!attack.fired&&d<2.8&&
        attack.age>=(level===2?.12:.15)&&attack.m[0]-attack.age<.127){
    f.observed=true;
    const n=this.rand(),unblockable=attack.m[3]>=20;
-   if(!f.cd&&n<(unblockable?.34:.16)*level){
+   if(this.shieldLift&&ender(attack.id)&&!f.liftCD&&!f.guardLock&&n<.07*level){
+    strike('parry');f.ai=.45
+   }else if(!f.cd&&n<(unblockable?.34:.16)*level){
     const lateral=f.x*v-f.z*u;
     this.input('dash',1);side=abs(lateral)>.45?Math.sign(lateral):f.orbit;forward=danger?.35:0;f.ai=.31
    }else if(!unblockable&&n<.32*level+.12){
@@ -374,7 +419,8 @@ class Duel{
   const k=rate/max(1,hypot(x,z));return [x*k,z*k];
  }
  act(f,e,mx,mz,defend){
-  const b=f.buffer;if(!b||f.hit||f.eat)return;
+  const b=f.buffer;if(!b||f.eat||f.liftLock)return;
+  if(f.hit&&!(this.shieldLift&&b.id==='dash'&&defenseOpen(f)))return;
   if(f.atk?.recoil)return;
   if(b.parent&&(b.parent!==f.atk||b.parent.fired&&!b.parent.connected)){
    f.buffer=null;return
@@ -387,7 +433,7 @@ class Duel{
   }
   if(f.atk){
    const a=f.atk;
-   if(b.id==='dash'&&!f.cd&&a.id==='heavy'&&a.age<.155){
+   if(b.id==='dash'&&!f.cd&&a.id==='heavy'&&!a.punish&&a.age<.155){
     f.atk=null;this.event('feint',f);
     if(!f.i&&this.cpu&&!this.training)e.feints=min(2,e.feints+1)
    }else{
@@ -400,6 +446,7 @@ class Duel{
   const dir=bearing(f,e);
   let id=b.id;f.buffer=null;
   if(id==='dash'){
+   f.hit=0;
    const second=f.dashWindow>0;
    if(b.axis)[mx,mz]=b.axis;
    const l=hypot(mx,mz);
@@ -415,7 +462,9 @@ class Duel{
    f.dodgeStyle=f.dodgeStyle<0?Math.floor(pick*3):(f.dodgeStyle+1+Math.floor(pick*2))%3;
    this.event('dash',f);return;
   }
-  if(id==='super'){
+  if(id==='execute'){
+   if(e.knee!==1)return
+  }else if(id==='super'){
    if(f.chi<100){if(!f.i||this.online)this.event('empty',f);return}
    id=f.skin===2?'gale':f.skin===1?'cyclone':'flare';f.chi=0;f.iframes=.25;
    this.event('super',f,{id,focus:this.focus(0)});this.freeze=.11;
@@ -433,7 +482,12 @@ class Duel{
   }
   f.dir=dir;
   f.dashWindow=0;
-  f.atk={id,age:0,m:(this.paced?moves:classicMoves)[id],dir,fired:false,connected:false,boost:f.perfect>0&&(!dodge||b.id!=='jab')};
+  f.atk={id,age:0,m:id==='execute'?execution:(this.paced?moves:classicMoves)[id],dir,fired:false,connected:false,boost:f.perfect>0&&(!dodge||b.id!=='jab')};
+  // A choice made before the deadline covers startup, not an extra combo.
+  if(e.knee===1||e.knee===2&&id==='hook'){
+   f.atk.punish=true;
+   e.hit=max(e.hit,f.atk.m[0]+STEP)
+  }
   if(dodge&&id==='counter')f.atk.dodgeCounter=true;
   if(this.comboRules){
    if(id==='fin')f.atk.m=(this.comboV2?quickFinishers:this.paced?pacedFinishers:finishers)[f.skin];
@@ -443,7 +497,7 @@ class Duel{
    }
   }
   f.perfect=0;f.chain=0;
-  if(b.next&&(id==='jab'||id==='hook')){
+  if(b.next&&(id==='jab'||id==='hook')&&(!f.atk.punish||id==='jab'&&b.next.id==='jab')){
    f.buffer=b.next;f.buffer.parent=f.atk;f.buffer.ttl=this.chainBuffer
   }
   this.event('start',f,{id,dodgeCounter:f.atk.dodgeCounter});
@@ -451,6 +505,8 @@ class Duel{
  // Never consume client equipment in authoritative or predicted Arena play.
  localGlove(f){return !this.online&&f.i===0?this.trainingGlove:0}
  motion(f,e,mx,mz,dt,defend=false){
+  f.liftLock=max(0,f.liftLock-dt);f.liftCD=max(0,f.liftCD-dt);
+  if(!f.liftLock)f.liftWin=false;
   for(const k of ['hit','flash','dash','dashWindow','cd','comboTime','chainTime','perfect','iframes','braced','braceHit'])f[k]=max(0,f[k]-dt);
   for(let i=0;i<7;i++)if(f.buff[i])f.buff[i]=f.buff[i]<=dt+1e-8?0:f.buff[i]-dt;
   if(f.guardTap>0){
@@ -465,9 +521,10 @@ class Duel{
    f.guardLock=max(0,f.guardLock-dt);
    if(!f.guardLock)f.shield=60
   }
+  if(!f.hit)f.knee=0;
   this.act(f,e,mx,mz,defend||f.braced);
-  f.guardHeld=!f.eat&&(defend||f.braced)?f.guardHeld+dt:0;
-  f.guard=!f.guardLock&&!f.atk&&!f.hit&&!f.dash?f.guardHeld:0;
+  f.guardHeld=!f.liftLock&&!f.eat&&(defend||f.braced)?f.guardHeld+dt:0;
+  f.guard=!f.guardLock&&!f.atk&&(!f.hit||this.shieldLift&&defenseOpen(f))&&!f.dash?f.guardHeld:0;
   // Tapping or holding guard never restores durability between hits.
   f.rest=f.guardHeld||f.guardLock||f.hit?0:f.rest+dt;
   if(f.rest>.6&&f.shield<100)f.shield=min(100,f.shield+dt*36*(this.localGlove(f)===2?1.03:1));
@@ -483,7 +540,7 @@ class Duel{
     x=l*sin(a.dir);z=l*cos(a.dir);
    }
    if(a.recoil?a.age>=a.m[0]+.25:a.age>=a.m[0]+a.m[1])f.atk=null;
-  }else if(!f.hit){
+  }else if(!f.hit&&!f.liftLock){
    const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?(this.comboRules?.5:.34):1)*(this.localGlove(f)===3?1.02:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
   }
   if(x*x+z*z>.01){f.mx=x;f.mz=z}
@@ -521,6 +578,16 @@ class Duel{
  rewardDodge(f){
   f.parried=false;f.chi=min(100,f.chi+24);f.perfect=.77;this.focus(.23);this.event('perfect',f,{dodge:true})
  }
+ deflect(f,e,a){
+  // No retaliatory hit, damage, or automatic follow-up. The original
+  // attacker stays in reach until the punish or the timeout.
+  f.atk=f.buffer=null;f.combo=f.chain=f.perfect=f.braced=f.guardTap=f.plan=0;
+  f.hit=KNEEL;f.knee=1;f.vx=f.vz=f.vy=f.y=0;f.impact=null;
+  e.liftWin=true;e.liftLock=LIFT_RECOVER;e.chi=min(100,e.chi+12);
+  if(this.practice===3&&!e.i)this.report.perfect++;
+  e.vx=e.vz=0;this.freeze=max(this.freeze,.09);
+  this.event('deflect',e,{id:a.id,x:e.x+sin(e.dir)*.92,y:1.36,z:e.z+cos(e.dir)*.92});
+ }
  resolve(f,e,pending){
   const a=f.atk;
   if(!a||a.fired||a.age<a.m[0])return;
@@ -545,6 +612,8 @@ class Duel{
    if(e.dash&&!e.perfect)this.rewardDodge(e)
    return;
   }
+  const final=this.shieldLift&&ender(a.id);
+  if(final&&!e.liftWin&&e.liftLock>LIFT_MISS){this.deflect(f,e,a);return}
   const blockable=this.comboRules?m[3]<=17||a.charged:m[3]<20;
   if(e.guard&&blockable&&(-rx*sin(e.dir)-rz*cos(e.dir))/d>.1){
    const parry=e.guard<(this.comboRules?.16:.138);
@@ -564,14 +633,14 @@ class Duel{
    const shield={x:a.point[0],y:a.point[1],z:a.point[2],rx:rx/d,rz:rz/d};
    e.braceHit=.18;
    if(parry){
-    e.perfect=.83;e.parried=true;
+    e.perfect=final?0:.83;e.parried=true;
     if(this.comboRules){a.recoil=true;f.buffer=null}
     this.focus(.175);
     this.event('perfect',e,shield)
    }
    e.chi=min(100,e.chi+(parry?(this.comboRules?15:22):6));
    const heavy=a.id==='heavy'||a.id==='fin';
-   const chip=this.comboRules?(heavy?m[3]*.2:0):(m[3]>12?4:1);
+   const chip=this.comboRules?(heavy&&!final?m[3]*.2:0):(m[3]>12?4:1);
    this.damage(f,e,parry?0:Math.round(chip*(e.buff[5]?.75:1)));
    const push=this.comboRules?(parry?0:1.85*.3):(parry?.4:1.85);
    e.vx=rx/d*push;e.vz=rz/d*push;
@@ -584,6 +653,8 @@ class Duel{
  }
  hit({f,e,a,rx,rz,broken=false}){
   this.contact(f,e,a,false);
+  const knee=e.knee,execute=a.id==='execute';
+  e.liftLock=0;e.liftWin=false;e.knee=0;
   const m=a.m,big=m[3]>10,superHit=m[3]>20&&!a.charged;
   if(e.eat)this.spit(e,rx,rz);
   const power=1+(f.buff[0]&&!superHit?.25:0)+(f.buff[6]?.2:0);
@@ -592,24 +663,28 @@ class Duel{
   this.damage(f,e,damage);
   // A fresh opponent can survive a midfield special. The rim stays dangerous.
   const life=e.hp/this.maxHp;
-  const launch=superHit?(this.paced?.78-.25*life:1.17):.34+1.04*(1-life)**1.55;
+  const launch=execute?.65:superHit?(this.paced?.78-.25*life:1.17):.34+1.04*(1-life)**1.55;
   const force=m[4]*(f.buff[2]?1.35:1)*(a.boost?1.18:1)*launch;
   e.vx=rx*force;e.vz=rz*force;e.vy=Math.sqrt(m[6]*48);
   this.lastContact[e.i].speed=hypot(e.vx,e.vz);
   const stun=this.comboV2&&a.id==='jab'?.30:this.comboV2&&a.id==='hook'?.38:.236;
   e.hit=broken?.46:superHit?.52:big?.347:stun;e.flash=.118;
+  if(knee===1&&a.id==='jab'){
+   e.knee=2;e.hit=.44;e.vx=e.vy=e.vz=0
+  }else if(knee===2&&a.id==='hook')e.hit=.14;
+  if(execute)e.hit=e.iframes=.56;
   e.guard=e.guardTap=e.braceHit=0;e.impact={rx,rz,span:e.hit,id:a.id};
   f.combo++;f.best=max(f.best,f.combo);f.comboTime=1.16;
-  f.chain=a.id==='jab'||(a.reply&&a.id==='counter')?1:a.id==='hook'?2:0;
+  f.chain=a.id==='jab'||(a.reply&&a.id==='counter')?1:a.id==='hook'&&!a.punish?2:0;
   f.chainTime=this.chainWindow;
   if(!superHit){
    const g=this.localGlove(f);
    f.chi=min(100,f.chi+(big?24:16)*(g===5?1.05:g===4?1.04:1))
   }
   e.chi=min(100,e.chi+damage*1.45);
-  const stop=superHit?.15:(a.id==='fin'||a.charged)?.10:big?.07:.04;
+  const stop=superHit?.15:execute?.115:(a.id==='fin'||a.charged)?.10:big?.07:.04;
   this.freeze=max(this.freeze,this.comboRules?stop:superHit?.128:big?.083:.043);
-  a.point=[e.x-rx*.38,e.y+1.24,e.z-rz*.38];
+  a.point=[e.x-rx*.38,e.y+(execute?.84:1.24),e.z-rz*.38];
   this.event('impact',f,{dealt:this.lastContact[e.i].before-e.hp,id:a.id,x:a.point[0],y:a.point[1],z:a.point[2],rx,rz,damage,boost:a.boost,combo:f.combo,big,superHit,broken,charged:a.charged,reply:a.reply,dodgeCounter:a.dodgeCounter});
  }
  finish(winner,reason){
@@ -689,8 +764,8 @@ class Duel{
   const out=this.p.map(f=>hypot(f.x,f.z)>=R);
   if(this.training){
    if(this.tasting)this.simmer(dt);else a.chi=100;
-   if(this.practice===2){
-    this.judge();
+   if(this.practice===2||this.practice===3){
+    if(this.practice===2)this.judge();
     if(out[0]||out[1]||!a.hp||!b.hp)this.resetPractice();
     return
    }
@@ -712,6 +787,7 @@ class Duel{
 // cooldown, can arrive a few ticks before Duel.input can buffer it. Keep
 // only this short edge; act() still enforces the normal recovery and hits.
 function holdInput(f,id,age){
+ if(id==='parry')return false;
  if(id==='charge')return age<.15&&f.atk?.id==='heavy'&&f.atk.age<.10;
  if(age>=.22||f.hit||f.eat||id==='guard'||id==='super')return false;
  // A buffered roll may be waiting for its last few cooldown ticks.
@@ -747,9 +823,10 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice){
   super(skins[0]);
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
+  this.shieldLift=this.dodgeChoice&&shieldLift;
   if(!paced){
    this.paced=false;this.maxHp=125;this.dashSpan=classicDash;
    for(const f of this.p){f.hp=f.trail=this.maxHp;f.dashCooldown=.85}
@@ -784,5 +861,5 @@ class Arena extends Duel{
   })
  }
 }
-module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour};
+module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL};
 

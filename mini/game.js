@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF}=require('./duel.js');
+const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL}=require('./duel.js');
 const gear=require('./gear.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -424,7 +424,7 @@ function setCamera(dt){
  const [a,b]=duel.p,d=hypot(b.x-a.x,b.z-a.z),mz=(a.z+b.z)/2;
  const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
  v.dist=18;
- const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32);
+ const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
  const factor=first?1:1-exp(-dt*6.7);
  const aligned=sat(1.3-abs(a.x-b.x)*.72);
  // Drive the push-in from the attack clock, including focus slow motion.
@@ -531,6 +531,15 @@ function dodgePose(f,pose,dir,scale,t){
  // The root keeps the fighting stance, independently of dodge travel.
  return mul(mat(f.x,f.y,f.z,dir,0,0,scale,scale,scale),body)
 }
+// Drive both the shield and the wrist from the same simulation clock.
+function liftPose(f){
+ const age=LIFT+LIFT_MISS-f.liftLock;
+ const t=f.liftWin?1:smooth(0,LIFT,age);
+ const size=f.liftWin?smooth(0,LIFT_RECOVER,f.liftLock):1-smooth(LIFT,.32,age);
+ const reach=.73+.21*t,side=sin(f.dir)<0?1:-1;
+ return {t,size,side,x:f.x+sin(f.dir)*reach+side*.33*cos(f.dir),
+  y:f.y+.80+.72*t,z:f.z+cos(f.dir)*reach-side*.33*sin(f.dir)}
+}
 // The Blender guard rig and its pre-fractured enamel panels share one buffer.
 const guardBytes=assetBytes('Guard.bin'),guardPoses=new Float32Array(guardBytes,4,2*4*96);
 function guardRenderer(){
@@ -592,7 +601,13 @@ function guardRenderer(){
    }
    gl.uniform2f(loc.alphaPair,1,0)
   };
-  for(const f of duel.p)if(f.guard){
+  for(const f of duel.p)if(f.liftLock){
+   const {t,size,x,y,z,side}=liftPose(f);
+   if(size<.03)continue;
+   bind();
+   const r=size*(.76+.23*t);
+   paint(mat(x,y,z,f.dir+.77*side,-.22*side*(1-t),.18-.63*t,r,r,r),0,0,-1,f.liftWin?.48:.19*t)
+  }else if(f.guard){
    bind();
    const pulse=f.braceHit/.18;
    const size=.78+.17*smooth(0,.085,f.guard);
@@ -609,7 +624,7 @@ function guardRenderer(){
 // The simulation freezes on a deciding hit. Animate its visual aftermath only.
 const AIR_TIME=.72;
 function arenaKO(f){
- if(pref.finishCam||duel.reason!=='击倒'||duel.winner!==1-f.i)return null;
+ if(pref.finishCam&&duel.finishShot?.move!=='execute'||duel.reason!=='击倒'||duel.winner!==1-f.i)return null;
  const shot=duel.finishShot,a=duel.p[duel.winner];
  const air=!!shot&&(shot.move==='gale'||shot.move==='flare'||shot.move==='cyclone');
  const t=sat(duel.after/(air?AIR_TIME:.67));
@@ -711,6 +726,54 @@ function counterEcho(f,draw,alpha){
  if(alpha===1)gl.disable(gl.BLEND)
 }
 const finishJoints=[new Float32Array(3),new Float32Array(3)];
+function punishPose(f,pose,root,scale){
+ const {x,y,z,dir,atk:a}=f,hand=sin(dir)<0?-1:1;
+ const base=mat(x,y,z,dir,0,0,scale,scale,scale);
+ if(f.knee){
+  const bend=smooth(0,.14,KNEEL-f.hit)*(duel.p[1-f.i].atk?.punish?1:smooth(0,.12,f.hit));
+  const drop=sin(PI*smooth(0,.21,KNEEL-f.hit));
+  pose.Torso=mat(0,-.27*bend,-.06*bend,hand*.18*bend,-.18*hand*bend,.44*bend-.24*drop,1,1-.12*bend,1);
+  pose.Cap=mat(0,-.046*bend,0,0,-.08*hand*bend,.12*bend+.15*drop);
+  pose.Eyes=mat(0,0,0,0,0,0,1,1-.9*bend,1);
+  for(const s of [-1,1]){
+   const part=s>0?'L':'R',brace=s===hand;
+   pose['Foot'+part]=mat(0,brace?0:.13*bend,(brace?.32:-.31)*bend,0,0,(brace?-.17:1.04)*bend);
+   pose['Arm'+part]=mat(0,.04*bend,0,s*.11*bend,0,(brace?.36:.55)*bend-.21,1,1,1+.16*bend)
+  }
+  return base
+ }
+ if(f.liftLock){
+  const q=liftPose(f),r=q.size;
+  pose.Torso=mat(0,-.13*r*(1-q.t),0,-q.side*.35*r,q.side*.11*r,-.14*q.t*r);
+  pose['Arm'+(q.side>0?'R':'L')]=mat(0,0,0,-q.side*.46*r,0,.55*r);
+  if(r>.02)targetArm(pose,base,q.side,f.skin===1,[q.x-.22*sin(dir),q.y-.11,q.z-.22*cos(dir)],q.side*.52*r);
+  return base
+ }
+ if(a?.id==='execute'){
+  const t=a.age/a.m[0],after=a.age-a.m[0];
+  const turn=smooth(0,1,t),extend=smooth(.47,1,t)*(1-smooth(.04,.29,after));
+  const crouch=sin(PI*turn),twist=reduced?-.4*crouch:T*turn;
+  pose.Torso=mat(0,-.10*crouch,0,hand*.36*crouch,.17*hand*extend,-.48*extend);
+  pose.Cap=mat(0,0,0,-hand*.35*crouch,0,.15*extend);
+  pose.Scarf=mat(0,0,0,-hand*(1.5*crouch+.8*extend),0,-.28*extend);
+  for(const s of [-1,1]){
+   const part=s>0?'L':'R',leg=s===hand?extend:0;
+   pose['Arm'+part]=mat(0,0,0,s*(.72*extend+.43*crouch),0,-.14+.49*extend);
+   pose['Foot'+part]=mat(-s*.29*leg,.55*leg,1.28*leg-.14*crouch,0,s*.32*leg,-1.35*leg,
+    1+.35*leg,1+.32*leg,1+.36*leg)
+  }
+  return mul(base,mat(0,.14*extend,0,hand*twist))
+ }
+ if(f.hit&&f.impact?.id==='execute'){
+  const age=f.impact.span-f.hit;
+  const down=smooth(0,.22,age)*smooth(0,.19,f.hit);
+  if(f.skin!==2)return mul(base,sampleRig(knockoutClips,2*f.skin,pose,down));
+  pose.Torso=mat(0,0,0,0,0,.12*down);
+  pose.ArmL=mat(0,0,0,.83*down,0,.21);pose.ArmR=mat(0,0,0,-.83*down,0,.21);
+  return mul(base,mat(0,.65*down,0,0,0,-1.3*down))
+ }
+ return root
+}
 function renderFighter(f,draw,alpha=1,ko=null){
  applyOutfit(f.i,f.skin);
  if(ko)return drawArenaKO(f,ko,draw,alpha);
@@ -876,7 +939,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
    pose['Foot'+side]=mat(0,.22*load,.39*punch,0,0,-.49*load)
   }
  }
- if(a&&!superMove&&!boot&&!leaf&&punch>.005){
+ if(a&&!superMove&&!boot&&!leaf&&k!=='execute'&&punch>.005){
   const suffix=hand>0?'L':'R',arm='Arm'+suffix,glove='Glove'+suffix;
   // Use a fixed reach on a whiff. A confirmed contact can shorten the arm,
   // but can never swivel the punch or pull it toward a retreating target.
@@ -900,6 +963,8 @@ function renderFighter(f,draw,alpha=1,ko=null){
   const dent=(1-smooth(.024,.105,age))-.35*sin(PI*sat((age-.061)/.149));
   root=mul(root,mat(0,0,0,0,0,-.14*dent,1+.066*dent,1-.14*dent,1+.066*dent))
  }
+ if(!home&&!losing&&(f.knee||f.liftLock||k==='execute'||impact?.id==='execute'))
+  root=punishPose(f,pose,root,scale);
  if(won&&duel.after>=WIN_START){
   root=victoryPose(pose,f.skin,duel.after-WIN_START,x,z,scale,dir+spin,y);
   gl.uniform1f(loc.flash,0)
@@ -916,7 +981,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  const lightTime=duel.time;
  gl.uniform4f(loc.enchant,sat(f.buff[6]*4),sat(f.buff[0]*4),sat(1-(lightTime-f.buffAt[3])*.74),sat(1-abs(lightTime-f.buffAt[4]-.67)*1.7));
  const duration=k==='jab'?.068:.112;
- const sweep=a&&!counter&&!superMove&&!fin&&!reduced&&p>hit-min(.14,hit*.54)&&p<hit+duration;
+ const sweep=a&&k!=='execute'&&!counter&&!superMove&&!fin&&!reduced&&p>hit-min(.14,hit*.54)&&p<hit+duration;
  draw.opacity=alpha;
  if(counter)gl.uniform4f(loc.counterLight,...counterTint[f.skin],counterFocus(f)*.58);
  const socket=draw(root,pose,sweep?hand:0);
@@ -2043,7 +2108,7 @@ function contacts(){
  for(const e of fx){
   const shield=e.type==='block'||e.type==='perfect',age=now-e.born;
   if(e.type==='perfect'&&e.dodge&&duel.dodgeChoice)continue;
-  if(e.type==='impact'&&(e.skin===2||e.dodgeCounter))continue;
+  if(e.type==='impact'&&(e.skin===2||e.dodgeCounter||e.id==='execute'))continue;
   if(!shield&&e.type!=='impact'||e.type==='block'&&e.parry)continue;
   const t=age/(e.superHit||e.broken?.32:e.big||shield?.26:.19);
   if(t>=1)continue;
@@ -2704,9 +2769,9 @@ function cutOverlay(){
  }
 }
 const finishNames=['烈焰崩拳','苍风回旋踢','翠叶旋风'],finishInk=['#ff942c','#50edff','#75ff85'];
-const moveNames={jab:'直拳',hook:'摆拳',upper:'升龙',heavy:'重拳',counter:'反击',crush:'破防拳',fin:'追击',flare:skill[0],cyclone:skill[1],gale:skill[2]};
+const moveNames={jab:'直拳',hook:'摆拳',upper:'升龙',heavy:'重拳',counter:'反击',crush:'破防拳',fin:'追击',execute:'旋踢处决',flare:skill[0],cyclone:skill[1],gale:skill[2]};
 let drill=null;
-const historyKeys={jab:'拳',heavy:'重',dash:'闪',guard:'防',super:'绝'};
+const historyKeys={jab:'拳',heavy:'重',dash:'闪',guard:'防',super:'绝',parry:'弹'};
 let taps=[];
 function recordTap(id){
  if(!duel.training||duel.practice===2||!historyKeys[id])return;
@@ -2745,7 +2810,16 @@ function event(e){
   }
  }
  if(e.type==='cue'){sound('cue',.5);return}
+ if(e.type==='lift'){sound('air',.34,6);return}
+ if(e.type==='deflect'){
+  kick=0;sound('crack',.78,-3);note(186,42,.205,.13,'triangle');
+  note(680,1720,.14,.065,'sine',.035);
+  if(wechat&&!reduced&&!hidden&&mode==='play'&&e.i===own().i&&platform.vibrateShort){
+   try{platform.vibrateShort({type:'heavy',fail:()=>{}})}catch(_){}
+  }
+ }
  if(e.type==='detail'){
+  if(e.shot.move==='execute')return;
   if(!duel.practice&&!cut&&duel.focusEnabled&&!active('super',.95)&&
       duel.winner===null&&(duel.training||duel.time<duel.duration-.25)&&duel.p[1-e.i].hp===e.shot.after){
    const f=duel.p[1-e.i];
@@ -2766,14 +2840,16 @@ function event(e){
    if(fx[j].type==='super'&&fx[j].i===e.i){fx[j].contact=now;break}
   }
   const specialEnd=duel.comboRules&&e.id==='fin';
-  kick=e.superHit?1.35:e.dodgeCounter?1.09:specialEnd||e.charged?1:e.big?.75:.33;
+  kick=e.id==='execute'?0:e.superHit?1.35:e.dodgeCounter?1.09:specialEnd||e.charged?1:e.big?.75:.33;
   if(specialEnd){
    const skin=duel.p[e.i].skin;
    if(skin===0)note(132,36,.18,.115,'triangle');
    if(skin===1)note(3800,270,.15,.09,'noise');
    if(skin===2)note(1250,165,.27,.085,'noise')
   }
-  if(e.dodgeCounter){
+  if(e.id==='execute'){
+   sound('drive',1,-2);note(133,35,.22,.12,'triangle')
+  }else if(e.dodgeCounter){
    const skin=duel.p[e.i].skin;
    sound(['detonate','thunder','leafburst'][skin],1);
    // Prediction only plays the wind-up. Vibrate once on confirmed local contact.
@@ -2784,7 +2860,8 @@ function event(e){
         min(3,e.combo-1)*.88+(e.id==='hook'?-1.75:e.id==='upper'?1.3:0));
  }else if(e.type==='charge')note(82,256,.4,.072,'triangle');
  else if(e.type==='start'){
-  if(e.dodgeCounter)sound(['ignite','flurry','vortex'][duel.p[e.i].skin],.51);
+  if(e.id==='execute')sound('wind',.55,5);
+  else if(e.dodgeCounter)sound(['ignite','flurry','vortex'][duel.p[e.i].skin],.51);
   else if(e.id==='fin'&&duel.comboRules)sound(['flame','wind','gale'][duel.p[e.i].skin],.27,5);
   else sound('air',e.id==='heavy'?.31:.24,e.id==='heavy'?-8:1)
  }
@@ -2809,13 +2886,16 @@ function event(e){
   if(done){pref.played++;pref.wins+=Number(scores[0]===2);pref.best=max(pref.best,stats);save()}
   // A decisive hit supersedes any ordinary insert without queuing a second slow shot.
   if(cut&&cut.moment)cut=null;
-  if(pref.finishCam&&duel.finishShot){openCut();return}
+  if(pref.finishCam&&duel.finishShot&&duel.finishShot.move!=='execute'){openCut();return}
   music(e.winner===0?'win':'loss')
  }
  fx.push({...e,born:now,skin:duel.p[e.i].skin})
 }
-function active(kind,life){
- for(let i=fx.length-1;i>=0;i--){const age=now-fx[i].born;if(age>life)break;if(fx[i].type===kind)return 1-age/life}
+function active(kind,life,exclude=null){
+ for(let i=fx.length-1;i>=0;i--){
+  const age=now-fx[i].born;if(age>life)break;
+  if(fx[i].type===kind)return fx[i].id===exclude?0:1-age/life
+ }
  return 0
 }
 // Slow the demonstration only. Live supers retain their hit stop at normal speed.
@@ -2968,7 +3048,7 @@ function connectArena(type,auth){
  socket.onclose=socket.onerror=fail;
  socket.onopen=()=>{
   if(net!==session)return;
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,code:session.code,token:auth?.token,guest:auth?.guest});ping()
+  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,code:session.code,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
   if(net!==session)return;
@@ -3008,7 +3088,7 @@ function receiveArena(m){
    if(net.ranked)front.reset();
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3050,7 +3130,7 @@ function arenaAction(id){
    if(id==='join'&&net.code.length===6)connectArena('join')
   }
  }else if(net.page==='finished'&&id==='again'&&!net.gone)sendNet({type:'again'});
- else if(!net.quit&&['jab','heavy','dash','super'].includes(id))sendKeys(id)
+ else if(!net.quit&&(['jab','heavy','dash','super'].includes(id)||id==='parry'&&duel.shieldLift))sendKeys(id)
 }
 function arenaKeys(e){
  const k=e.code;
@@ -3213,7 +3293,7 @@ function change(to){
  resultPlayers=null;
  if(to==='result'){
   fx=[];kick=0;
-  resultPlayers=duel.p.map(f=>({...f,atk:null,hit:0,dash:0,flash:0,y:0,speed:0,guard:0}))
+  resultPlayers=duel.p.map(f=>({...f,atk:null,hit:0,dash:0,flash:0,y:0,speed:0,guard:0,knee:0,liftLock:0}))
  }
 }
 function home(reset=true){
@@ -3233,6 +3313,7 @@ function start(training=false,again=false,substitute=again&&bot){
  if(mixer){if(again)mixer.stopVoices(false);else mixer.reset()}
  if(!again){scores=[0,0];round=1;stats=0}else round++;
  done=false;duel=new Duel(pref.skin,training?-1:bot?1:pref.level);
+ duel.shieldLift=wechat;
  duel.trainingGlove=front.loadout(pref.skin)%10;
  syncFocus();
  if(training)duel.p[0].chi=100;
@@ -3259,7 +3340,7 @@ function action(id){
  }
  if(id==='practice'){
   if(mode==='play'&&duel.training&&!cut){
-   duel.setPractice((duel.practice+1)%3);
+   duel.setPractice((duel.practice+1)%(duel.shieldLift?4:3));
    kick=0;fx=[];drill=null;first=true;clear()
   }
   return
@@ -3353,8 +3434,9 @@ function help(){
   ['锅沿','蒸汽救场','体力超过 35 可弹回一次，奥义无视救场'],
   ['胜负','三局两胜','落锅或体力耗尽算负，超时比剩余体力']
  ];
- lines.forEach(([a,b,d],i)=>{let y=170+i*40;
-  if(mobile)b=['左摇杆','拳 × 3','拳 · 拳 · 重','重','方向 + 闪','按住防','绝','松开防御恢复','蒸汽救场','三局两胜'][i];
+ if(wechat)lines.push(['弹反','点弹，再点处决','接第三击，可改接两拳、重拳或奥义']);
+ lines.forEach(([a,b,d],i)=>{let y=170+i*(wechat?36:40);
+  if(mobile&&i<10)b=['左摇杆','拳 × 3','拳 · 拳 · 重','重','方向 + 闪','按住防','绝','松开防御恢复','蒸汽救场','三局两胜'][i];
   text(C-363,y,a,22,gold,null,0,'left');text(C-250,y,b,20,'#9deee2',null,0,'left');text(C-65,y,d,19,cream,null,0,'left')
  });
  pill('back',C,595,200,52,'知道了','red')
@@ -3539,6 +3621,10 @@ const padDefs=[
  ['super','绝','I',-265,493,47],['guard','防','U',-343,585,44]
 ];
 const padNames=['移动轮盘','轻拳','重拳','闪避','奥义','防御'];
+if(wechat){
+ for(const p of padDefs.slice(1)){p[3]+=16;p[4]-=36}
+ padDefs.push(['parry','弹','',-393,628,45]);padNames.push('弹反')
+}
 function boundButton(p){
  const pad=p.r+16;
  p.x=clamp(p.x,pad,W-pad);p.y=clamp(p.y,154+pad,H-pad)
@@ -3580,7 +3666,8 @@ function readPad(data){
    const left=a[0],right=width-left;
    x=left<390?left:right<390?W-right:390+(left-390)*(W-780)/(width-780);
    y=a[1];r*=clamp(a[2],.65,1.5)
-  }else if(x<0)x+=W;
+  }else if(id==='parry'&&data?.stick?.[0]>width/2)x=-x;
+  else if(x<0)x+=W;
   return {id,tag,key,x,y,r}
  }))
 }
@@ -3652,6 +3739,7 @@ function editPointer(id,x,y,kind){
 function closestPad(items,x,y){
  let index=-1,nearest=Infinity;
  items.forEach((p,i)=>{
+  if(!editor&&p.id==='parry'&&!duel.shieldLift)return;
   const d=hypot(x-p.x,y-p.y)-p.r;
   if(d<=10&&d<nearest){nearest=d;index=i}
  });
@@ -3746,12 +3834,17 @@ function pad(){
  const f=own();
  for(let i=1;i<items.length;i++){
   const {id,tag,key,x,y}=items[i];
+  const lift=id==='parry';
+  if(lift&&!editor&&!duel.shieldLift)continue;
+  const target=duel.p[1-f.i];
+  const execute=lift&&!editor&&target.knee===1&&!f.atk&&!f.dash&&!f.eat;
+  const warning=lift&&!editor&&!f.liftCD&&!f.guardLock&&f.hit&&f.impact?.id==='hook';
   const pursuit=!editor&&duel.dodgeChoice&&f.perfect>0&&!f.parried&&id==='heavy';
   const follow=!editor&&id==='dash'&&f.dashWindow>0;
   const chain=!editor&&duel.comboRules&&!f.perfect&&!f.hit&&!f.dash&&f.chainTime>0;
   const nextJab=chain&&id==='jab'&&f.chain===1&&f.guard<.14;
   const finish=chain&&id==='heavy'&&f.chain===2&&f.atk?.id!=='fin';
-  const hint=follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
+  const hint=execute?'#ffcd46':warning?'#ffec83':follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
    !editor&&duel.comboRules&&f.perfect&&f.parried&&(id==='jab'||id==='heavy')?'#ffdb52':null;
   const r=items[i].r*(hint?1.05:1);
   if(hint){
@@ -3760,13 +3853,24 @@ function pad(){
   }
   const ready=id==='super'&&(editor||f.chi>=100);
   const down=Object.values(fingers).includes(id)||net?.pressed?.[id]>now;
-  const cooling=!editor&&id==='dash'&&!follow&&f.cd>0&&(f.secondDash||net?.coolUntil>now);
+  const cooling=!editor&&(lift?!execute&&f.liftCD>0:id==='dash'&&!follow&&f.cd>0&&(f.secondDash||net?.coolUntil>now));
   const dark=id==='super'&&!ready;
   if(ready&&!editor)circle(c,x,y,r+11+5*sin(now*9),'#ffbf418a');
-  const prompt=follow?'二闪':pursuit?'反':!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
-  const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
+  const prompt=execute?'处决':follow?'二闪':pursuit?'反':!editor&&(id==='guard'||lift)&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
+  const sub=cooling?(Math.ceil((lift?f.liftCD:f.cd)*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
   cachedArt(id,[x,y,r,ready,prompt,sub,finish?f.skin:-1].join(),()=>{
    circle(c,x,y+4,r+3,'#42212aec');circle(c,x,y,r+1,ready?'#fff6aa':'#ffecafed');
+   if(lift){
+    circle(c,x,y,r-3,grad(y-r,2*r,...(execute?['#ffc328','#d13a17','#851325']:cooling?['#44616c','#263145']:['#26c9b9','#106779','#163050'])));
+    if(!cooling){
+     const tint=execute?'#fff39f':'#98fff2';
+     for(const s of [-1,1])line([[x,y-r*.79],[x+s*r*.63,y-r*.51],[x+s*r*.52,y+r*.35],[x,y+r*.78]],tint,2.5);
+     star(x,y-r*.69,r*.14,cream,4)
+    }
+    text(x,y-(cooling?7:0),prompt||tag,r*(execute?.54:.68),cream,ink,4);
+    if(sub)text(x,y+r*.48,sub,r*.37,'#9bf6ed');
+    return
+   }
    if(finish){
     circle(c,x,y,r-3,grad(y-r,2*r,hint,finishBase[f.skin],ink));
     finishEmblem(f.skin,x,y-r*.16,r);
@@ -3782,6 +3886,10 @@ function pad(){
    ring(x,y,r-5,1,ink,7);
    c.beginPath();c.arc(x,y,r-5,-PI/2,end);c.lineWidth=5;c.strokeStyle=hint;c.stroke();
    if(!reduced)star(x+(r-5)*cos(end),y+(r-5)*sin(end),7,cream)
+  }
+  if(lift&&(cooling||execute)){
+   const k=sat(execute?target.hit/KNEEL:1-f.liftCD/LIFT_CD);
+   c.beginPath();c.arc(x,y,r-3,-PI/2,T*k-PI/2);c.lineWidth=5;c.strokeStyle=execute?'#fff88c':'#75fff6';c.stroke()
   }
   if(!editor&&(id==='super'||id==='dash')){
    const k=id==='super'?f.chi/100:follow?f.dashWindow/DASH_WINDOW:1-f.cd/f.dashCooldown;
@@ -3820,7 +3928,7 @@ function scoreboard(){
  circle(c,C,69,54,ink);circle(c,C,69,51,gold);circle(c,C,69,47,grad(22,94,'#773731','#351928'));
  const sec=max(0,Math.ceil(duel.duration-duel.time));
  if(duel.training){
-  text(C,56,duel.tasting?'试吃':['木桩','持防','反击'][duel.practice],25,cream);
+  text(C,56,duel.tasting?'试吃':['木桩','持防','反击','弹反'][duel.practice],25,cream);
   text(C,85,mobile?'点此切换':'G 切换',15,gold);
   if(mode==='play')hot('practice',C,69,96,94)
  }else{
@@ -3846,6 +3954,13 @@ function hud(){
  if(active){
   pad();dinnerCall();
   if(duel.practice===2)coaching();
+  else if(duel.practice===3){
+   const label=b.knee===1?'再点处决旋踢，或接拳拳、重、绝':b.knee===2?'再接一拳':
+    drill&&now<drill.until?drill.label:a.liftLock&&!a.liftWin&&a.liftLock<=LIFT_MISS?'举盾过早':
+    a.hit&&['upper','fin'].includes(a.impact?.id)?'第三击命中，下次提早一点':
+    duel.lesson.phase==='ready'?'接前两拳，等第三击将至时点弹':'注意第三击，对手也会停手';
+   text(C,137,label,21,gold,ink,5)
+  }
   else if(duel.practice===1&&(!drill||now>=drill.until))text(C,137,'长按重拳蓄力破防，或按住防再按拳',20,gold,ink,5);
   else if(duel.training&&!duel.tasting&&drill&&now<drill.until)text(C,137,drill.label,20,cream,ink,5);
   if(duel.training&&!duel.tasting&&duel.practice!==2){
@@ -3853,6 +3968,7 @@ function hud(){
   }
   if(!mobile)text(C,691,'WASD 移动   J 连拳   K 重击   L 闪避   U 格挡   I 满圈放奥义   Esc '+(net?'离开':'暂停'),17,cream,ink,4);
   else if(duel.practice===2)text(C,673,'精准格挡按拳或重，精准闪避按重反击',18,cream,ink,4);
+  else if(duel.practice===3)text(C,673,'弹反成功  '+duel.report.perfect+' / '+duel.report.attempts,18,cream,ink,4);
   else if(duel.training)text(C,673,'拳拳拳  ·  拳拳重  ·  长按重破防  ·  满圈点绝',18,cream,ink,4)
  }
 }
@@ -4054,7 +4170,17 @@ function wake(f){
   }
  }
  const [cx,cy]=project(f.x,1.57+f.y,f.z);
- if(f.atk?.dodgeCounter){
+ if(f.atk?.id==='execute'){
+  const a=f.atk,t=sat(a.age/a.m[0]),fade=1-smooth(0,.18,a.age-a.m[0]);
+  if(!fade)return;
+  const [u,v]=project(f.x,.78,f.z),turn=(sin(f.dir)<0?-1:1);
+  const arc=turn*(reduced?1.2:3.7)*t,head=PI/2-f.dir+turn*T*t;
+  c.save();c.globalAlpha=fade*smooth(0,.35,t);
+  crescent(u,v,k*1.44,.45,head-arc,arc,17,'#34ffe1');
+  crescent(u,v,k*1.47,.45,head-arc,arc,7,'#fffbd1');
+  if(!reduced)crescent(u,v,k*1.62,.45,head-arc*.7,arc*.7,4,'#ffcc47');
+  c.restore()
+ }else if(f.atk?.dodgeCounter){
   if(!cut&&duel.winner===null&&!f.atk.recoil)counterWake(f)
  }else if(f.atk&&duel.comboRules&&(f.atk.id==='fin'||f.atk.charged)){
   if(!cut&&duel.winner===null&&!f.atk.recoil)finishWake(f)
@@ -4201,6 +4327,29 @@ function gearEffects(){
   c.restore()
  }
 }
+function liftBurst(e,x,y,age){
+ const stomp=e.type==='impact',t=sat(age/.34),spread=1-(1-t)**3;
+ const r=(stomp?117:139)*spread+10;
+ c.save();
+ c.globalAlpha=(1-t)*(reduced?.42:1);
+ const halo=c.createRadialGradient(x,y,0,x,y,r);
+ halo.addColorStop(0,'#fffce5');halo.addColorStop(.36,'#ffdc75aa');halo.addColorStop(1,'#17efdb00');
+ circle(c,x,y,r,halo);
+ ring(x,y,r,stomp?.5:.82,'#45fce8',8*(1-t)+1);
+ ring(x,y,r-6,stomp?.5:.82,'#fff9c7',3);
+ if(!reduced){
+  for(let i=0;i<6;i++){
+   const a=i*PI/3+.31+.54*t;
+   crescent(x,y,r*1.1,.85,a,.54,9*(1-t),i%2?'#fffde5':'#ffc53d')
+  }
+  spray(x,y,r*1.45,quality.tier>=2?10:21,t,'#ffd13f',false);
+  star(x,y,70*(1-t)**2,'#fffff1',4,-.26,.17)
+ }
+ c.globalAlpha=1-smooth(.31,.54,age);
+ if(!e.hideAmount)text(clamp(x,135,W-135),max(196,y-79-48*age),stomp?'旋踢处决  −'+e.dealt:'弹反！',
+  (stomp?34:43)+8*(1-spread),'#fff9bd','#663016',6);
+ c.restore()
+}
 function effects(){
  if(resultPlayers)return;
  gearEffects();
@@ -4225,6 +4374,17 @@ function effects(){
   const age=now-e.born,col=e.skin===2?'#67ff99':e.skin?'#4cfff4':'#ffac26';
   const [x,y]=project(e.x,e.y||1.26,e.z);
   const [u,v]=project(e.x,0,e.z);
+  if(e.type==='deflect'||e.type==='impact'&&e.id==='execute'){
+   if(age<.54)liftBurst(e,x,y,age);
+   const t=(age-(e.type==='deflect'?.18:.34))/.26;
+   if(!reduced&&t>0&&t<1){
+    const victim=duel.p[1-e.i],[px,py]=project(victim.x,.035,victim.z);
+    c.save();c.globalAlpha=1-t;
+    ring(px,py,34+92*t,.38,'#ffdf92',6-4*t);
+    spray(px,py,93,9,t,'#ffe1a5',false);c.restore()
+   }
+   continue
+  }
   if(e.type==='perfect'&&e.dodge&&duel.dodgeChoice&&age<.2&&!reduced){
    spray(x,y,106,quality.tier>=2?4:10,age/.2,counterInk[e.skin],false)
   }
@@ -4364,7 +4524,7 @@ function overlay(dt){
  }
  if(mode==='home'||mode==='result'&&!net){
   front.draw(W,now,dt,mode==='result'?{
-   winner:duel.winner,bot,scores,round,stats,reason:duel.reason,done,replay:pref.finishCam&&duel.finishShot
+   winner:duel.winner,bot,scores,round,stats,reason:duel.reason,done,replay:pref.finishCam&&duel.finishShot?.move!=='execute'&&duel.finishShot
   }:null,menuInset,match,leftInset);
   return
  }
@@ -4575,7 +4735,7 @@ function update(dt){
  now+=dt;timeIn+=dt;kick=max(0,kick-dt*4.6);
  if(heavySince!==null){
   const a=mode==='play'&&controlPose().atk;
-  if(mode!=='play'||!keys.KeyK&&!Object.values(fingers).includes('heavy')||a?.id==='fin'||a?.boost||a?.recoil)heavySince=null;
+  if(mode!=='play'||!keys.KeyK&&!Object.values(fingers).includes('heavy')||a?.id==='fin'||a?.boost||a?.recoil||a?.punish)heavySince=null;
   else if(now-heavySince>=.18&&a?.id==='heavy'&&!a.fired&&a.age>=.11){
    heavySince=null;
    if(net)sendKeys('charge');else duel.input('charge')

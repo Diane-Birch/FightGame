@@ -83,15 +83,18 @@ test('three finishers have distinct startup, damage and knockback and respect gu
   assert.equal(g.events.filter(e=>e.type==='impact'&&e.id==='fin').length,1);
   const h=field(),[u,v]=h.p;u.skin=skin;u.chain=2;u.chainTime=.6;v.braced=1;
   press(h,'heavy',.38);
-  assert.equal(v.hp,MAX_HP-3);assert.equal(v.shield,64);
+  assert.equal(v.hp,MAX_HP);assert.equal(v.shield,64);
+  const legacy=field();legacy.shieldLift=false;legacy.p[0].skin=skin;
+  legacy.p[0].chain=2;legacy.p[0].chainTime=.6;legacy.p[1].braced=1;
+  press(legacy,'heavy',.38);assert.equal(legacy.p[1].hp,MAX_HP-3);
   const s=field(),[p,q]=s.p;p.skin=skin;p.chain=2;p.chainTime=.6;
   press(s,'heavy',.08);q.x=p.x-1.85;s.advance(.30);
   assert.equal(q.hp<MAX_HP,skin===2)
  }
 });
-test('early inputs link real hits, then release the defender before a fresh jab',()=>{
+test('legacy rooms link real hits, then release the defender before a fresh jab',()=>{
  for(const skin of [0,1,2]){
-  const g=field(),[a,b]=g.p;a.skin=skin;
+  const g=field(),[a,b]=g.p;a.skin=skin;g.shieldLift=false;
   g.input('jab');g.input('jab');g.input('heavy');
   g.advance(STEP);assert.equal(a.buffer.ttl,.45);
   const strikes=[];
@@ -112,6 +115,95 @@ test('early inputs link real hits, then release the defender before a fresh jab'
   assert(Math.abs(a.atk.m[0]-[.275,.208,.25][skin]*1.23*.85)<1e-9);
   b.braced=1.25;g.advance(.42);g.input('jab');g.advance(.45);
   assert(b.guard>0);assert.equal(MAX_HP-b.hp,[32,30,29][skin])
+ }
+});
+function incoming(skin,end,lead=.06){
+ const g=field(),[a,b]=g.p;b.skin=skin;g.focusEnabled=false;
+ // Use the same ordered edges as the training bot and a real opponent.
+ press(g,'jab',.16,1);press(g,'jab',.27,1);g.input(end,1);
+ for(let i=0;i<120;i++){
+  if(['upper','fin'].includes(b.atk?.id)&&b.atk.m[0]-b.atk.age<=lead)break;
+  g.advance(STEP)
+ }
+ assert.equal(a.hp,MAX_HP-15);assert(!b.atk.fired);
+ return g
+}
+test('the third hit offers dodge, ordinary guard or a lift, but no attack interrupt',()=>{
+ for(const skin of [0,1,2])for(const end of ['jab','heavy'])for(const id of ['parry','dash','guard','jab']){
+  const g=incoming(skin,end),[a,b]=g.p,charge=a.chi;
+  if(id==='guard')g.tapGuard(0);else g.input(id);
+  g.advance(.1);
+  assert.equal(a.hp,MAX_HP-15-(id==='jab'?(end==='jab'?13:[17,15,14][skin]):0));
+  assert.equal(b.hp,MAX_HP);
+  if(id==='guard')assert(!a.perfect&&g.events.some(e=>e.type==='block'));
+  if(id==='dash')assert(a.dash&&a.perfect);
+  if(id==='parry'){
+   assert.equal(a.chi,charge+12);assert.equal(a.shield,100);assert.equal(b.knee,1);
+   assert.equal(g.events.filter(e=>e.type==='deflect').length,1);
+   g.advance(1);assert(!b.knee&&!b.hit&&!a.atk&&a.liftCD);
+   g.input('parry');assert(!a.liftLock)
+  }
+ }
+});
+test('an early lift commits to the full hit, and does not deflect other moves',()=>{
+ for(const end of ['jab','heavy']){
+  const g=incoming(0,end,.15),[a,b]=g.p;
+  g.input('parry');g.input('parry');g.input('dash');g.tapGuard(0);g.input('heavy');
+  g.advance(.22,[0,0,true]);assert(!a.dash&&!a.atk&&!b.knee);
+  assert.equal(a.hp,MAX_HP-15-(end==='jab'?13:17))
+ }
+ for(const id of ['jab','heavy','super','charge']){
+  const g=field(),[a,b]=g.p;b.chi=100;
+  press(g,id==='charge'?'heavy':id,.10,1);
+  if(id==='charge')g.input('charge',1);
+  while(b.atk.m[0]-b.atk.age>.07)g.advance(STEP);
+  press(g,'parry',.12);
+  assert(a.hp<MAX_HP&&!b.knee&&!a.liftWin)
+ }
+});
+test('one kneel pays out one spinning kick, two lights, a heavy, or a full-meter special',()=>{
+ for(const skin of [0,1,2])for(const id of ['parry','jab','heavy','super']){
+  const g=incoming(0,'heavy'),[a,b]=g.p;a.skin=skin;a.chi=100;
+  press(g,'parry',.1);assert(b.knee);
+  g.input(id);if(id==='jab')g.input('jab');
+  for(let i=0;i<150&&b.knee;i++){
+   g.advance(STEP);
+   if(b.knee===2){assert.equal(b.hp,MAX_HP-7);g.input('parry')}
+  }
+  assert(!b.knee);assert.equal(MAX_HP-b.hp,{parry:18,jab:15,heavy:17,super:[24,21,22][skin]}[id]);
+  if(id==='parry'){
+   assert.equal(b.impact.id,'execute');assert(b.iframes&&b.hit&&b.vx<4);
+   g.advance(.8);assert(!b.hit&&!b.iframes)
+  }
+  if(id==='super')assert(b.launched&&b.vx>5&&!a.chi);
+  if(id==='jab')assert.equal(b.hit,.14);
+  assert(!g.events.some(e=>e.type==='impact'&&e.id==='execute'&&id!=='parry'))
+ }
+});
+test('a light cannot be cashed in twice or converted to a guaranteed third hit',()=>{
+ for(const id of ['heavy','super','parry','jab']){
+  const g=incoming(1,'heavy'),[a,b]=g.p;a.chi=100;
+  press(g,'parry',.1);press(g,'jab',.38);
+  assert.equal(b.knee,2);g.input(id);g.advance(.74);
+  assert(!b.knee);assert.equal(a.chain,id==='jab'?0:1);
+  assert.equal(b.hp,MAX_HP-(id==='jab'?15:7));assert.equal(a.chi,100)
+ }
+});
+test('a lift has a 13 tick window and cannot be extended by repeated presses',()=>{
+ for(const ticks of [1,13,14,23]){
+  const g=field(),[a,b]=g.p;b.chain=2;b.chainTime=.6;
+  g.input('jab',1);g.advance((Math.ceil(moves.upper[0]/STEP)-ticks)*STEP);
+  for(let i=0;i<ticks;i++)press(g,'parry',STEP);
+  assert.equal(b.knee,ticks<=13?1:0);assert.equal(a.hp,MAX_HP-(ticks<=13?0:13))
+ }
+});
+test('near the pot a super beats the rescue, a kick still allows it',()=>{
+ for(const id of ['parry','super']){
+  const g=incoming(0,'jab'),[a,b]=g.p;a.chi=100;
+  press(g,'parry',.1);b.x=R-.31;a.x=b.x-1.76;
+  press(g,id,1.2);
+  assert.equal(g.winner,id==='super'?0:null);
+  if(id==='parry')assert(!b.lifeline)
  }
 });
 test('late finish is still selectable but can be blocked, expires and never follows a whiff',()=>{

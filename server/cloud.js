@@ -71,8 +71,10 @@ function valid(s){
  if(!flags.every(k=>s[k]===undefined||typeof s[k]==='boolean'))return false;
  if(s.pad===undefined)return true;
  const pad=s.pad;
- return pad&&Number.isFinite(pad.width)&&pad.width>=1280&&pad.width<=1692&&Object.keys(pad).length===7&&
-  ['stick','jab','heavy','dash','super','guard'].every(k=>Array.isArray(pad[k])&&pad[k].length===3&&pad[k].every(v=>Number.isFinite(v)&&Math.abs(v)<2000))
+ const controls=['stick','jab','heavy','dash','super','guard'];
+ if(pad&&Object.hasOwn(pad,'parry'))controls.push('parry');
+ return pad&&Number.isFinite(pad.width)&&pad.width>=1280&&pad.width<=1692&&Object.keys(pad).length===controls.length+1&&
+  controls.every(k=>Array.isArray(pad[k])&&pad[k].length===3&&pad[k].every(v=>Number.isFinite(v)&&Math.abs(v)<2000))
 }
 // Test currency is derived from owned IDs. Never accept an arbitrary balance.
 function validWallet(w){

@@ -73,17 +73,18 @@ test('combo rules require support from both players',async t=>{
 
 test('round uses the slower tempo only when both clients support it',async t=>{
   const connect=await fixture(t);
-  for(const [paced,doubleDash,comboV2,dodgeChoice] of [[false,false,false,false],[true,false,false,false],[true,true,false,false],[true,true,true,false],[true,true,true,true]]){
+  for(const [paced,doubleDash,comboV2,dodgeChoice,shieldLift=false] of [[false,false,false,false],[true,false,false,false],[true,true,false,false],[true,true,true,false],[true,true,true,true],[true,true,true,true,true]]){
     const a=await connect(),b=await connect();
-    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true});
+    a.send('create',{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true});
     const {code}=await a.read('room');
-    b.send('join',{code,comboRules:true,paced,doubleDash,comboV2,dodgeChoice});
+    b.send('join',{code,comboRules:true,paced,doubleDash,comboV2,dodgeChoice,shieldLift});
     for(const peer of [a,b]){
       const round=await peer.read('round');
       assert.equal(round.paced,paced);
       assert.equal(round.doubleDash,doubleDash);
       assert.equal(round.comboV2,comboV2);
       assert.equal(round.dodgeChoice,dodgeChoice);
+      assert.equal(round.shieldLift,shieldLift);
       assert.equal(round.comboRules,true)
     }
   }
@@ -213,7 +214,7 @@ test('ranked: two wins, no client score, no rematch farming or double settlement
 });
 
 test('WeChat: authenticated private rooms, invitation, separate accounts and no rating',async t=>{
-  const store={login:async id=>({id,revision:0}),ratings:async()=>[]};
+  const store={login:async id=>({id,revision:0}),ratings:async()=>[],put:async()=>true};
   const verify=(code,wechat)=>wechat?Buffer.from(code):null;
   const connect=await fixture(t,{store,verify});
   const a=await connect(true),b=await connect(true),c=await connect(true);
@@ -225,10 +226,21 @@ test('WeChat: authenticated private rooms, invitation, separate accounts and no 
     return (await response.json()).token
   }
   const token=await login('player1');
-  a.send('create',{token});const {code}=await a.read('room');
+  const pad={width:1280,stick:[135,567,1],jab:[1195,556,1],heavy:[1147,429,1],dash:[1064,581,1],super:[1031,457,1],guard:[953,549,1]};
+  for(const [extra,status] of [[{},200],[{parry:[887,628,1]},200],[{parry:[0,0]},400],[{unknown:[0,0,1]},400]]){
+    const save={skin:0,level:1,played:0,wins:0,best:0,pad:{...pad,...extra}};
+    const res=await fetch('http://'+a.host+'/cloud/save',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({revision:0,save})});
+    assert.equal(res.status,status);await res.json()
+  }
+  const rules={roster:3,outfit:55,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true};
+  a.send('create',{token,...rules});const {code}=await a.read('room');
   b.send('join',{token,code});await b.read('missing');
-  b.send('join',{token:await login('player2'),code});
-  await a.read('go');b.ws.close();await a.read('left');
+  b.send('join',{token:await login('player2'),code,...rules});
+  assert.equal((await a.read('round')).shieldLift,true);
+  await a.read('go');a.send('input',{x:0,z:0,g:false,a:'parry'});
+  let received=false;
+  for(let i=0;i<30&&!received;i++)received=(await b.read('frame'))[0][3]==='parry';
+  assert(received);b.ws.close();await a.read('left');
   const reader=await connect(true);reader.send('board',{token});
   assert.equal((await reader.read('board')).me.points,0)
 });
