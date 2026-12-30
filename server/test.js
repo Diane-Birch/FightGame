@@ -303,3 +303,47 @@ test('ranked queue separates tiers and orders the two boards independently',asyn
   assert.equal(me.tier,'白银');
   assert.deepEqual(lists.map(l=>l.position),[1,2])
 });
+
+test('automatic ranked opponent plays replicated inputs, awards a real account only',async t=>{
+  // Give the player a lead before the short test round expires. Run real
+  // frames, without depending on wall-clock delivery of a winning combo.
+  const frameStep=Arena.prototype.frame;
+  t.mock.method(Arena.prototype,'frame',function(inputs){
+    if(!this.time)this.p[1].hp-=40;
+    frameStep.call(this,inputs)
+  });
+  let saved={revision:0,wallet:null},rows=[];
+  const store={login:async()=>({id:'42',revision:0}),ratings:async()=>[],saveRatings:async r=>{rows=r},
+    wardrobe:async()=>structuredClone(saved),dress:async(id,revision,wallet)=>{
+      assert.equal(id,'42');saved={revision:revision+1,wallet};return true
+    }};
+  const connect=await fixture(t,{fillMs:30,intro:25,interval:25,store,verify:async()=>Buffer.alloc(32),duration:1.35});
+  const a=await connect(true);
+  const response=await fetch('http://'+a.host+'/cloud/wx-login',{method:'POST',
+    headers:{'content-type':'application/json'},body:JSON.stringify({code:'one'})});
+  const {token,progression}=await response.json();assert.equal(progression,1);
+  a.send('rules',{p:5,auto:true,growth:1});
+  a.send('rank',{token,skin:2,roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4});
+  await a.read('rating');assert.equal((await a.read('waiting')).fill,30);
+  const r=await a.read('round');assert(r.bot);assert.equal(r.seat,0);
+  await a.read('go');
+  a.send('input',{x:1,z:0,g:false,a:'jab'});
+  const frame=await a.read('frame');assert(Math.hypot(...frame[1].slice(0,2))>0);
+  const first=await a.read('score');assert(!first.done);
+  assert((await a.read('round')).bot);
+  const result=await a.read('score');assert(result.done);assert.equal(result.scores[0],2);
+  const {me}=await a.read('rating');assert.equal(me.points,20);assert.equal(me.wins,1);
+  const {gain}=await a.read('growth');assert.equal(gain.coins,150);assert.equal(gain.exp,50);
+  assert.equal(saved.wallet.career.net2,50);assert.equal(rows.length,1);
+  const b=await connect(true);b.send('board',{token});assert.equal((await b.read('board')).lists[0].top.length,1)
+});
+test('same tier human has priority over scheduled bot and cancelled queues never play',async t=>{
+  const connect=await fixture(t,{fillMs:500});
+  const a=await connect(),b=await connect();
+  a.send('rules',{p:5,auto:true});a.send('rank',{guest:'a'.repeat(64)});
+  await a.read('waiting');a.send('waitHuman');assert((await a.read('waiting')).human);
+  b.send('rank',{guest:'b'.repeat(64)});
+  assert.equal((await a.read('round')).bot,false);assert.equal((await b.read('round')).bot,false);
+  const c=await connect();c.send('rules',{p:5,auto:true});c.send('rank',{guest:'c'.repeat(64)});
+  await c.read('waiting');c.ws.close();await once(c.ws,'close')
+});

@@ -14,15 +14,16 @@ const caps=[
  ['#fda629','#098fb7','#6232bc'],
  ['#ff829b','#3796ed','#057972']
 ];
+const {career}=require('./duel.js');
 const gloves=[
  ['原装拳套','#ffffff','#ffffff',0,'基础属性'],
- ['海盐缠带','#176eb3','#c8faff',10,'基础属性'],
- ['黑金护腕','#302345','#ffbe51',15,'护盾恢复 +3%'],
- ['冰晶之心','#1450bd','#66ffff',20,'移速 +2%'],
- ['熔岩狮爪','#d42516','#ffad27',25,'回气 +4%'],
- ['星河脉冲','#661bb6','#ff91fe',30,'回气 +5%']
+ ['海盐缠带','#176eb3','#c8faff',career.gloves[1],'基础属性'],
+ ['黑金护腕','#302345','#ffbe51',career.gloves[2],'护盾恢复 +3%'],
+ ['冰晶之心','#1450bd','#66ffff',career.gloves[3],'移速 +2%'],
+ ['熔岩狮爪','#d42516','#ffad27',career.gloves[4],'回气 +4%'],
+ ['星河脉冲','#661bb6','#ff91fe',career.gloves[5],'回气 +5%']
 ];
-const prices=[0,0,0,10,20,30];
+const prices=career.skins;
 function valid(code){
  return Number.isInteger(code)&&code>=0&&code<60&&code%10<6
 }

@@ -913,3 +913,75 @@ class Arena extends Duel{
 }
 module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL,PARRY_RULES};
 
+
+// Shared save rules. No clock, I/O or randomness in the simulation module.
+// net* and ranked streaks are written only by the arena server.
+module.exports.career=(()=>{
+ const gifts=[200,300,'g3',400,500,600,'s05'],roles=[0,2000,3500];
+ const titles=[
+  ['下锅常客','自己落锅','falls',50],['今晚吃菌','击落对手','pots',100],
+  ['弹反大师','成功弹反','parries',100],['绝境翻盘','剩余血量≤20%赢下决胜局','clutch',1],
+  ['闪电五连鞭','排位连胜','best',5],['不粘锅','连续整场未落锅','dryBest',10]
+ ];
+ const rankNames=['初出茅庐','菌林新秀','苍山拳师','一拳宗师','菌中之王'];
+ const level=x=>Math.min(30,1+Math.floor(x/100));
+ const xp=(c,i)=>c['xp'+i]+c['net'+i];
+ const rank=(c,i)=>rankNames[[5,10,20,30].filter(n=>level(xp(c,i))>=n).length];
+ const title=(c,i)=>c.title&&c[titles[c.title-1][2]]>=titles[c.title-1][3]?titles[c.title-1][0]:rank(c,i);
+ const keys=['morel','jade','g1','g2','g3','g4','g5',...['0','1','2'].flatMap(n=>[3,4,5].map(k=>'s'+n+k))];
+ const owned=(w,k)=>k[0]==='g'||k[0]==='s'?w?.items?.includes(k):w?.[k];
+ const inherit=w=>keys.reduce((mask,k,i)=>owned(w,k)?mask|1<<i:mask,0);
+ const gloves=[0,500,500,1500,2500,4000],skins=[0,0,0,800,2500,6000];
+ const price=k=>k==='morel'?roles[1]:k==='jade'?roles[2]:k[0]==='g'?gloves[+k[1]]:skins[+k[2]];
+ const netKeys=['net0','net1','net2','netBank','rankGold','first','streak','best'];
+ function read(w,day){
+  const v=w?.career;
+  const c={day,free:inherit(w),sign:0,last:0,title:0,soloBank:0,soloGold:0,xp0:0,xp1:0,xp2:0,
+   dry:0,dryBest:0,falls:0,pots:0,parries:0,clutch:0};
+  for(const k of netKeys)c[k]=0;
+  for(const k of Object.keys(c))if(Number.isSafeInteger(v?.[k])&&v[k]>=0&&v[k]<=1e9)c[k]=v[k];
+  c.sign=Math.min(7,c.sign);c.title=Math.min(titles.length,c.title);
+  if(c.day<day){
+   c.soloBank+=Math.min(150,c.soloGold);c.netBank+=c.rankGold;
+   c.day=day;c.first=c.rankGold=c.soloGold=0
+  }
+  return c
+ }
+ function merge(a,b,base,day){
+  if(!a?.career&&!b?.career)return;
+  const c=read(a,day),r=read(b,day);
+  if(!b?.career){c.free|=r.free;return c}
+  for(const k of Object.keys(c)){
+   if(netKeys.includes(k)||k==='free'||k==='soloBank')c[k]=r[k];
+   else if(k==='dry'||k==='title'){if(!base?.career||base.career[k]===c[k])c[k]=r[k]}
+   else c[k]=Math.max(c[k],r[k])
+  }
+  return c
+ }
+ function balance(w){
+  const c=w.career,j=w.journal;
+  let n=500+j.bank+(j.mail&2?1000:0)+c.soloBank+c.netBank+c.soloGold+c.rankGold;
+  [10,20,30,40,50,60,100].forEach((v,i)=>{if(j.mask&1<<i)n+=v});
+  for(const g of gifts.slice(0,c.sign))if(typeof g==='number')n+=g;
+  for(let i=0;i<3;i++)if(xp(c,i)>=400)n+=200;
+  keys.forEach((k,i)=>{
+   if(owned(w,k)&&!(c.free&1<<i)&&!(k==='g1'&&j.mail&2)&&
+    !(k==='g3'&&c.sign>=3)&&!(k==='s05'&&c.sign>=7))n-=price(k)
+  });
+  return n
+ }
+ function award(c,i,win,kind){
+  const online=kind!=='solo',ranked=kind==='rank';
+  const key=(online?'net':'xp')+i,before=level(xp(c,i)),exp=ranked?(win?50:30):(win?30:15);
+  c[key]=Math.min(1e9,c[key]+exp);
+  const up=level(xp(c,i)),money=online?'rankGold':'soloGold';
+  // Ranked first win is a separate 100 coins, including after the base cap.
+  const first=ranked&&win&&!c.first;
+  const bonus=online&&c.first?100:0;
+  const gain=Math.min((online?300:150)-(c[money]-bonus),ranked?(win?50:20):win? (online?20:15):0);
+  c[money]+=gain+(first?100:0);if(first)c.first=1;
+  if(ranked){c.streak=win?c.streak+1:0;c.best=Math.max(c.best,c.streak)}
+  return {exp,up,coins:gain+(first?100:0)+(before<5&&up>=5?200:0),first}
+ }
+ return {gifts,roles,gloves,skins,titles,rank,title,xp,level,read,merge,balance,award,netKeys}
+})();

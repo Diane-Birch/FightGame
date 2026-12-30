@@ -13,7 +13,30 @@ function releaseBites(game,inputs) {
   return first||second;
 }
 
-function createServer({intro=2000, interval=2800, duration=60,store,verify,deploy}={}) {
+// The bot submits the same input frames as a peer. Keep AI memory and its
+// random stream off the replicated Arena so prediction remains deterministic.
+function sparring(game,p){
+  if(!p.brain){
+    let seed=game.seed;
+    p.brain=Object.assign(Object.create(game),{cpu:true,level:p.level,
+      rand:()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296)});
+    p.memory={ai:.18+p.brain.rand()*.33}
+  }
+  const f=Object.assign(Object.create(game.p[1]),p.memory);
+  f.braced=f.hit?0:Math.max(0,f.braced-1/60);
+  let action;
+  p.brain.input=id=>{action=id};
+  const [x,z]=p.brain.intent(f,game.p[0],1/60);
+  for(const k of ['ai','orbit','pace','braced','plan','habits','feints','read','observed'])p.memory[k]=f[k];
+  // Sample stick direction in short holds. Button edges still use the current
+  // direction, particularly when rolling away from the rim.
+  if(action||!p.hold||!--p.hold){
+    p.axis=[x,z];p.hold=3+Math.floor(p.brain.rand()*5)
+  }
+  return action?[x,z,!!f.braced,action]:[...p.axis,!!f.braced]
+}
+
+function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verify,deploy}={}) {
   const sessions=new Map(),ranked=new Set();
   const {league,identity}=require('./league'),ladder=league(store);
   const api=store&&require('./cloud').cloudApi(store,verify,sessions);
@@ -37,13 +60,21 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
   const guests=new Set(), rooms=new Map(), matches=new Set(), queue=new Set(), limits=new Map();
   const actions=new Set(['jab','heavy','dash','super','guard','charge','parry']);
   function send(p,msg) {
-    if(p.ws.readyState!==1) return;
+    if(p.bot||p.ws.readyState!==1) return;
     if(p.ws.bufferedAmount>65536) return p.ws.terminate();
     p.ws.send(JSON.stringify(msg));
   }
   function both(m,msg){ for(const p of m.players) send(p,msg) }
-  function settle(m,winner){
+  function credit(m,winner,kind){
+    for(const [i,p] of m.players.entries())if(p.owner&&p.progression&&store?.dress){
+      require('./cloud').credit(store,p.owner,p.skin,i===winner,kind).then(result=>{
+        if(p.match===m)send(p,{type:'growth',...result})
+      }).catch(()=>send(p,{type:'growthError'}))
+    }
+  }
+  function settle(m,winner,forfeit=false){
     ladder.settle(m.players,winner).then(profiles=>{
+      credit(m,winner,forfeit?'forfeit':'rank');
       m.players.forEach((p,i)=>send(p,{type:'rating',me:profiles[i]}))
     }).catch(()=>both(m,{type:'unrated'}))
   }
@@ -71,6 +102,12 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
       if(first.ws.readyState===1&&compatible(first,p)&&first.mobile===p.mobile&&ladder.profile(first.id).tier===me.tier)return pair(first,p)
     }
     ranked.add(p);
+    if(p.auto){
+      p.level=Math.min(2,Math.floor(me.points/100));
+      const fill=fillMs??[randomInt(5000,8001),randomInt(8000,12001),randomInt(10000,15001)][p.level];
+      p.due=performance.now()+fill;
+      return send(p,{type:'waiting',fill})
+    }
     send(p,{type:'waiting'})
   }
   function release(p) {
@@ -84,7 +121,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
     if(p.id&&m.phase!=='done'&&(m.phase!=='intro'||m.round>1)){
       const winner=1-m.players.indexOf(p);
       m.scores[winner]=2;
-      settle(m,winner);
+      settle(m,winner,true);
       both(m,{type:'score',scores:m.scores,done:true,forfeit:true});
       m.phase='done'
     }
@@ -102,8 +139,8 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
     m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
-      p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules})
+      p.brain=null;p.hold=0;p.controls=new ArenaInput();p.ready=false;
+      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules})
     });
   }
   function pair(a,b) {
@@ -124,7 +161,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
     m.next=Math.max(m.next,now-100);
     while(m.next<=now) {
       m.next+=1000/60;
-      const inputs=m.players.map((p,i)=>p.controls.sample(game.p[i],now));
+      const inputs=m.players.map((p,i)=>p.bot?sparring(game,p):p.controls.sample(game.p[i],now));
       // Precede the action with a standard v1 snapshot on a cancelled
       // bite. Older clients then simulate the punch/roll from the same
       // free stance, without awarding food or waiting for a periodic sync.
@@ -137,7 +174,8 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
       if(game.winner>=0)m.scores[game.winner]++;
       const done=m.scores.includes(2);
       if(done&&m.players[0].id)settle(m,m.scores.indexOf(2));
-      if(done&&store)store.match(m).catch(()=>console.error('对局写入失败'));
+      else if(done)credit(m,m.scores.indexOf(2),'room');
+      if(done&&store?.match)store.match(m).catch(()=>console.error('对局写入失败'));
       both(m,{type:'score',scores:m.scores,done});
       m.phase=done?'done':'break';
       m.next=now+interval;m.round++;
@@ -147,7 +185,11 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
   function handle(p,msg,now) {
     if(!msg || typeof msg!=='object')return;
     if(msg.type==='ping')return send(p,{type:'pong'});
+    if(msg.type==='waitHuman'&&ranked.has(p)&&p.due){
+      p.due=0;return send(p,{type:'waiting',human:true})
+    }
     if(msg.type==='rules'){
+      if(!p.match&&!p.requested){p.auto=msg.auto===true;p.progression=msg.growth===1}
       if(!p.match&&Number.isInteger(msg.p)&&msg.p>=5&&msg.p<=PARRY_RULES)p.offeredRules=msg.p;
       return;
     }
@@ -166,6 +208,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
       return;
     }
     if(p.requested||p.code||queue.has(p)||![0,1,2].includes(msg.skin))return;
+    if(p.mobile)p.owner=sessions.get(msg.token)?.id;
     p.comboRules=msg.comboRules===true;
     p.paced=p.comboRules&&msg.paced===true;
     p.doubleDash=p.paced&&msg.doubleDash===true;
@@ -229,6 +272,11 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify,deplo
   });
   const clock=setInterval(()=>{
     const now=performance.now();
+    for(const p of ranked)if(p.due&&now>=p.due&&p.ws.readyState===1){
+      const {level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules}=p;
+      pair(p,{bot:true,level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules,
+        skin:randomInt(roster),outfit:randomInt(6)*10+randomInt(6)})
+    }
     for(const m of matches)tick(m,now);
   },8);
   const watchdog=setInterval(()=>{

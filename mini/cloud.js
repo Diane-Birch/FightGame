@@ -1,5 +1,6 @@
 'use strict';
 const origin='';
+const {career}=require('./duel.js');
 const rewards=require('./rewards.js');
 // Keep test purchases independent of score/settings revisions and old clients.
 // Persist the last acknowledged wallet with the local copy, including offline edits.
@@ -17,11 +18,12 @@ function closet(tt,ui,send){
   const looks=a.looks.map((v,i)=>base&&v!==base.looks[i]?v:b.looks[i]);
   const glove=base&&a.glove!==base.glove?a.glove:b.glove;
   const journal=rewards.merge(a.journal,b.journal);
-  return {morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,...(journal?{journal}:{}),
+  const growth=career.merge(a,b,base,rewards.day());
+  return {...(growth?{career:growth}:{}),morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,...(journal?{journal}:{}),
    items:[...new Set([...a.items,...b.items])].sort(),looks,glove}
  }
  function equal(a,b){
-  return a&&b&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
+  return a&&b&&(a.career===b.career||a.career&&b.career&&Object.keys(a.career).every(k=>a.career[k]===b.career[k]))&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
    a.looks.join()===b.looks.join()&&a.items.length===b.items.length&&a.items.every(k=>b.items.includes(k))&&
    (a.journal===b.journal||a.journal&&b.journal&&Object.keys(a.journal).every(k=>a.journal[k]===b.journal[k]))
  }
@@ -29,12 +31,18 @@ function closet(tt,ui,send){
   tt.setStorageSync(key,JSON.stringify({...w,owner:s.owner,synced:s.synced}))
  }
  function flush(s,retry=true){
+  if(!s.progression&&s.wallet.career)return; // old server: retain pending local edits
   if(s.busy||s.revision===undefined||equal(s.wallet,s.synced))return;
   s.busy=true;
   const wallet=s.wallet;
   send({revision:s.revision,wallet},(status,res)=>{
    if(s!==active)return;
    s.busy=false;
+   if(res?.revision<s.revision){flush(s);return}
+   if(status===422){
+    if(res.wallet){s.wallet=s.synced=res.wallet;s.revision=res.revision;persist(s,s.wallet);ui.restore(s.wallet)}
+    return
+   }
    if(status!==200&&status!==409)return;
    const base=status===200?wallet:s.synced||res.wallet;
    s.revision=res.revision;s.synced=res.wallet;
@@ -58,7 +66,7 @@ function closet(tt,ui,send){
   const synced=data.wardrobe?.wallet;
   const wallet=combine(w,synced,last?.looks?last:null)||
    {morel:false,legacy:false,jade:false,items:[],looks:[0,0,0],glove:0};
-  active={owner,wallet,synced,revision:data.wardrobe?.revision};
+  active={progression:data.progression,owner,wallet,synced,revision:data.wardrobe?.revision};
   persist(active,wallet);ui.restore(wallet);flush(active)
  }
  function dress(raw){
@@ -66,7 +74,15 @@ function closet(tt,ui,send){
   if(!active)return persist(local(key),w);
   persist(active,w);active.wallet=w;flush(active)
  }
- return {bind,dress}
+ function credit(res){
+  const s=active;
+  if(!s||!res.wallet||res.revision<=s.revision)return;
+  s.wallet=combine(s.wallet,res.wallet,s.synced);s.synced=res.wallet;s.revision=res.revision;
+  ui.restore(s.wallet);
+  try{persist(s,s.wallet)}catch{return}
+  flush(s)
+ }
+ return {bind,dress,credit}
 }
 function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrobe){
  if(!base)return;
@@ -136,7 +152,7 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrob
   })
  }
  login();
- return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,session:()=>{
+ return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,credit:outfits?.credit,session:()=>{
   if(token&&Date.now()<expires)return {token,base};
   if(!busy)login();
  }})

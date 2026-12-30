@@ -34,7 +34,7 @@ function league(store){
  }
  function settle(players,winner){
   const task=writing.then(async()=>{
-   const updates=players.map(({id,skin},i)=>{
+   const updates=players.filter(p=>!p.bot).map(({id,skin},i)=>{
     const r=get(id),win=i===winner;
     return {id,skin,points:Math.max(0,r.points+(win?20:-10)),wins:r.wins+Number(win),losses:r.losses+Number(!win)}
    });

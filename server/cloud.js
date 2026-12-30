@@ -1,4 +1,5 @@
 'use strict';
+const {career}=require('../mini/duel');
 const mysql=require('mysql2/promise');
 const {createHash,randomBytes}=require('node:crypto');
 const fs=require('node:fs');
@@ -96,12 +97,47 @@ function journalFor(j,old,today=Math.floor((Date.now()+28800000)/86400000)){
  return merged
 }
 function validWallet(w){
- if(!w||Object.keys(w).length!==(w.journal?7:6)||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
+ if(!w||Object.keys(w).length!==(w.journal?7:6)+(w.career?1:0)||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
  const {items,looks,glove}=w;
  if(!Array.isArray(items)||items.length>14||new Set(items).size!==items.length||
     !items.every(k=>typeof k==='string'&&/^(g[1-5]|s[0-2][3-5])$/.test(k)))return false;
  return Array.isArray(looks)&&looks.length===3&&looks.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=5&&(n<3||items.includes('s'+i+n)))&&
   Number.isInteger(glove)&&(glove===0||items.includes('g'+glove))
+}
+// Only the server can mint online experience, first wins and ranked coins.
+// Solo progress is an offline save, with a bounded daily coin allowance.
+function reconcile(w,old,today){
+ if(!w.career)return !old?.career;
+ if(!w.journal)return false;
+ const prev=career.read(old,today),c=career.read(w,today);
+ if(Object.keys(c).length!==Object.keys(w.career).length||c.day!==today||
+   Object.keys(c).some(k=>c[k]!==w.career[k])||c.soloGold>150)return false;
+ c.free=prev.free;
+ c.soloBank=prev.soloBank;
+ for(const k of career.netKeys)c[k]=prev[k];
+ const same=c.sign===prev.sign&&c.last===prev.last;
+ const checkin=c.sign===prev.sign+1&&c.last===today&&prev.last<today;
+ if(!same&&!checkin)return false;
+ for(const k of ['xp0','xp1','xp2','falls','pots','parries','dryBest','clutch','soloGold'])c[k]=Math.max(prev[k],c[k]);
+ for(const g of career.gifts.slice(0,c.sign))if(typeof g==='string'&&!w.items.includes(g))w.items.push(g);
+ if(w.legacy&&!old?.legacy&&!old?.morel&&old?.career)return false;
+ w.career=c;
+ return career.balance(w)>=0
+}
+async function credit(store,id,skin,won,kind){
+ for(let attempt=0;attempt<5;attempt++){
+  const {revision,wallet}=await store.wardrobe(id);
+  const today=Math.floor((Date.now()+28800000)/86400000);
+  const w=wallet||{morel:false,jade:false,legacy:false,looks:[0,0,0],items:[],glove:0};
+  w.career=career.read(w,today);
+  let gain;
+  if(kind==='forfeit'){
+   w.career.streak=won?w.career.streak+1:0;
+   w.career.best=Math.max(w.career.best,w.career.streak)
+  }else gain=career.award(w.career,skin,won,kind);
+  if(await store.dress(id,revision,w))return {revision:revision+1,wallet:w,gain}
+ }
+ throw Error('Wardrobe conflict')
 }
 function cloudApi(store,verify=exchange,sessions=new Map()){
  let reset=0,count=0;
@@ -126,7 +162,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     const wardrobe=store.wardrobe?await store.wardrobe(id):undefined;
     const token=randomBytes(32).toString('hex');
     sessions.set(token,{id,until:now+3600000});
-    return reply(200,{token,owner:hash.toString('hex'),revision,save,wardrobe})
+    return reply(200,{progression:1,token,owner:hash.toString('hex'),revision,save,wardrobe})
    }
    if(req.url!=='/cloud/save'&&req.url!=='/cloud/wardrobe')return reply(404);
    const session=sessions.get(/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1]);
@@ -145,6 +181,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
      wallet.items=[...new Set([...old.items,...wallet.items])]
     }
     if(journal?.mail&2&&!wallet.items.includes('g1'))wallet.items.push('g1');
+    if(!reconcile(wallet,old,Math.floor((now+28800000)/86400000)))return reply(422,current);
     if(!await store.dress(session.id,revision,wallet))return reply(409,await store.wardrobe(session.id));
     return reply(200,{revision:revision+1,wallet})
    }
@@ -154,4 +191,4 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
   }catch{reply(503)}
  }
 }
-module.exports={openStore,cloudApi};
+module.exports={openStore,cloudApi,credit};
