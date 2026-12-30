@@ -41,8 +41,8 @@ function readModel(name){
 }
 
 module.exports=function(test){
- test('no image assets, samplers or image-backed canvases in any runtime pass',()=>{
-  const files=fs.readdirSync('mini');
+ test('no image assets or samplers outside the isolated WeChat shared leaderboard canvas',()=>{
+  const files=fs.readdirSync('mini',{recursive:true}).filter(f=>fs.statSync('mini/'+f).isFile());
   for(const f of files){
    assert(!/\.(png|jpe?g|webp|gif|avif|bmp|svg|ktx2?)$/i.test(f),f);
    const raw=fs.readFileSync('mini/'+f);
@@ -51,7 +51,11 @@ module.exports=function(test){
     for(const prop of ['images','textures','samplers'])assert(!g[prop]?.length,f+': '+prop);
     assert(!g.meshes.some(m=>m.primitives.some(p=>'TEXCOORD_0' in p.attributes)),f)
    }else if(f.endsWith('.js')){
-    assert.doesNotMatch(raw.toString(),/createTexture|texImage2D|texSubImage2D|texture2D|sampler2D|drawImage|createImage\(|data:image|createOffscreenCanvas/)
+    assert.doesNotMatch(raw.toString(),/drawImage|createImage\(|data:image|createOffscreenCanvas/);
+    if(f==='social.js'){
+     assert.match(raw.toString(),/canvas=context.canvas\|\|wx.getSharedCanvas\(\)/);
+     assert.deepEqual(raw.toString().match(/gl\.tex(?:Sub)?Image2D\(.+\)/g),['gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas)'])
+    }else assert.doesNotMatch(raw.toString(),/createTexture|texImage2D|texSubImage2D|texture2D|sampler2D/)
    }
   }
  });

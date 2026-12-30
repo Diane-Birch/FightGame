@@ -32,7 +32,9 @@ for(const file of fs.readdirSync(src)){
 }
 const json=data=>JSON.stringify(data,null,2)+'\n';
 const subpackages=Object.keys(groups).map(name=>({name,root:name+'/'}));
-write('game.json',json({...require('../mini/game.json'),subpackages}));
+fs.mkdirSync(path.join(out,'openDataContext'),{recursive:true});
+write('openDataContext/index.js',fs.readFileSync(path.join(src,'openDataContext/index.js')));
+write('game.json',json({...require('../mini/game.json'),subpackages,openDataContext:'openDataContext'}));
 write('project.config.json',json({
  ...require('../mini/project.config.json'),description:'一拳下锅 · 微信小游戏',
  projectname:'一拳下锅',appid:'wxd5fd21a617b44ee5',

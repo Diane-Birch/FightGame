@@ -1,5 +1,6 @@
 'use strict';
 const origin='';
+const rewards=require('./rewards.js');
 // Keep test purchases independent of score/settings revisions and old clients.
 // Persist the last acknowledged wallet with the local copy, including offline edits.
 function closet(tt,ui,send){
@@ -15,12 +16,14 @@ function closet(tt,ui,send){
   // changed a different fighter while this device was offline.
   const looks=a.looks.map((v,i)=>base&&v!==base.looks[i]?v:b.looks[i]);
   const glove=base&&a.glove!==base.glove?a.glove:b.glove;
-  return {morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,
+  const journal=rewards.merge(a.journal,b.journal);
+  return {morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,...(journal?{journal}:{}),
    items:[...new Set([...a.items,...b.items])].sort(),looks,glove}
  }
  function equal(a,b){
   return a&&b&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
-   a.looks.join()===b.looks.join()&&a.items.length===b.items.length&&a.items.every(k=>b.items.includes(k))
+   a.looks.join()===b.looks.join()&&a.items.length===b.items.length&&a.items.every(k=>b.items.includes(k))&&
+   (a.journal===b.journal||a.journal&&b.journal&&Object.keys(a.journal).every(k=>a.journal[k]===b.journal[k]))
  }
  function persist(s,w){
   tt.setStorageSync(key,JSON.stringify({...w,owner:s.owner,synced:s.synced}))
@@ -49,6 +52,7 @@ function closet(tt,ui,send){
    tt.setStorageSync(key+'-'+prior,JSON.stringify({...w,synced:last}));
    const saved=local(key+'-'+owner);
    last=saved.synced;
+   delete saved.synced;
    w=saved.items?saved:null
   }
   const synced=data.wardrobe?.wallet;

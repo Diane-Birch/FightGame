@@ -1442,4 +1442,42 @@ test('gale consumes one full charge and lands only once between the other two sp
  assert.equal(hits,1);assert.equal(a.chi,0);assert.equal(b.hp,MAX_HP-22);
  for(const k of [0,2,3,4])assert(moves.cyclone[k]<moves.gale[k]&&moves.gale[k]<moves.flare[k])
 });
+test('seven daily receipts, midnight rollover, mailbox and shared gift survive a reload',()=>{
+ let raw='',blocked=false;
+ const load=()=>require('../mini/front')({pref:{skin:0},hero:['a','b','c'],readLooks:()=>'',readWallet:()=>raw,
+  writeWallet:s=>{if(blocked)throw Error('quota');raw=s}});
+ let ui=load();
+ const act=(...ids)=>ids.forEach(id=>ui.handle(id));
+ act('daily','claim/0','claim/6');assert.equal(ui.coins(),2680);
+ for(let i=0;i<10;i++)ui.progress('impact',i%3+1);
+ ui.progress('super');ui.progress('match',false);
+ act('claim/6');assert.equal(ui.wallet().journal.mask,0);
+ for(let i=0;i<3;i++)ui.progress('match',true);
+ for(let i=0;i<7;i++)act('claim/'+i,'claim/'+i);
+ assert.equal(ui.wallet().journal.mask,127);
+ assert.equal(ui.coins(),2990);
+ const yesterday=ui.wallet();yesterday.journal.day--;raw=JSON.stringify(yesterday);ui=load();
+ assert.equal(ui.coins(),2990);assert.equal(ui.wallet().journal.mask,0);
+ act('mail','clean/all');assert.equal(ui.wallet().journal.mail&4,0);
+ blocked=true;act('gift');assert.equal(ui.coins(),2990);
+ blocked=false;act('gift','gift','clean/one','news');
+ ui=load();act('mail','gift','clean/all');
+ assert.equal(ui.coins(),3990);assert.equal(ui.wallet().journal.mail,31);assert.equal(ui.wallet().journal.news,1);
+ act('dress','tab/1','item/1','equip');
+ for(const id of [0,1,2])assert.equal(ui.loadout(id),1);
+ assert.equal(ui.coins(),3990)
+});
+test('friend board ignores stale responses and switches score and win order',()=>{
+ const pending=[],labels=[];
+ const ctx={clearRect:()=>{labels.length=0},fillText:s=>labels.push(s),fillRect:()=>{}};
+ let show;
+ const wx={getSharedCanvas:()=>({getContext:()=>ctx}),onMessage:f=>show=f,getFriendCloudStorage:r=>pending.push(r)};
+ require('node:vm').runInNewContext(fs.readFileSync('mini/openDataContext/index.js','utf8'),{wx,setTimeout,clearTimeout});
+ const row=(name,points,wins)=>({nickname:name,KVDataList:[{key:'arenaV1',value:JSON.stringify({name,points,wins,tier:'青铜',losses:1})}]});
+ const data=[row('A',20,4),row('B',30,3),{KVDataList:[]}];
+ show({type:'board',tab:1});show({type:'board',tab:0});pending[1].success({data});pending[0].fail();
+ assert(labels.indexOf('B')>=0&&labels.indexOf('B')<labels.indexOf('A'));
+ show({type:'board',tab:1});pending[2].success({data});
+ assert(labels.indexOf('A')<labels.indexOf('B'))
+});
 console.log(tests,'checks passed')

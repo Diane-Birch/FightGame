@@ -1,15 +1,15 @@
 'use strict';
 
-// Navigation and sample data live only for this session. Combat and actual
-// network rooms are entered through game.js, never through the preview states.
-module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks}){
+const rewards=require('./rewards.js');
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard}){
  const ink='#321522',navy='#082637',gold='#ffd264',ivory='#fff4ce',mint='#8fffe9';
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
   [40,456,357,340],[436,496,370,275],[845,474,377,296],
   [32,854,384,329],[449,844,348,354],[846,850,379,350]];
  const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
  const panels={select:'选择出战角色',board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
- let from='home',viaSelect=false,viaDress=false,notice='';
+ panels.mail='我的邮件';panels.news='游戏公告';
+ let from='home',viaSelect=false,viaDress=false,notice='',scope=0,journal=rewards.normalize();
  const gear=require('./gear.js'),{styles,gloves}=gear;
  const prices=[0,40,50];
  // Preserve both old wallet formats and the free unlock for returning players.
@@ -22,12 +22,14 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  const purchases=new Set(),equipped=[0,0,0];
  let hand=0;
  const cost=key=>key[0]==='g'?gloves[+key[1]][3]:gear.prices[+key[2]];
- const coins=()=>2680-(morel?prices[1]:0)-(jade?prices[2]:0)-Array.from(purchases).reduce((n,k)=>n+cost(k),0);
+ const coins=()=>2680+journal.bank+rewards.earnings(journal.mask)+(journal.mail&2?1000:0)
+  -(morel?prices[1]:0)-(jade?prices[2]:0)-Array.from(purchases).reduce((n,k)=>n+(k==='g1'&&journal.mail&2?0:cost(k)),0);
  function wallet(paid=morel,green=jade,items=purchases,looks=equipped,glove=hand){
-  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove}
+  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove,journal}
  }
  function record(...args){writeWallet(JSON.stringify(wallet(...args)))}
  function restoreWallet(raw,local=false){
+  journal=rewards.normalize(raw?.journal);
   purchases.clear();equipped.fill(0);hand=0;
   morel=raw?.morel===true;
   legacy=raw?.legacy===true||local&&!morel&&pref.skin===1;
@@ -45,6 +47,50 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const saved=readWallet();
   restoreWallet(saved==='morel'||saved==='legacy'?{[saved]:true}:JSON.parse(saved||'{}'),true)
  }catch(_){}
+ function commit(next,items=purchases){
+  try{writeWallet(JSON.stringify({...wallet(morel,jade,items),journal:next}))}
+  catch{notice='保存失败，请重试';return false}
+  journal=next;
+  if(items!==purchases)for(const key of items)purchases.add(key);
+  return true
+ }
+ function rollover(){
+  if(rewards.day()<=journal.day)return false;
+  journal=rewards.normalize(journal);notice='';
+  commit(journal);return true
+ }
+ function progress(type,value){
+  rollover();
+  const next=rewards.advance(journal,type,value);
+  if(next)commit(next)
+ }
+ const complete=([,,key,goal])=>journal[key]>=goal;
+ const readyTask=(t,i)=>complete(t)&&!(journal.mask&1<<i);
+ function claim(i){
+  if(page!=='daily'||rollover()||!rewards.tasks[i]||!readyTask(rewards.tasks[i],i))return;
+  if(commit({...journal,mask:journal.mask|1<<i}))notice='领取成功  +'+rewards.tasks[i][4]+' 金币'
+ }
+ // Bits retain read / claimed / cleared even after a message leaves the list.
+ const letters=()=>[0,1].filter(i=>!(journal.mail&(i?16:4)));
+ function readMail(i){
+  if(!letters().includes(i))return;
+  item=i;notice='';
+  const bit=i?8:1;
+  if(!(journal.mail&bit))commit({...journal,mail:journal.mail|bit})
+ }
+ function collect(){
+  if(page!=='mail'||item!==0||journal.mail&6)return;
+  const owned=purchases.has('g1');
+  if(commit({...journal,mail:journal.mail|3},new Set([...purchases,'g1'])))
+   notice=owned?'已领取 1000 金币，重复拳套返还 10 金币':'已领取 1000 金币和海盐缠带拳套'
+ }
+ function clean(all){
+  if(page!=='mail')return;
+  const mask=(all||item===1?24:0)|(journal.mail&2&&(all||item===0)?4:0);
+  if(!commit({...journal,mail:journal.mail|mask}))return;
+  readMail(letters()[0]);
+  notice=all&&!(journal.mail&2)?'已保留未领取的福利':'清理完成'
+ }
  function unlock(){
   if(page!=='shop'||tab!==0||!prices[item]||owned(item)||coins()<prices[item])return;
   try{
@@ -99,7 +145,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   notice='';
   if(next==='select')item=pref.skin;
   if(next==='shop'){viaSelect=false;item=owned(1)?2:1}
-  if(next==='board')refreshBoard();
+  if(next==='board'){scope=0;refreshBoard()}
+  if(next==='daily')rollover();
+  if(next==='mail')readMail(letters()[0]);
+  if(next==='news'&&!journal.news)commit({...journal,news:1});
   if(costumes())preview(pref.skin);
   if(next==='join')code='';
   if(next==='friends')guest=ready=false;
@@ -121,14 +170,19 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'store':{const chosen=item;go('shop');viaSelect=true;item=chosen}break;
    case 'buy':unlock();break;
    case 'pick':select(item);break;
-   case 'refresh':refreshBoard();break;
+   case 'scope':scope=+value;if(scope)friendsBoard?.show(tab);break;
+   case 'refresh':if(scope)friendsBoard?.show(tab);else refreshBoard();break;
+   case 'claim':claim(+value);break;
+   case 'letter':readMail(+value);break;
+   case 'gift':collect();break;
+   case 'clean':clean(value==='all');break;
    case 'browse':if(costumes())preview(+value);break;
    case 'equip':wear(false);break;
    case 'purchase':wear(true);break;
    case 'find':page='shop';tab++;notice='';viaSelect=false;viaDress=true;break;
    case 'role':from=page;go('select');item=+value;break;
    case 'level':pref.level=+value;save();break;
-   case 'tab':viaDress=false;tab=+value;notice='';item=page==='shop'&&!tab?(owned(1)?2:1):0;if(costumes()||mitts())preview(pref.skin);break;
+   case 'tab':viaDress=false;tab=+value;notice='';item=page==='shop'&&!tab?(owned(1)?2:1):0;if(costumes()||mitts())preview(pref.skin);if(page==='board'&&scope)friendsBoard?.show(tab);break;
    case 'item':notice='';item=+value;break;
    case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
    case 'create':guest=ready=false;code='628316';go('room');break;
@@ -398,6 +452,36 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   star(-190,-18,13,gold);star(175,33,10,ivory);c.restore()
  }
+ // Original HUD badges, all drawn on the same 64-unit grid as the envelope.
+ function badge(kind,x,y,size){
+  c.save();c.translate(x,y);c.scale(size/64,size/64);
+  const red=grad(-15,38,'#ff8550','#ba1830'),cream=grad(-23,44,'#fffde3','#ffbb46');
+  if(kind==='mail'){
+   box(-29,-18,58,41,8,cream,ink,4);
+   line([[-25,18],[0,-3],[25,18]],'#cb741c',3);
+   line([[-26,-12],[0,7],[26,-12]],ink,5);
+   line([[-26,-14],[0,4],[26,-14]],ivory,5);
+   box(-10,-5,20,20,10,red,ink,2);star(0,5,7,gold)
+  }else if(kind==='news'){
+   c.rotate(-.29);
+   box(-15,3,13,25,5,'#36c5c7',ink,4);
+   box(-26,-11,33,21,7,red,ink,4);
+   c.beginPath();c.moveTo(-8,-10);c.lineTo(17,-23);c.lineTo(17,21);c.lineTo(-8,9);c.closePath();
+   c.fillStyle=cream;c.fill();c.strokeStyle=ink;c.lineWidth=3;c.stroke();
+   box(12,-25,10,48,5,red,ink,3);
+   line([[-18,-5],[-12,-5]],ivory,3);
+   for(let i=-1;i<=1;i++)line([[26,i*9],[32,i*14]],gold,4)
+  }else{
+   c.rotate(-.12);
+   box(-22,-25,44,53,8,grad(-24,51,'#ffd463','#c55d16'),ink,4);
+   box(-17,-19,34,41,4,ivory,'#a55121',2);
+   box(-11,-29,22,13,5,red,ink,3);
+   box(-12,-10,24,24,12,'#068182',ink,2);
+   line([[-7,1],[-2,7],[8,-5]],ivory,4);star(18,18,10,gold)
+  }
+  c.restore()
+ }
+ function dot(x,y){box(x-10,y-10,20,20,10,'#f73126',ivory,3);box(x-5,y-6,6,5,3,ivory)}
  function home(inset,left){
   background('Gym');
   const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
@@ -410,13 +494,21 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   for(let i=0;i<8;i++){c.rotate(Math.PI/4);box(-5,-22,10,14,2,ivory)}
   box(-17,-17,34,34,17,ivory);box(-8,-8,16,16,8,navy);c.restore();
   touch('@settings',311,66,75,88);
-  const coin=Math.min(C+338,W-inset-113);
-  plate(coin,60,172,48);icon(7,coin-71,59,59);text(coin+18,60,String(coins()),30,ivory);touch('shop',coin,60,185,70);
+  const edge=W-inset-52,wide=edge-231>C+288;
+  const coin=wide?edge-231:140,cy=wide?57:157;
+  plate(coin,cy,172,48);icon(7,coin-71,cy,59);text(coin+18,cy,String(coins()),30,ivory);touch('shop',coin,cy,185,66);
+  for(const [id,dx,label,alert] of [['mail',edge-86,'邮件',!(journal.mail&2)||!(journal.mail&8)],['news',edge,'公告',!journal.news]]){
+   plate(dx,47,69,64,grad(14,66,'#24556a',navy),gold,22);
+   badge(id,dx,45,54);stamp(dx,88,label,21,ivory,ink,0);
+   if(alert)dot(dx+25,22);
+   touch(id,dx,55,80,99)
+  }
   const offset=Math.max(0,left-16);
   c.save();c.translate(offset,0);
   plate(94,289,124,125,grad(226,125,'#e33821','#811220'),gold,24);
-  icon(2,94,257,102);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,'1/3',23,ivory);
-  box(134,218,23,23,12,'#ff3230',ivory,3);c.restore();touch('daily',94+offset,289,140,185);
+  badge('daily',94,262,91);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,rewards.tasks.filter(complete).length+'/7',23,ivory);
+  if(rewards.tasks.some(readyTask))dot(140,230);
+  c.restore();touch('daily',94+offset,289,140,185);
   fighter(pref.skin,x,y,406);
   chip('swap',x+37,y+4,216,50,hero[pref.skin]+'   ⇄','teal',27);
   touch('swap',x,350,365,350);
@@ -563,9 +655,14 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   labels.forEach((s,i)=>chip('tab/'+i,x+(i-(labels.length-1)/2)*step,y,step-13,60,s,i===tab?'light':'dark',26))
  }
  function board(){
-  tabs(['积分榜','胜场榜'],C-267,190,440);
-  chip('refresh',C+390,190,158,55,'刷新','teal',24);
-  text(C+145,190,'真人排位 · 前五名',24,gold);
+  tabs(['积分榜','胜场榜'],C-293,184,394);
+  for(let i=0;i<2;i++)chip('scope/'+i,C+15+i*155,184,144,53,i?'好友':'全服',scope===i?'teal':'dark',25);
+  chip('refresh',C+403,184,154,53,'刷新','dark',24);
+  if(scope){
+   if(friendsBoard?.available())c.insert({draw:()=>friendsBoard.draw(W,lift)});
+   else text(C,410,'请在微信小游戏中查看好友榜',30,ivory);
+   return
+  }
   if(!ranks.lists){text(C,400,ranks.status,32,ivory);return}
   const {top,position}=ranks.lists[tab];
   if(!top.length)text(C,393,'暂无战绩，完成首场真人排位即可上榜',29,ivory);
@@ -582,15 +679,64 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   top.forEach((r,i)=>row(r,i,i+1));row(ranks.me,5,position)
  }
  function daily(){
-  const rows=[['初试身手','完成一场训练','1 / 1',30],['冲击段位','参加两场排位赛','0 / 2',60],['好友切磋','和好友完成一场对局','0 / 1',50]];
-  text(C-318,192,'今日进度   1 / 3',32,gold);
-  box(C-58,178,493,23,12,'#03121c');box(C-58,178,164,23,12,mint);
-  rows.forEach(([name,hint,count,reward],i)=>{
-   const y=297+120*i;
-   box(C-480,y-50,960,102,23,'#041e31ee','#387487',2);icon([6,0,1][i],C-400,y,101);
-   text(C-308,y-15,name,30,ivory,null,0,'left');text(C-308,y+21,hint,21,'#afdce9',null,0,'left');
-   text(C+41,y,count,24,mint);icon(7,C+155,y,47);text(C+210,y,'+'+reward,23,gold);
-   chip(['training','rank','friends'][i],C+358,y,173,62,['去训练','去排位','去开房'][i],i?'teal':'dark',25)
+  const count=rewards.tasks.filter(complete).length;
+  text(C-381,167,'今日进度  '+count+' / 7',25,gold);
+  box(C-244,158,368,18,9,'#041827');
+  if(count)box(C-244,158,368*count/7,18,9,grad(158,18,mint,'#0cb3a6'));
+  icon(7,C+300,166,45);text(C+398,167,String(coins()),27,gold);
+  rewards.tasks.forEach((task,i)=>{
+   const [name,hint,key,goal,reward]=task,y=228+i*62,done=!!(journal.mask&1<<i),ready=readyTask(task,i);
+   box(C-495,y-27,990,54,15,ready?'#175550':'#051f32cc',ready?gold:'#346071',2);
+   badge('daily',C-453,y,47);
+   text(C-406,y,name,24,ivory,null,0,'left');text(C-248,y,hint,22,'#b2e0ef',null,0,'left');
+   text(C+49,y,Math.min(journal[key],goal)+' / '+goal,23,complete(task)?mint:ivory);
+   icon(7,C+157,y,39);text(C+219,y,'+'+reward,23,gold);
+   if(done)text(C+391,y,'✓ 已领取',23,mint);
+   else chip(ready?'claim/'+i:'training',C+391,y-2,164,44,ready?'领取':i<4?'去训练':'去挑战',ready?'light':'teal',23)
+  })
+ }
+ function mailbox(){
+  const list=letters(),claimed=!!(journal.mail&2);
+  if(!list.length){
+   badge('mail',C,327,113);text(C,432,'邮件已全部清理',31,ivory);return
+  }
+  if(!list.includes(item))item=list[0];
+  const titles=['新手福利','擂台来信'];
+  list.forEach((id,i)=>{
+   const y=222+i*104;
+   plate(C-329,y,315,87,id===item?'#137b82':'#07283a',id===item?gold:'#346071',20);
+   badge('mail',C-434,y,57);
+   text(C-306,y-14,titles[id],26,ivory);
+   text(C-306,y+18,id?(journal.mail&8?'已读':'未读'):claimed?'附件已领取':'有附件待领取',19,id?mint:gold);
+   if(id?!(journal.mail&8):!claimed)dot(C-408,y-20);
+   touch('letter/'+id,C-329,y,315,87)
+  });
+  chip('clean/all',C-329,582,269,58,'一键清理','dark',25);
+  box(C-141,165,630,443,27,'#062336','#407284',2);
+  stamp(C+174,222,titles[item],38);
+  line([[C-94,268],[C+444,268]],'#376073',2);
+  const lines=item?['欢迎来到苍山擂台！','在训练场熟悉轻轻重连招。','看准第三拳，上划防御键弹反。','再按一次防御键，试试旋转飞踢！']:
+   ['欢迎加入一拳下锅！','送你一副全角色通用的海盐缠带。','领取后可在装扮中穿戴。'];
+  lines.forEach((s,i)=>text(C+174,311+i*43,s,24,ivory));
+  if(!item){
+   box(C-86,434,519,67,19,'#133e4f');icon(7,C-39,467,54);text(C+48,467,'1000',29,gold);
+   c.model('Mitt',C+120,431,74,74,gear.appearance(pref.skin,1));text(C+301,467,'海盐缠带拳套',24,mint)
+  }
+  if(!item&&!claimed)chip('gift',C+174,551,295,62,'领取附件','light',28);
+  else chip('clean/one',C+174,551,255,56,'清理邮件','teal',24)
+ }
+ function news(){
+  badge('news',C-195,205,78);stamp(C+53,204,'苍山擂台快报',44);
+  const entries=[
+   ['新手福利','到邮件领取 1000 金币和海盐缠带拳套。'],
+   ['每日挑战','每天七项挑战，全部完成可领 310 金币。'],
+   ['好友排行','积分榜和胜场榜均可切换全服与微信好友。']
+  ];
+  entries.forEach(([title,detail],i)=>{
+   const y=322+107*i;
+   box(C-475,y-43,950,87,23,'#062336','#346071',2);
+   if(i===2)icon(3,C-411,y,69);else badge(i?'daily':'mail',C-411,y,62);
+   text(C-265,y,title,28,gold);text(C-145,y,detail,24,ivory,null,0,'left')
   })
  }
  function wardrobe(shop,p){
@@ -671,12 +817,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   modal(C,385,1052,524,grad(122,524,'#144557','#041b30'),gold,36);
   if(page==='board')board();
   else if(page==='daily')daily();
+  else if(page==='mail')mailbox();
+  else if(page==='news')news();
   else if(page==='profile')profile();
   else catalog(page==='shop');
-  const hints={shop:tab===3?'':'测试价  ·  使用金币解锁',daily:'任务预览  ·  暂不发放奖励',board:'真人胜 +20  ·  负 −10  ·  人机不计分'};
+  const hints={shop:tab===3?'':'测试价  ·  使用金币解锁',daily:notice||'北京时间 0 点刷新  ·  前四项可在训练场完成  ·  胜场按整场结算',
+   mail:notice||'一键清理会保留未领取的附件',board:scope?'好友榜仅展示已同步的微信好友战绩':'真人胜 +20  ·  负 −10  ·  人机不计分'};
   if(mitts())text(C,687,'拳套属性仅训练与人机生效',23,ivory,ink,6);
   else if(costumes()&&!owned(browse))text(C,687,'可提前穿戴，角色需单独解锁',23,ivory,ink,6);
-  else if(hints[page])text(C,687,hints[page],23,ivory,ink,6)
+  else if(hints[page])text(C,669,hints[page],23,ivory,ink,6)
  }
  function draw(width,time,dt,real,inset,match,left=0){
   outside=null;lift=0;moving.length=0;
@@ -698,6 +847,6 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   });
   c.restore()
  }
- return {palette,portrait,loadout,coins,wallet,restoreWallet,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
+ return {palette,portrait,loadout,coins,wallet,restoreWallet,progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
   entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home'}
 };

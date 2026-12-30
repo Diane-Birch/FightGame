@@ -1,0 +1,60 @@
+'use strict';
+// No friend identifiers, names or raw data cross back to the main context.
+const canvas=wx.getSharedCanvas(),ctx=canvas.getContext('2d');
+let request=0;
+function text(x,y,value,size,color='#fff4ce'){
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
+ ctx.font='bold '+size*2+'px sans-serif';ctx.fillText(String(value),x*2,y*2)
+}
+function clear(){
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+}
+function message(s){clear();text(494,184,s,27)}
+function parse(raw){
+ try{
+  const r=JSON.parse(raw);
+  if(typeof r.name!=='string'||typeof r.tier!=='string'||!r.wins&&!r.losses||
+     ![r.points,r.wins,r.losses].every(n=>Number.isSafeInteger(n)&&n>=0))return;
+  return r
+ }catch{}
+}
+function render(data,tab,me){
+ const rows=[];
+ for(const f of data){
+  const entry=f.KVDataList?.find(v=>v.key==='arenaV1'),r=parse(entry?.value);
+  if(!r||me&&me.name===r.name)continue;
+  r.label=Array.from(f.nickname||r.name).slice(0,9).join('');rows.push(r)
+ }
+ if(me)rows.push(me);
+ const key=tab?'wins':'points';
+ rows.sort((a,b)=>b[key]-a[key]||b.points-a.points||b.wins-a.wins||a.losses-b.losses||a.name.localeCompare(b.name));
+ clear();
+ const gold='#ffd264',ivory='#fff4ce';
+ function row(r,i,place){
+  const y=32+i*67;
+  ctx.fillStyle=i===5?'#126768':'#052439';
+  ctx.fillRect(0,(y-28)*2,1976,112);
+  text(63,y,place,27,place<=3?gold:ivory);
+  text(264,y,r===me?'我 · '+r.name:r.label,23);
+  text(528,y,r.tier,25,gold);
+  text(692,y,r.wins+' 胜 '+r.losses+' 负',23,tab?gold:ivory);
+  text(884,y,r.points+' 分',25,tab?ivory:gold)
+ }
+ rows.slice(0,5).forEach((r,i)=>row(r,i,i+1));
+ if(rows.length===(me?1:0))text(494,182,'暂无其他好友战绩，邀请好友参加真人排位',25);
+ if(me)row(me,5,rows.indexOf(me)+1);
+ else text(494,365,'完成真人排位后即可上榜',23,gold)
+}
+wx.onMessage(m=>{
+ if(m.type!=='board')return;
+ const id=++request;
+ message('正在获取好友战绩…');
+ const fail=()=>{if(id===request)message('好友榜暂不可用，请稍后刷新')};
+ const timer=setTimeout(fail,8500);
+ try{
+  wx.getFriendCloudStorage({keyList:['arenaV1'],success:r=>{
+   clearTimeout(timer);
+   if(id===request)render(r.data||[],m.tab,parse(m.me))
+  },fail:()=>{clearTimeout(timer);fail()}})
+ }catch{clearTimeout(timer);fail()}
+});

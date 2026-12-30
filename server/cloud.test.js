@@ -68,6 +68,33 @@ test('wardrobe merges purchases, serializes quick changes and isolates accounts'
  login('a',a);assert.deepEqual(w,a.wallet);
  assert.equal(requests.length,0)
 });
+test('reward receipts are idempotent across devices, legacy saves, retries and midnight',async t=>{
+ let record={revision:0,wallet:null};
+ const store={login:async()=>({id:1,revision:0}),wardrobe:async()=>record,
+  dress:async(id,revision,wallet)=>{record={revision:revision+1,wallet};return true}};
+ const server=createServer({store,verify:()=>Buffer.alloc(32)});
+ t.after(()=>server.close());server.listen(0,'127.0.0.1');await once(server,'listening');
+ let token;
+ async function post(path,data){
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/cloud/'+path,{method:'POST',
+   headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(data)});
+  return {...await r.json(),status:r.status}
+ }
+ token=(await post('wx-login',{code:'test'})).token;
+ const send=(revision,journal)=>post('wardrobe',{revision,wallet:{...empty,journal}});
+ const {normalize,day,merge}=require('../mini/rewards');
+ const j=normalize(null,day()-1);
+ assert.equal((await send(0,{...j,mask:1})).status,400);
+ const first=await send(0,{...j,mask:1,hits:1,mail:3,bank:99999});
+ assert.equal(first.wallet.journal.bank,0);assert.deepEqual(first.wallet.items,['g1']);
+ const conflict=await send(0,j);assert.equal(conflict.status,409);
+ const next=merge({...normalize(),hits:10,mask:2},conflict.wallet.journal);
+ assert.equal(next.bank,10);
+ const second=await send(1,next);assert.deepEqual(second.wallet.journal,next);
+ const third=await send(2,{...normalize(),hits:1,mask:1,mail:7});
+ assert.equal(third.wallet.journal.mask,3);assert.equal(third.wallet.journal.bank,10);
+ const legacy=await send(3);assert.deepEqual(legacy.wallet,third.wallet)
+});
 test('MySQL login, isolation, revisions, validation and arena storage',{skip:!process.env.TEST_MYSQL_PORT},async t=>{
  const store=await openStore({DB_NAME:'fightgame_test',DB_USER:'root',DB_PORT:process.env.TEST_MYSQL_PORT});
  const keys=new Map([['a',randomBytes(32)],['b',randomBytes(32)]]);
@@ -97,6 +124,10 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  assert.deepEqual(updated.wallet.items,wallet.items);
  assert.equal(updated.wallet.jade,true);
  assert.equal(updated.wallet.glove,0);
+ const journal={...require('../mini/rewards').normalize(),hits:1,mask:1,mail:7};
+ assert.equal((await wear(2,{...empty,journal})).status,200);
+ assert.deepEqual((await login('a')).wardrobe.wallet.journal,journal);
+ assert.equal((await login('b')).wardrobe.wallet,null);
  const save={skin:0,level:2,played:3,wins:2,best:12,music:false};
  assert.equal((await post('save',{revision:0,save})).status,401);
  assert.equal((await post('save',{revision:0,save:{...save,wins:4}},a.token)).status,400);

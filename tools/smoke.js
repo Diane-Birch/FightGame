@@ -3,6 +3,8 @@ const fs=require('node:fs');
 const html=fs.readFileSync('Play.html','utf8');
 fs.mkdirSync('work',{recursive:true});
 const shim=`
+const wxSocial={exports:{}};
+(function(module){${fs.readFileSync('mini/social.js','utf8')}})(wxSocial);
 const on={},wx={
  createCanvas(){return this.a++?document.createElement('canvas'):document.querySelector('#game')},a:0,
  createImage(){throw Error('image requested')},
@@ -42,6 +44,7 @@ const touch=`
  emit('down',7,W-343,585);tick(.19);render(0);emit('up',7,W-343,585);
  check(duel.lesson.phase==='reply','perfect defense');tap(C+99,67);tick(.55);tap(C,387);
  tap(W-101,592);tick(.48);render(0);check(duel.lesson.phase==='success'&&duel.report.converts===1,'touch counter after pause');
+ tap(C,69);check(duel.practice===3,'parry training');render(0);
  tap(C,69);check(duel.practice===0&&!duel.report.attempts,'free training reset');
  for(const [hp,moment] of [[52,'tooth'],[27,'nose'],[7,'']]){
   start();change('play');duel.cpu=false;
@@ -863,7 +866,28 @@ const wardrobe=`
  front.handle('shop');front.handle('tab/1');front.handle('item/5');render(.4);render(0)
 `;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
-for(let [name,s] of Object.entries({wardrobe,touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
+const daily=`
+ start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.input('jab');tick(.3);
+ check(front.wallet().journal.hits===1,'real training punch');
+ home();front.handle('daily');front.handle('claim/0');front.handle('claim/0');
+ check(front.coins()===2690,'first task paid once');
+ front.progress('super');render(.4);render(0)`;
+const foyer=`home();menuInset=170;render(.4);render(0)`;
+const inbox=`home();front.handle('mail');render(.4);render(0)`;
+const news=`home();front.handle('news');render(.4);render(0)`;
+const social=`
+ const shared=document.createElement('canvas');
+ let receive;
+ (function(wx){${fs.readFileSync('mini/openDataContext/index.js','utf8')}})({
+  getSharedCanvas:()=>shared,onMessage:f=>receive=f,getFriendCloudStorage:o=>o.success({data:[
+   {nickname:'苍山拳手',KVDataList:[{key:'arenaV1',value:JSON.stringify({name:'拳手ABC123',tier:'白银',wins:8,losses:2,points:140})}]}
+  ]})
+ });
+ wx.getOpenDataContext=()=>({canvas:shared,postMessage:receive});
+ friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
+ home();front.handle('board');front.handle('scope/1');render(.4);render(0);
+ check(friendsBoard.available(),'friend texture')`;
+for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -871,7 +895,8 @@ for(let [name,s] of Object.entries({wardrobe,touch,keys,layout,arts,audio,timing
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const fixture=html.replace('const module={exports:{}};',reset+(['touch','gestures'].includes(name)?shim:'')+'const module={exports:{}};')
+ const fixture=html.replace('const module={exports:{}};',reset+(['touch','gestures','social'].includes(name)?shim:'')+'const module={exports:{}};')
+ .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');
  fs.writeFileSync('work/'+name+'QA.html',fixture
  .replaceAll("'pot2-role'","'pot2-test-"+name+"-wallet'")

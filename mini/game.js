@@ -2814,6 +2814,7 @@ function tapLabel(){
  return '输入  '+taps.map(p=>p.name).join(' › ')+(n?'    待出招 '+n:'')
 }
 function event(e){
+ if(!net&&mode==='play'&&!duel.tasting&&e.i===0&&(e.type==='impact'||e.type==='super'))front.progress(e.type,e.combo);
  const moveLabel=e.dodgeCounter?counterNames[duel.p[e.i].skin]:e.id==='fin'&&duel.comboRules?finishNames[duel.p[e.i].skin]:e.charged?'蓄力重拳':moveNames[e.id];
  if(e.type==='boil'){note(128,577,.22,.1);note(362,1144,.14,.061,'sine',.06);return}
  if(e.type==='land'){note(417,168,.102,.069);note(506,266,.082,.048,'sine',.194);return}
@@ -2910,7 +2911,7 @@ function event(e){
   if(e.winner!==-1)scores[e.winner]++;
   done=max(...scores)>=2;
   stats=max(stats,duel.p[0].best);
-  if(done){pref.played++;pref.wins+=Number(scores[0]===2);pref.best=max(pref.best,stats);save()}
+  if(done){pref.played++;pref.wins+=Number(scores[0]===2);pref.best=max(pref.best,stats);save();front.progress('match',scores[0]===2)}
   // A decisive hit supersedes any ordinary insert without queuing a second slow shot.
   if(cut&&cut.moment)cut=null;
   if(pref.finishCam&&duel.finishShot&&duel.finishShot.move!=='execute'){openCut();return}
@@ -3025,6 +3026,7 @@ function arenaSocket(auth){
  return socket
 }
 const ranks={me:null,lists:null,status:''};
+const friendsBoard=wechat?require('./social.js')(platform,gl,program,()=>{buttons=[];dirty=true}):null;
 let boardSocket=null;
 function refreshBoard(){
  const auth=rankAccess();
@@ -3037,7 +3039,7 @@ function refreshBoard(){
  function finish(data){
   if(boardSocket!==ws)return;
   boardSocket=null;clearTimeout(timer);
-  if(data){ranks.me=data.me;ranks.lists=data.lists}
+  if(data){ranks.me=data.me;ranks.lists=data.lists;friendsBoard?.share(data.me)}
   ranks.status=data?'':'排行榜暂不可用';
   buttons=[];dirty=true;ws.close()
  }
@@ -3090,6 +3092,7 @@ function receiveArena(m){
  if(Array.isArray(m)){
   net.play.receive(m);
   for(const e of duel.events){
+   if(e.i===net.seat&&(e.type==='impact'||e.type==='super'))front.progress(e.type,e.combo);
    if(e.type==='end'||e.type==='empty'&&e.i!==net.seat)continue;
    // The local slide/whoosh already plays at visual startup, not on echo.
    if(e.i===net.seat&&(e.type==='dash'||e.type==='start'))continue;
@@ -3100,7 +3103,7 @@ function receiveArena(m){
  }
  switch(m.type){
   case 'rating':
-   ranks.me=m.me;buttons=[];dirty=true;
+   ranks.me=m.me;friendsBoard?.share(m.me);buttons=[];dirty=true;
    if(net.page==='finished')net.rating=m.me;
    break;
   case 'unrated':net.unrated=true;break;
@@ -3125,6 +3128,7 @@ function receiveArena(m){
   case 'go':change('play');note(330,660,.24);break;
   case 'sync':net.play.sync(m.state);break;
   case 'score':
+   if(m.done&&!done)front.progress('match',m.scores[net.seat]===2);
    net.forfeit=m.forfeit;
    if(m.forfeit&&mode==='intro')change('play');
    scores=m.scores;done=m.done;net.page=done?'finished':'break';
@@ -3306,6 +3310,7 @@ function tickQueue(ms){
  front.reset();start(false,false,true);uiSound('start')
 }
 const front=require('./front.js')({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,
+ friendsBoard,
  readWallet:()=>miniMode?platform.getStorageSync('pot2-role'):localStorage.getItem('pot2-role'),
  writeWallet:s=>syncSave?.dress?syncSave.dress(s):miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
  readLooks:()=>miniMode?platform.getStorageSync('pot2-outfits'):localStorage.getItem('pot2-outfits')
@@ -4734,7 +4739,7 @@ function loseGraphics(e){
 }
 function restoreGraphics(){
  if(!graphicsLost)return;
- hudArt.clear();buildGraphics();resize();clear();graphicsLost=false;mixLevels();
+ hudArt.clear();friendsBoard?.reset();buildGraphics();resize();clear();graphicsLost=false;mixLevels();
  // Keep paused until the player explicitly resumes. Do not start a second loop.
 }
 if(typeof screen.addEventListener==='function'){
@@ -4928,6 +4933,7 @@ if(!miniMode)window.hotpotBack=()=>{
 let menuDue=0;
 function frame(ms){
  const view=mode==='home'?front.current():mode;
+ if(mode==='home'&&front.rollover()){buttons=[];dirty=true}
  if(douyin&&(view!==reportedMode||reportedSkin!==pref.skin)){
   reportedMode=view;reportedSkin=pref.skin;
   console.log('[Hotpot] mode='+view+' training='+!!(duel&&duel.training)+' audio='+!!context+
@@ -4964,7 +4970,7 @@ if(miniMode&&platform.login&&platform.request){
   if(!match)return refreshBoard();
   const auth=rankAccess();
   if(auth&&!net)joinRank(auth)
- },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);dirty=true}})
+ },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);buttons=[];dirty=true}})
 }else if(!miniMode)refreshBoard();
 requestAnimationFrame(frame);
 

@@ -18,12 +18,14 @@ const sound=fs.readFileSync('mini/sound.js','utf8');
 const netplay=fs.readFileSync('mini/netplay.js','utf8');
 const gear=fs.readFileSync('mini/gear.js','utf8');
 const front=fs.readFileSync('mini/front.js','utf8');
+const rewards=fs.readFileSync('mini/rewards.js','utf8');
 const studio=fs.readFileSync('mini/studio.js','utf8'),vector=fs.readFileSync('mini/vector.js','utf8');
 const ofl=fs.readFileSync('mini/OFL.txt','utf8').replace(/\r\n/g,'\n');
 const code='const module={exports:{}}; (function(){'+duel+'})();const audioModule={exports:{}},netModule={exports:{}},frontModule={exports:{}},studioModule={exports:{}},vectorModule={exports:{}};'+
  '(function(module){'+studio+'})(studioModule);(function(module){'+vector+'})(vectorModule);'+
  'const gearModule={exports:{}};(function(module){'+gear+'})(gearModule);'+
+ 'const rewardsModule={exports:{}};(function(module){'+rewards+'})(rewardsModule);'+
  '(function(module){'+front+'})(frontModule);'+
  '(function(module){'+sound+'})(audioModule);(function(module){'+netplay+'})(netModule);'+
- 'function require(path){return path==="./gear.js"?gearModule.exports:path==="./studio.js"?studioModule.exports:path==="./vector.js"?vectorModule.exports:path==="./front.js"?frontModule.exports:path==="./netplay.js"?netModule.exports:path==="./sound.js"?audioModule.exports:module.exports;}\n'+script;
+ 'function require(path){return path==="./rewards.js"?rewardsModule.exports:path==="./gear.js"?gearModule.exports:path==="./studio.js"?studioModule.exports:path==="./vector.js"?vectorModule.exports:path==="./front.js"?frontModule.exports:path==="./netplay.js"?netModule.exports:path==="./sound.js"?audioModule.exports:module.exports;}\n'+script;
 fs.writeFileSync('Play.html',header+'<script>/* Noto Sans SC — interface outlines\n'+ofl+'*/\n'+code+'</script></html>');

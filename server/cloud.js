@@ -76,9 +76,27 @@ function valid(s){
  return pad&&Number.isFinite(pad.width)&&pad.width>=1280&&pad.width<=1692&&Object.keys(pad).length===controls.length+1&&
   controls.every(k=>Array.isArray(pad[k])&&pad[k].length===3&&pad[k].every(v=>Number.isFinite(v)&&Math.abs(v)<2000))
 }
-// Test currency is derived from owned IDs. Never accept an arbitrary balance.
+// Only the server rolls settled days into the balance. Concurrent sessions
+// submit receipts for the same seven tasks, never additive currency deltas.
+function journalFor(j,old,today=Math.floor((Date.now()+28800000)/86400000)){
+ if(!j)return old;
+ const limits={hits:10,combo:3,casts:1,played:1,wins:3,mask:127,mail:31,news:1,bank:1000000000};
+ if(Object.keys(j).length!==10||!Number.isSafeInteger(j.day)||j.day>today||j.day<today-1||
+  Object.entries(limits).some(([k,v])=>!Number.isInteger(j[k])||j[k]<0||j[k]>v))return false;
+ const complete=[j.hits>=1,j.hits>=10,j.combo>=3,j.casts,j.played,j.wins>=1,j.wins>=3];
+ if(complete.some((ok,i)=>!ok&&(j.mask&1<<i))||j.mail&4&&!(j.mail&2))return false;
+ const merged={...j,bank:old?.bank||0,mail:j.mail|(old?.mail||0),news:Math.max(j.news,old?.news||0)};
+ if(old){
+  if(old.day>j.day)return {...old,mail:merged.mail,news:merged.news};
+  if(old.day===j.day){
+   for(const k of ['hits','combo','casts','played','wins'])merged[k]=Math.max(old[k],j[k]);
+   merged.mask|=old.mask
+  }else merged.bank+=[10,20,30,40,50,60,100].reduce((n,v,i)=>n+(old.mask&1<<i?v:0),0)
+ }
+ return merged
+}
 function validWallet(w){
- if(!w||Object.keys(w).length!==6||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
+ if(!w||Object.keys(w).length!==(w.journal?7:6)||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
  const {items,looks,glove}=w;
  if(!Array.isArray(items)||items.length>14||new Set(items).size!==items.length||
     !items.every(k=>typeof k==='string'&&/^(g[1-5]|s[0-2][3-5])$/.test(k)))return false;
@@ -119,10 +137,14 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     if(!validWallet(wallet))return reply(400);
     const current=await store.wardrobe(session.id),old=current.wallet;
     if(revision!==current.revision)return reply(409,current);
+    const journal=journalFor(wallet.journal,old?.journal);
+    if(journal===false)return reply(400);
+    if(journal)wallet.journal=journal;
     if(old){
      for(const flag of ['morel','legacy','jade'])wallet[flag]||=old[flag];
      wallet.items=[...new Set([...old.items,...wallet.items])]
     }
+    if(journal?.mail&2&&!wallet.items.includes('g1'))wallet.items.push('g1');
     if(!await store.dress(session.id,revision,wallet))return reply(409,await store.wardrobe(session.id));
     return reply(200,{revision:revision+1,wallet})
    }
