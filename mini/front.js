@@ -1,7 +1,7 @@
 'use strict';
 
 const rewards=require('./rewards.js');
-module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard}){
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard,drawPodium,caption}){
  const ink='#160d15',navy='#0b2832',gold='#ffcb6b',ivory='#ffe7bb',mint='#9fe3d5';
  const {press,nick}=require('./ink.js'),relief=press({box,line,text,grad});
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
@@ -330,7 +330,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,dye,style,breathe,right);
   c.restore()
  }
- function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false){
+ function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false,podium=null){
   const kit=gear.appearance(i,look*10+glove);
   if(kit.aura||glove>=3){
    const tint=kit.aura||kit.light;
@@ -370,7 +370,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   for(const dx of [-.175,.229])pool(dx,-.03,.162,.24,'#05040aff','#0d0814d7');
   // The vertex rig pins the boots, so the breathing chest, eyelids and
   // weighted scarf are drawn in a single camera without a cut at the shins.
-  figure(won?victory(i):i===2?4:i,x,y,h,!!(i%2)!==right,look,0,true,right,glove)
+  if(podium)c.insert({draw:()=>drawPodium(x,y,h,kit,podium.player,won,podium.draw,enter)});
+  else figure(won?victory(i):i===2?4:i,x,y,h,!!(i%2)!==right,look,0,true,right,glove)
  }
  function face(i,x,y,size,round=false,selected=false){
   const r=round?size/2:size*.21;
@@ -593,23 +594,31 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function result(real){
   const win=!real||real.winner===0,draw=real&&real.winner<0;
-  const x=W*.273,y=632,p=W*.725,w=Math.min(609,W*.43);
+  const x=W*.295,y=632,p=W*.725,w=Math.min(609,W*.43),online=real?.online;
+  const player=real?.player,i=player?.skin??pref.skin,codeNow=player?.outfit??loadout(i);
   background('Stage',.19);
-  if(win)animate(()=>{for(let i=0;i<42;i++){
-   c.save();c.translate((89+i*271)%W,(i*199+80*clock)%748-20);c.rotate(i+clock);
-   box(-11,-5,22,10,2,[gold,'#fc3822',mint][i%3]);c.restore()
-  }});
-  fighter(pref.skin,x,y,453,false,equipped[pref.skin],hand,win);
-  c.save();c.translate(242,115);c.rotate(-.09);
-  stamp(0,0,draw?'平局':win?'胜利':'惜败',135,grad(-72,134,'#fffde4','#ffcb2e','#ff7614'),'#771024');
-  plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
+  if(win&&!pref.reduce)c.model('Foil',0,0,W,720);
+  fighter(i,x,y,453,false,Math.floor(codeNow/10),codeNow%10,win,{player,draw});
   plate(p,312,w,370,grad(127,370,'#0d4653','#022634','#041b2d'),gold,49);
+  if(win&&!pref.reduce)c.model('Curl',0,0,W,720);
+  caption(draw?'平局':win?'胜利':'惜败','headline',draw?4:win?0:3,205,107,325,pref.reduce?1:real?real.age:()=>enter);
+  c.save();c.translate(242,115);c.rotate(-.09);
+  plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
   icon(win?0:4,p,99,178);
-  stamp(p,213,real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
+  stamp(p,213,online?online.ranked?'排位赛':'好友对决':real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
   text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
   text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
-  text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory)
   line([[p-w*.43,407],[p+w*.43,407]],gold,3);
+  if(online){
+   const r=online.rating,waiting=online.vote===online.seat;
+   const ranked=r?r.tier+'  '+r.points+' 分  ·  '+r.wins+' 胜 '+r.losses+' 负':online.unrated?'积分保存失败':'正在结算积分…';
+   const status=online.gone?'对手已离开':waiting?'等待对方同意':online.vote!==null?'对手想再来一场':'本场结束';
+   text(p,451,online.ranked?ranked:status,24,ivory);
+   chip('@leave',145,664,224,62,'回到大厅','dark',26);
+   if(online.ranked||!waiting&&!online.gone)button('@again',p,611,w*.91,133,online.ranked?'重新匹配':'再战一场',68,false,4);
+   return
+  }
+  text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory);
   chip('@home',145,664,224,62,'返回大厅','dark',26);
   if(real&&real.replay)chip('@replay',414,664,220,62,'回看终结','teal',26);
   if(!real)text(p,529,'结算预览  ·  不计入战绩',21,ivory,ink,6);

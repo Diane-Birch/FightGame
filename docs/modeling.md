@@ -9,6 +9,25 @@
 - 擂台远景的剔除不依赖截图。检查镜头投影确认铜盘遮住整个预分区时，才省略分区内的静态实体三角形；特写、移镜或震屏露出边缘时恢复。只对低画质省去远处樱花的第二层墨边，保留花瓣本体与风动。更改铜盘半径、地面或投影公式后，须同步检查 `covered` 与 `ink` 像素测试。
 - 命中、格挡和挥空分开绘制。Blender 提供拳风、棱面、护盾及奥义实体，游戏按既有接触事件叠加刀锋状笔触和冲击线。降低动效时减少闪光、残影与飞散笔触，不改变技能时序。战斗、选角、商店、结算使用同一套外观编号，不改联机协议。
 
+## 闪电裂锋字效与结算
+
+- [strike.py](../tools/strike.py) 用轮廓交并和三角剖分构造字面、倒角、墨边、闪电和斜切底板。主字单独设计，其他字沿用 `Type.bin` 中的 OFL 轮廓。修改台词时同步更新字库及组合测试，先生成 Type，再生成 Strike。运行时 [comic.js](../mini/comic.js) 按短语合并成一批三角形，最多缓存 40 组。进场按底板和单字错时展开，退场独立计时，暂停不会跳帧。
+- 结算用实际出战 GLB 和装备。单机读本地拳手，联机整场打完读自己座位的确认状态，不读预测画面。保留血量和受伤侧，与实战共用 `expression`。举拳、点头、眨眼、衣带和舞台使用单独的展示时钟；回放、比分和伤害仍属于原对局。关闭「震屏与动效」后保留字效信息和伤势，不播放庆祝动作和飘带。
+- [Jubilee.blend](../models/Jubilee.blend) 里有五种封闭的卷带与纸箔网格。风场 19 在角色背后，20 沿结算板边缘经过；保留正反面和实体折边。游戏旋转法线计算高光，每层各一次绘制。改过工程后用 `--export` 替换下面的 `--verify`。直接运行 `blender -b --factory-startup --python-exit-code 2 -P tools/jubilee.py` 会从脚本重建并覆盖工程，先备份手工改动。
+
+以下只读检查字库和模型，随后重打包并在 Edge 中验证实际动效。字模使用下文相同的 Python 环境，去掉第二行的 `--verify` 可重建 `mini/Strike.bin`。
+
+```powershell
+py -3.12 tools/lettering.py --verify
+py -3.12 tools/strike.py --verify
+blender -b models/Jubilee.blend --python-exit-code 2 -P tools/jubilee.py -- --verify
+.\dev.cmd bundle
+node tools/boot.js
+.\tools\check.ps1 -Cases strike,victory
+```
+
+`strike` 逐层读回像素，用固定骨架单独检查三位角色的眼睑和飘带。还检查两边技能和食材同时触发、字效为人脸让位、双人换边、终结特写脸部与描边网格一致、联机击倒时对手不提前消失、结算冻结、再战及离场。模拟器与真机仍需复核帧率、配色和触控。
+
 ## 皮肤和拳套
 
 商店、装扮和选角统一使用 GLB 试穿相机。每个角色按最高头饰预留空间，所有配色、服装和拳套共用同一方形取景框，脚底对齐。增加更高的饰品时统一调整该角色的取景框，避免按单套皮肤缩放。浏览器 wardrobe 测试会检查主预览和缩略图的投影比例。
@@ -23,7 +42,7 @@
 
 [青头菌工程](../models/Jade.blend) 使用 Blender 5.3.1，所有网格由 `tools/green.py` 和通用建模工具 `tools/studio_mesh.py` 生成，不依赖其他角色模型。可在 Blender 顶部切换场景。
 
-- Jade 包含商店与结算姿势，导出到 `mini/Jade.bin`。出战模型也用于战斗头像。
+- Jade 保留商店与旧版展示姿势，导出到 `mini/Jade.bin`。出战模型也用于战斗头像及动态结算。
 - Jade • Combat 包含实战的分件网格和关节原点，导出到 `mini/Jade.glb`。关节集合的 joint、link 和 origin 属性决定父子关系与旋转中心。战斗、闪避和胜利动作由 `mini/game.js` 驱动。A3 完整网格 19,780 个三角面，低细节版 8,824 个。
 - Jade • Gale 包含三片螺旋叶刃与金边，导出到 `mini/Gale.bin`。普攻、奥义演示和终结镜头都使用这组几何体。特效不参与碰撞或扣血。
 
@@ -42,6 +61,7 @@ node tools/lod.js
 | --- | --- | --- |
 | [Cabinet](../models/Cabinet.blend) | Fighters：1254 × 1254，两个站姿、两种庆祝动作；Medals：864 × 864，9 枚浮雕图标；Seals：864 × 288，邮件、公告与设置 | Cabinet.bin → Hero0–3、Medal0–8、Seal0–2 |
 | [Finery](../models/Finery.blend) | Hats、Coats、Cuffs：23 组可独立编辑的角色装备 | Finery.bin → Hat、Coat、Cuff |
+| [Jubilee](../models/Jubilee.blend) | Jubilee：1440 × 720，53 片远景纸箔、28 片前景彩带 | Jubilee.bin → Foil、Curl |
 | [Terraces](../models/Terraces.blend) | Gym（日景）、Inn（夜景）、Stage（黄昏）各 1440 × 720；Dali（擂台外景）1672 × 941 | Terraces.bin |
 | [BoilingPot](../models/BoilingPot.blend) | 角色、擂台、锅和汤面；外景相对链接到同目录的 Terraces.blend，须成对保留 | 实战分层绘制，Boiling.bin 不重复存一套外景 |
 | [Feast](../models/Feast.blend)、[Hotpot-v3](../models/Hotpot-v3.blend) | 7 个食材相机和 2 组角色头像相机 | Views.bin（仅矩阵），复用 Feast.bin 与两个角色 GLB |

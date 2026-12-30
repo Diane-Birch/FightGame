@@ -247,7 +247,9 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    for(let k=start;k<j;k++){
     io=place(parts[k],pos,bytes,ix,base,io,bounds);
     const {mesh}=parts[k];
-    pen.trace(parts[k],pos,ix,base,io-mesh.count);
+    // The foil has dark bevels on both sides; a fixed screen-space hull
+    // would turn inside out when the reverse of a curl faces the camera.
+    if(!parts[k].motion||parts[k].motion<19)pen.trace(parts[k],pos,ix,base,io-mesh.count);
     base+=mesh.vertices
    }
    const span=frame?ink.horizon(bytes,ix,alpha,false,frame,scratch):{count:ni};
@@ -257,6 +259,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   let last=batches.findIndex(b=>b.alpha);
   batches.splice(last<0?batches.length:last,0,...strokes);
   asset.batches=batches;asset.far=bounds[0];asset.depth=Math.max(1,bounds[1]-bounds[0]);
+  if(name==='Foil'||name==='Curl'){asset.far=-64;asset.depth=128}
   asset.load=null
  }
 
@@ -271,8 +274,9 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  varying vec3 N,coord;
  varying vec2 pixel;
  varying float kind;
+ mat2 whirl(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
  void main(){
-  vec3 v=point;
+  vec3 v=point,facing=normal;
   tint=paint;
   float t=wind.x,k=joint.z,s=joint.w/1024.;
   vec2 d=joint.xy/16.;
@@ -357,7 +361,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
     float phase=point.y*1.31+s-2.1*t;
     v.x+=smoothstep(.4,12.,d.y)*(3.7*sin(phase)+1.8*sin(.57*phase));
     tint.a*=.75+.22*cos(phase);
-   }else{
+   }else if(k<18.5){
     // Hull and broken mirror have the same waterline pivot and phase.
     float course=(.119+.009*s)*t;
     float speed=cos(course);
@@ -372,6 +376,23 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
      v.y+=.38*ripple;
      tint.a*=(.94+.06*ripple)*(1.-smoothstep(10.,26.,abs(d.x))*smoothstep(-.9,.8,sign(d.x)*speed));
     }
+   }else{
+    // Linked solids. Rotate the normal as well as the face so the specular
+    // streak runs along a curl and disappears when it turns edge-on.
+    float nearSheet=step(19.5,k);
+    vec2 anchor=point.xy-d;
+    float rate=79.+39.*nearSheet+7.2*s;
+    float flutter=t*(1.58+.117*s)+s;
+    float drift=sin(flutter)+.34*sin(flutter*1.91+s);
+    float u=mod(anchor.y+72.+t*rate,864.)-72.;
+    vec3 r=vec3(d,point.z);
+    mat2 twist=whirl((1.53+.22*s)*t+s+.34*sin(flutter)+.021*d.y);
+    mat2 tilt=whirl(.65*cos(flutter*1.38)+.18*sin(t+s));
+    mat2 bank=whirl(.64*drift+.24*sin(.77*t+s));
+    r.xz=twist*r.xz;facing.xz=twist*facing.xz;
+    r.yz=tilt*r.yz;facing.yz=tilt*facing.yz;
+    r.xy=bank*r.xy;facing.xy=bank*facing.xy;
+    v=vec3(anchor.x+drift*(28.-9.*nearSheet)+8.*sin(t+s),u+7.*cos(flutter),s*5.-16.)+r;
    }
    if(abs(spin)>.00001)v.xy+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*d-d;
   }
@@ -384,6 +405,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    tint.rgb=vec3(lo)+dye.rgb*(max(paint.r,max(paint.g,paint.b))-lo)*dye.w;
   }
   kind=finish;
+  if(k>18.5)kind=k+1.;
   if(abs(k-15.)<.5&&abs(finish-9.)<.5){
    kind=-1.;coord.z=wind.y*t;
   }
@@ -403,7 +425,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
     kind=paint.r>.8&&paint.b<.55?4.:3.;
    }
   }
-  N=normal*vec3(1.,-1.,1.);
+  N=facing*vec3(1.,-1.,1.);
   vec2 pos=vec2(pixel.x*X.w-1.,1.-pixel.y*Y.w)*(1.+style.w*.47);
   gl_Position=vec4(pos,depth.x-(v.z-depth.y)*depth.z,1.);
  }`,`
@@ -439,6 +461,15 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    float c=sin(x*.028+y*2.43+t*1.62);
    col+=vec3(.039,.049,.059)*(.91*a+.38*b+.29*c);
    col+=vec3(.77,.85,1.)*.31*smoothstep(2.09,2.95,a+b+c);
+  }else if(kind>19.5){
+   vec3 n=normalize(N+vec3(0.,0.,.0001));
+   float key=dot(n,vec3(.36,.63,.68)),edge=abs(n.z);
+   float foil=abs(dot(n,vec3(.21,.52,.827)));
+   float glint=smoothstep(.867,.93,foil)+.51*smoothstep(.94,.984,foil);
+   col*=.66+.49*smoothstep(-.53,.72,key);
+   col+=vec3(1.,.92,.74)*(.46*glint+.21*smoothstep(.67,.8,abs(n.y)));
+   col=mix(vec3(.18,.032,.044),col,smoothstep(.05,.28,edge));
+   if(kind<20.5)col=mix(col,vec3(.45,.13,.095),.1);
   }else if(kind>18.5){
    // Contour strips are drawn at their source depths, behind the solid.
    col=tint.rgb;
@@ -519,6 +550,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press'])loc[s]=gl.getUniformLocation(shader,s);
  function draw(call,W,order,focus=0,time=0,animate=true,omit=0){
   const {name,t,x,y,w,h,dye,clip,opacity=1,style=0}=call;
+  if((name==='Foil'||name==='Curl')&&!catalog.has(name))read('Jubilee',assetBytes('Jubilee.bin'),catalog);
   const kit=dye?.style?dye:null;
   const entry=kit?dressed(kit,name==='Mitt',/^(Hero[23]|Jade1)$/.test(name)):catalog.get(name);
   if(!entry)throw Error('Missing sculpture: '+name);

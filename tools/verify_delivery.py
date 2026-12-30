@@ -69,10 +69,11 @@ def check(prefix):
             'mini/Drum.glb','tools/drum.py','server/index.js','server/package.json','server/package-lock.json','server/test.js',
             'mini/duel.js','mini/sound.js','mini/game.js','android/ArenaActivity.java',
             'mini/ink.js','mini/Finery.bin','tools/engrave.py','tools/finery.py','tools/green.py',
+            'mini/comic.js','mini/Strike.bin','tools/strike.py','tools/jubilee.py','mini/Jubilee.bin',
             'tools/ios.py','mini/Cabinet.bin','mini/Terraces.bin','mini/Views.bin','mini/Type.bin','mini/OFL.txt','mini/studio.js','mini/vector.js','mini/Feast.bin','mini/Boiling.bin','tools/boiling.py','mini/ChargeRing.bin','tools/charge_ring.py','tools/feast.py','mini/Victory.bin','tools/victory.py','mini/Guard.bin','tools/guard.py','mini/Knockout.bin','tools/knockouts.py','mini/Dodge.bin','tools/dodges.py','tools/wakes.py','tools/boot.js']:
    assert z.getinfo(n).file_size>10,n
    if n.endswith('.js') and n.startswith('mini/'):assert z.read(n) in body
-  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing','Drum','Cabinet','Terraces','Jade','Finery'):
+  for name in ('Hotpot-v3','Ringside','Phantoms','Impacts','Wakes','Dodges','Knockouts','Guard','Victory','Feast','BoilingPot','ChargeRing','Drum','Cabinet','Terraces','Jade','Finery','Jubilee'):
    assert z.getinfo('models/'+name+'.blend').file_size>1000
   print('WeChat bytes',sum(z.getinfo(n).file_size for n in names if n.startswith('mini/')))
   for n in names:

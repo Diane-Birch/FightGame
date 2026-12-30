@@ -26,7 +26,7 @@ function readModel(name){
   const hulls=new Set(),mirrors=new Set();
   for(let k=0;k<parts;k++){
    const mesh=word(),finish=byte()&127,rig=byte();
-   assert(mesh<n&&finish<=13&&rig<=18,key);
+   assert(mesh<n&&finish<=13&&rig<=(name==='Jubilee'?20:18),key);
    motion.add(rig);triangles+=shapes[mesh];p+=4;
    const a=Array.from({length:12},num);
    const [x,y,z,,u,v,w,,r,s,t]=a;
@@ -36,7 +36,7 @@ function readModel(name){
    if(rig===18)mirrors.add(pivot)
   }
   assert(!assets.has(key)&&triangles>100&&parts>5,key);
-  assets.set(key,{frame,motion,hulls,mirrors})
+  assets.set(key,{frame,motion,hulls,mirrors,parts})
  }
  assert.equal(raw.length,p);
  return assets
@@ -62,6 +62,14 @@ module.exports=function(test){
   }
  });
  test('sculpture indices, original camera windows and wind hinges',()=>{
+  const festival=readModel('Jubilee');
+  assert.equal(festival.size,2);
+  for(const [name,hinge,parts] of [['Foil',19,53],['Curl',20,28]]){
+   const layer=festival.get(name);
+   assert.equal(layer.parts,parts);
+   assert.deepEqual(layer.frame,[0,0,1440,720]);
+   assert.deepEqual([...layer.motion],[hinge])
+  }
   const actors=readModel('Cabinet'),stages=readModel('Terraces');
   const jade=readModel('Jade');
   assert.equal(jade.size,2);
@@ -179,6 +187,55 @@ module.exports=function(test){
   assert.deepEqual([...shell(points,idx,.5)],[0,1,2,1,3,2]);
   assert.equal(shell(points,idx,.001),idx);
   assert.equal(shell(points,idx,1).length,0);assert.deepEqual(idx,copy)
+ });
+ test('comic die cuts: all calls fit in a single indexed draw, including long ingredient names',()=>{
+  const {compose,dies}=require('../mini/comic');
+  const {dishes}=require('../mini/duel');
+  const dieset=dies(Uint8Array.from(fs.readFileSync('mini/Strike.bin')).buffer);
+  for(const [code,parts] of dieset){
+   assert(parts.length>0);
+   for(const {xy,idx,ink} of parts){
+    assert(xy.length>=6&&idx.length>=3&&idx.length%3===0&&ink<=17);
+    assert(idx.every(i=>2*i<xy.length),'index '+code)
+   }
+  }
+  const cases={
+   ko:['K.O.'],headline:['胜利','平局','惜败','开锅！','下锅！','时间到'],
+   guard:['精准格挡！','精准闪避！','防御！','弹反！','精准反击！','旋踢处决'],
+   art:['赤焰幻影拳','苍岚无影腿','翠旋破风拳','烈焰崩拳','苍风回旋踢','翠叶旋风','爆炎寸劲','迅雷穿心','翠岚回旋'],
+   meal:['掉出来了，快抢！',...dishes.map(([name])=>name+'出锅啦！')],
+   small:['护盾碎裂！','蒸汽救场！','闪取消','气力不足','陪练归位'],
+   combo:['2连击','13连击'],amount:['破防−42','反击−17',...Array.from({length:10},(_,i)=>'−'+i)]
+  };
+  for(const [kind,labels] of Object.entries(cases))for(const [i,label] of labels.entries()){
+   const {data,idx,count,w,h}=compose(dieset,label,kind,i%3);
+   const verts=data.length/16,p=new Float32Array(data.buffer);
+   assert.equal(idx.length,count);
+   assert(verts<65536&&idx.every(v=>v<verts)&&w>0&&h>0,label);
+   for(let j=0;j<verts;j++){
+    assert(Math.abs(p[4*j])<w/2+.002&&Math.abs(p[4*j+1])<h/2+.002,label);
+    const phase=p[4*j+3];
+    assert(phase===-1||phase>0&&phase<1,label)
+   }
+  }
+ });
+ test('combat typography uses elapsed time, including a continuous exit on a second event',()=>{
+  const {motion}=require('../mini/comic');
+  for(const [kind,life] of [['ko',1.15],['guard',.51],['amount',.64],['headline',.49],['meal',1.2]]){
+   for(const hz of [30,60,120]){
+    let start=0,out=0;
+    for(let i=0;i<=Math.ceil(hz*life);i++){
+     const [u,v,play,sweep]=motion(i/hz,life,false,kind);
+     assert(u>=start&&v>=out&&play===1&&sweep>=0&&sweep<=1);
+     assert(u===1||v===0);start=u;out=v
+    }
+    assert.equal(start,1);assert.equal(out,1)
+   }
+   assert.equal(motion(.21,life,true,kind)[2],0);
+   assert.deepEqual(motion(.056,life,false,kind,.056),motion(.056,life,false,kind));
+   assert(Math.abs(motion(.104,life,false,kind,.056)[1]-.5)<1e-6);
+   assert.equal(motion(.16,life,false,kind,.056)[1],1)
+  }
  });
  test('font outlines have valid contour and fill indices and cover the shipped labels',()=>{
   const data=fs.readFileSync('mini/Type.bin');

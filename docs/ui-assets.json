@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "art_direction_brief": "《一拳下锅》A3 立体美漫。保留苍山洱海、火锅擂台、三位蘑菇拳手与金边按钮。以暖光、冷色反光、墨边、曲面刻痕和分层阴影表现体积。",
-  "source_note": "reference 仅记录旧版参考图的来源，供构图对照。游戏不读取这些图片。没有参考图的部件直接使用 Blender 工程。见 docs/modeling.md。",
+  "source_note": "reference 仅记录旧版参考图的来源，供构图对照。游戏不读取这些图片。模型与字模的源文件见各项 source，导出方法见 docs/modeling.md。",
   "assets": [
     {
       "id": "Gym",
@@ -70,8 +70,38 @@
       "source": "models/Terraces.blend"
     },
     {
+      "id": "Jubilee",
+      "role": "胜利结算的两层飘带与纸箔",
+      "path": "mini/Jubilee.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "1440x720",
+        "alpha": true,
+        "anchor": "top-left",
+        "collision": false,
+        "parts": 2,
+        "names": "Foil, Curl"
+      },
+      "source": "models/Jubilee.blend"
+    },
+    {
+      "id": "Strike",
+      "role": "闪电裂锋：战斗提示、伤害、连击与结算标题",
+      "path": "mini/Strike.bin",
+      "status": "矢量字模",
+      "technical": {
+        "dimensions": "100x100 字面设计单位，底板与终结字按各自轮廓",
+        "alpha": true,
+        "anchor": "center",
+        "collision": false,
+        "parts": 117,
+        "names": "4 块底板、3 个 K.O. 部件、110 个字模"
+      },
+      "source": "tools/strike.py"
+    },
+    {
       "id": "Fighters",
-      "role": "牛肝菌和羊肚菌的对战与胜利姿势",
+      "role": "牛肝菌和羊肚菌的展示与预设庆祝姿势（动态结算使用实战 GLB）",
       "path": "mini/Cabinet.bin",
       "status": "实时模型",
       "technical": {
@@ -130,7 +160,7 @@
     },
     {
       "id": "Jade",
-      "role": "青头菌的出战与胜利姿势",
+      "role": "青头菌的展示与预设庆祝姿势（动态结算使用实战 GLB）",
       "path": "mini/Jade.bin",
       "status": "实时模型",
       "technical": {

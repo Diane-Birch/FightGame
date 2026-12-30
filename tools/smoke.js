@@ -901,6 +901,7 @@ const wardrobe=`
 `;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
 const inkQA='('+require('./inkqa.js').toString()+')();';
+const strike='('+require('./strikeqa.js').toString()+')();';
 const daily=`
  start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.input('jab');tick(.3);
  check(front.wallet().journal.hits===1,'real training punch');
@@ -922,7 +923,7 @@ const social=`
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA})){
+for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -930,7 +931,7 @@ for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const input=name==='ttgestures'?shim+'const tt=wx;':['touch','gestures','social'].includes(name)?shim:'';
+ const input=name==='ttgestures'?shim+'const tt=wx;':['touch','gestures','social','strike'].includes(name)?shim:'';
  const fixture=html.replace('const module={exports:{}};',reset+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');

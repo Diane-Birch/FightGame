@@ -3,9 +3,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const src=path.resolve(__dirname,'../mini'),out=path.resolve(__dirname,'../wechat');
 const groups={
- scenes:['Terraces.bin','Cabinet.bin','Jade.bin'],
+ scenes:['Terraces.bin','Cabinet.bin','Jade.bin','Jubilee.bin'],
  fighters:['Bolete.glb','Morel.glb','Jade.glb','Drum.glb','Finery.bin'],
- ring:['Feast.bin','Hotpot.glb','Gallery.bin','Boiling.bin','Detail.bin']
+ ring:['Feast.bin','Hotpot.glb','Gallery.bin','Boiling.bin','Detail.bin','Strike.bin']
 };
 const origin=process.env.WX_API_ORIGIN||'';
 if(origin&&origin!=='https://game.3feather.cn')throw Error('未授权的云存档域名');

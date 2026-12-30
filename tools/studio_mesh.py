@@ -484,7 +484,7 @@ def export(name,verify=False):
             # under a planar flip, translation or swing. Keep all triangles
             # for tilted, translucent or heavily deforming pieces.
             # Wearable sculptures turn through 360 degrees on a live rig.
-            front=(name!='Finery' and f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT)
+            front=(name!='Finery' and f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT,FOIL,CURL)
                    and abs(mat[0][2])+abs(mat[1][2])<1e-6*mat[2][2]
                    and sealed(m))
             key=(m,front)
@@ -515,6 +515,7 @@ def export(name,verify=False):
 # inspectable; the runtime adds wind propagation and per-vertex falloff.
 SCARF,EYE,BAG,TREE,PETAL,STEAM,BUBBLE,CHILLI,LANTERN,PENNANT,BOAT,LASH,BROTH,RIPPLE=range(1,15)
 SWELL,REFLECTION,SAILER,TRAIL=range(15,19)
+FOIL,CURL=19,20
 def keyframes():
     for sc in bpy.data.scenes:
         anchors={}
@@ -527,13 +528,20 @@ def keyframes():
             if key not in anchors:
                 role=['','Silk','Eyelid','Swing','Branch','Petal','Steam','Bubble',
                       'Chilli','Lantern','Flags','Sail','Lash','Soup','Wake',
-                      'Lake','Shore mirror','Erhai sail','Sail mirror'][k]
+                      'Lake','Shore mirror','Erhai sail','Sail mirror','Foil','Curl'][k]
                 ctrl=bpy.data.objects.new('Wind • '+role,None)
                 ctrl['hinge']=k;ctrl.empty_display_size=.13
                 ob.users_collection[0].objects.link(ctrl)
                 anchors[key]=ctrl
                 phase=(x*.679+y*.371)%tau
-                for j in (range(241) if k in (EYE,LASH) else range(0,241,5)):
+                keys=range(241) if k in (EYE,LASH) else range(0,241,5)
+                if k in (FOIL,CURL):
+                    # Key both off-camera ends on consecutive frames. Never
+                    # interpolate a streamer back up through the stage.
+                    speed=(2 if k==CURL else 1)*864/240
+                    wraps={j for j in range(1,241) if (y+72+j*speed)%864<speed}
+                    keys=sorted(set(keys)|wraps|{f-1 for f in wraps})
+                for j in keys:
                     t=tau*j/240;f=1+j
                     if k in (EYE,LASH):
                         d=min(abs(j-b) for b in (49,135,146,214))
@@ -549,6 +557,14 @@ def keyframes():
                         if k==PETAL:
                             ctrl.location=point+V((.5*sin(t),1.24*(cos(t)-1),0))
                             ctrl.keyframe_insert(data_path='location',frame=f)
+                    elif k in (FOIL,CURL):
+                        # Wrap off camera; the ribbon is always modelled on both sides.
+                        rise=(y+72+j*speed)%864-72
+                        drift=(43 if k==CURL else 29)*(sin(3*t+phase)-sin(phase))
+                        ctrl.location=point+V((drift*UNIT,(y-rise)*UNIT,0))
+                        ctrl.rotation_euler=(.51*sin(4*t),3*t,.85*sin(3*t))
+                        for field in ('location','rotation_euler'):
+                            ctrl.keyframe_insert(data_path=field,frame=f)
                     elif k in (SWELL,REFLECTION,SAILER,TRAIL):
                         # The moving mirror and hull share the waterline pivot.
                         # A short seamless excursion for scrubbing the Blender timeline.

@@ -30,9 +30,13 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   let serial=0;
   paper.layer=()=>{
    const list=layer(),id=serial++,strings=[];
-   const {text,clearRect}=list.ctx,draw=list.draw;
+   const {text,clearRect,insert}=list.ctx,draw=list.draw;
    list.ctx.clearRect=(...a)=>{strings.length=0;if(id===1)menuUploads++;clearRect(...a)};
    list.ctx.text=(...a)=>{strings.push(String(a[2]));text(...a)};
+   list.ctx.insert=layer=>{
+    if(layer.label)strings.push(layer.label);
+    insert(layer)
+   };
    list.draw=(...a)=>{for(const s of strings)labels.add(s);draw(...a)};
    return list
   };
@@ -187,7 +191,22 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
     assert.deepEqual(actions().slice(2),[['guard',true],['parry',false]]);
    }
    socket.receive({type:'score',scores:[2,0],done:true,forfeit:true});advance(3);
-   seen('重新匹配');press(769,475,'排位赛')
+   seen('重新匹配');press(769,475,'排位赛');
+   // A real finish (as seat 2) uses the living podium instead of the
+   // compact forfeit screen. The plate updates, not the entire menu.
+   press(1030,270,'开始匹配');press(1008,633,'取消匹配');socket.open();
+   socket.receive({type:'round',seat:1,skins:[1,0],scores:[1,1],round:3,seed:8,duration:60,...rules});
+   socket.receive({type:'go'});advance(3);
+   socket.receive({type:'sync',state:{p:[{hp:0},{hp:22,sore:-1,best:4}],winner:1,reason:'击倒'}});
+   socket.receive({type:'score',scores:[1,2],done:true});advance(28);seen('K.O.');
+   advance(55);seen('胜利');seen('2 : 1');seen('最高连击  4');seen('正在结算积分…');
+   socket.receive({type:'rating',me:{tier:'白银',points:140,wins:8,losses:2}});
+   advance();seen('白银  140 分  ·  8 胜 2 负');
+   const cached=menuUploads,frames=draws;
+   advance(61);seen('胜利');seen('重新匹配');
+   assert(draws-frames>=58,'result animation stalled');
+   assert.equal(menuUploads,cached,'celebration must reuse the result UI');
+   press(145,664,'排位赛')
   }
   press(440,355,'选择出战角色');press(1032,361,'青头菌  ·  翠旋破风拳');press(852,579,'50 金币解锁');
   press(69,56,'选择出战角色');press(852,361,'前往商店');press(852,579,'40 金币解锁');
@@ -221,6 +240,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   press(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
   for(let i=1;i<=6;i++)press(475,285,'加入');
   press(805,590,'准备');press(1000,630,'开始对战');press(1000,630,'好友对决');
+  advance(20);seen('胜利');
   press(145,664,'好友房');press(1000,496,'创建房间');press(915,395,'等待好友加入');
   press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
   }
@@ -266,8 +286,8 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   advance(11);seen('处决');seen('弹反！');
   if(!bad){touch('Move',937,511);touch('End',937,511)}
   assert.equal(pulses,1);advance(62);seen('处决');tap(937,585);advance(22);
-  assert(!labels.has('旋踢处决  −18'));advance(6);
-  seen('旋踢处决  −18');advance(44);assert.equal(pulses,1);
+  assert(!labels.has('旋踢处决')&&!labels.has('−18'));advance(6);
+  seen('旋踢处决');seen('−18');advance(44);assert.equal(pulses,1);
   tap(640,69);advance();seen('木桩');
   touch('Start',937,585);advance(12);seen('破');tap(1179,592);touch('End',937,585);
   advance(24);assert([...labels].some(v=>v.startsWith('破防拳')));
@@ -297,7 +317,9 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');
  assert.equal(screens,0);assert.equal(files.filter(n=>n==='Drum.glb').length,host==='wx'?1:0);
- assert.equal(files.filter(n=>n!=='Drum.glb'&&n!=='Finery.bin').length,wxMode?35:0);
+ assert.equal(files.filter(n=>!['Drum.glb','Finery.bin','Strike.bin','Jubilee.bin'].includes(n)).length,wxMode?35:0);
+ assert.equal(files.filter(n=>n==='Strike.bin').length,wxMode?1:0,'combat lettering loaded once on demand');
+ assert.equal(files.filter(n=>n==='Jubilee.bin').length,mobileRank||host==='tt'?1:0,'streamers only for a win');
  assert.equal(files.filter(n=>n==='Finery.bin').length,wxMode?1:0,'costumes load once on first use, even across context restore');
   for(const name of ['ChargeRing.bin','Boiling.bin','Gale.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
  tap(640,387);advance();seen('持防');
