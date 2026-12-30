@@ -8,8 +8,8 @@ from mathutils import Vector, Quaternion
 
 root = Path(__file__).resolve().parents[1]
 bpy.ops.wm.read_factory_settings(use_empty=True)
-gold, light, dark = 'e89a39', 'ffda77', '622126'
-jade, mint, red, cream = '007779', '43d8be', 'dc3020', 'ffedb6'
+gold, light, dark = 'cb7227', 'ffdc86', '31131e'
+jade, mint, red, cream = '056866', '4cd8b3', 'ca2119', 'ffe2b5'
 parts = []
 
 # Design in game coordinates: X right, Y up, Z towards viewer.
@@ -73,7 +73,16 @@ for r,w,z,col in [(.92,.091,-.10,gold),(.93,.077,.088,red),(.911,.068,.176,light
                   (.813,.098,.226,dark),(.814,.08,.26,red),(.72,.035,.32,gold),
                   (.667,.043,.341,jade),(.613,.017,.367,light)]:
     ring(r,w,z,col)
-ball('Skin',(0,0,.285),(.703,.703,.102),'ad191d',n=48)
+ball('Skin',(0,0,.285),(.703,.703,.102),'98131b',n=48)
+# A cast black lip, small grouped incisions and inlaid radial hammers.
+ring(.629,.012,.384,dark)
+ring(.772,.019,.322,dark)
+for j in range(8):
+    for k in range(3):
+        a=pi*(j*.25+.058+.015*k)
+        r=.574-.014*k
+        rod('Chisel',(.521*cos(a),.521*sin(a),.358),
+            (r*cos(a+.08),r*sin(a+.08),.351),.009,dark,.0013)
 for i in range(24):
     t=i*pi/12
     r=.816

@@ -19,12 +19,22 @@ def spar(x0,y0,x1,y1,z,h,c=REDWOOD,d=12,b=1.4):
 
 def leafball():
     p=Patch();rng=Random(72)
-    p.jewel(0,1,-2,22,14,6,'58813d',10)
-    for i in range(27):
+    p.jewel(0,1,-2,22,14,6,'254532',10)
+    # Two folded flanks and a low, dark perimeter instead of jewels.
+    # Catch the sky on the lifted side of each blade, like a knife cut.
+    for i in range(24):
         a=rng.uniform(-pi,pi);r=rng.uniform(.15,1)
-        x,y,z=r*21*cos(a),r*13*sin(a),(1-r)*4+2
-        shade=mix('d2df4c','446221',max(0,min(1,.47+y*.041+rng.uniform(-.23,.23))))
-        p.jewel(x,y,z,rng.uniform(3.3,6.2),rng.uniform(2.4,4.6),3.3,shade,6,a)
+        x,y,z=r*21*cos(a),r*13*sin(a),(1-r)*5+2
+        u,v=cos(a),sin(a)
+        shade=mix('b2cb54','25493b',max(0,min(1,.40+y*.038+rng.uniform(-.23,.23))))
+        w,h=rng.uniform(4.3,7.7),rng.uniform(2.65,4.49)
+        k=len(p.v)
+        for s,t,d,light in [(-1,0,0,.41),(-.29,-.95,.5,.58),(.45,-.82,.7,.78),
+                            (1.1,0,1.1,.89),(.46,.91,.34,.52),(-.29,.83,.31,.48),
+                            (.11,-.13,3.24,1.32)]:
+            p.v.append((x+s*w*u-t*h*v,y+s*w*v+t*h*u,z+d))
+            p.c.append(dim(shade,light))
+        p.f.extend((k+6,k+j,k+(j-1)%6) for j in range(6))
     return p.finish('Azalea • Leaves')
 
 def floret(large=True):
@@ -33,9 +43,9 @@ def floret(large=True):
         a=j*tau/5-.34;u=cos(a);v=sin(a)
         k=len(p.v)
         # Five folded, notched petals and a star-shaped golden heart.
-        for x,y,z,c in [(1,0,0,'ed376a'),(4,-3.1,1.4,'ff8eb1'),(8.6,-3.2,2.1,'ffbed0'),
-                        (9.4,-1.2,2.5,'ffe7f0'),(8.45,0,2,'ffb8cc'),(9.8,1.8,2.3,'ffdfeb'),
-                        (7,3.6,2.3,'ffbcbe'),(3.7,2.7,1.8,'ff87a7'),(5.6,0,3.3,'ffafc6')]:
+        for x,y,z,c in [(1,0,0,'9d1d39'),(4,-3.1,1.4,'d95d77'),(8.6,-3.2,2.1,'ed9494'),
+                        (9.4,-1.2,2.5,'ffd4c9'),(8.45,0,2,'f5959a'),(9.8,1.8,2.3,'ffb9b8'),
+                        (7,3.6,2.3,'db7385'),(3.7,2.7,1.8,'b2395a'),(5.6,0,3.3,'ffc8c0')]:
             p.v.append((x*u-y*v,x*v+y*u,z));p.c.append(c)
         p.f.extend((k+8,k+i,k+(i-1)%8) for i in range(8))
         p.f.append(tuple(range(k,k+8)))
@@ -43,7 +53,20 @@ def floret(large=True):
     p.jewel(0,0,1.9,1.8,1.8,1.6,'ffaf14',6)
     return p.finish('Sakura • Blossom')
 
+def bud():
+    # A relief, not a billboard. At shrub scale the whole flower measures
+    # 5–10 px. Replace 46 triangles and hidden backs with 15 lit facets.
+    p=Patch()
+    for j in range(5):
+        a=j*tau/5-.34;u=cos(a);v=sin(a);k=len(p.v)
+        for x,y,z,tint in [(0,0,3,'ffca76'),(5,-4.5,.6,'b4274d'),(9,-2,2,'ffa394'),
+                           (8.3,2.8,2.5,'ffcfbf'),(4.1,4.3,1,'d34263')]:
+            p.v.append((x*u-y*v,x*v+y*u,z));p.c.append(tint)
+        p.f.extend((k,k+t+1,k+t) for t in range(1,4))
+    return p.finish('Azalea • Five petals')
+
 def flower(x,y,z,k,angle=0,c='ffffff',thin=1):
+    if k<.58:return template('bud',bud,'Azalea • Small flower',x,y,z,k,k*thin,k,angle,c)
     # Drop individual subpixel stamens on small flowers, not the golden
     # centre or the outline of any of the five folded petals.
     large=k>=1.28
@@ -91,7 +114,7 @@ def flowering_branch(x,y,z,k=1,side=1,night=False,seed=28):
                     oval(X+8,Y-2,w+19,8,3.3,2,'a3aa42',MATTE,8,rng.uniform(-40,40),name='Sakura • Leaf')
         for i in range(58):
             u=rng.uniform(9,397);v=rng.uniform(-11,45)
-            flower(u,v,rng.uniform(-10,25),rng.uniform(1,2.04),rng.uniform(-47,90),rng.choice(['ff758d','ffdaeb','ffb1ac']))
+            flower(u,v,rng.uniform(-10,25),rng.uniform(1,2.04),rng.uniform(-47,90),rng.choice(['dd647a','ffdaeb','ffb1ac']))
         # Deep-pink blooms on the shaded side of the same moving limbs.
         # Front blossoms overlap these so the sky peeks through in small gaps.
         for u,v in [(26,63),(101,55),(194,47),(298,36),(393,24),(449,13),(486,3)]:

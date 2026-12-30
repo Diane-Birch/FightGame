@@ -1,4 +1,4 @@
-"""Fighter maquettes and nine enamel medals. Front elevation in the original
+"""Fighter maquettes, nine medals and three enamel seals. Front elevation in the original
 1254 and 864 design grids. Edit linked pieces in Blender or rebuild:
   blender -b --factory-startup --python-exit-code 2 -P tools/cabinet.py
   blender -b models/Cabinet.blend -P tools/cabinet.py -- --export
@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from studio_mesh import *
+from engrave import nib, glove_marks, crown_marks, flurry
 
 POSES=[(16,11,606,580),(677,2,556,586),(15,599,594,618),(677,600,558,615)]
 MEDALS=[(20,28,395,380),(420,50,412,317),(861,60,340,335),
@@ -31,12 +32,22 @@ def shoe(x,y,w,h,t):
         ring(0,17,1,71.5,80.6,2.25,'b76b42',GLAZE,32,pitch=84,seg=6,name='Welt • Piping')
         ring(0,21,1,71.3,80.1,1.25,'3e1610',SILK,32,pitch=84,seg=6,name='Outsole • Crease')
         halo(-24,-14,77,25,15,'eea76930',-24)
+        def toe(u,v,dz):
+            a=(v+31)/28
+            r,d=45+22*a,47+24*a
+            if a>1:r,d=67+2*(a-1),71+8*(a-1)
+            return (u,v,d*sqrt(max(.002,1-(u/r)**2))+2.6+dz)
+        engraving('Etch • Boot',toe,flurry(-32,5,4,11,-18)+flurry(19,4,3,9,-9),'210f1b','8e5131')
+        for j in range(11):
+            a=.33+j*.245
+            tube([(71.7*cos(a+t),23,81*sin(a+t)) for t in (0,.058,.119)],
+                 .91,'e19e54',GOLD,5,name='Welt • Stitch')
 
 def dressband(x,y,rx,rz,h,tilt,bow,c,f=VELVET,rolls=2,z=0):
     # Woven band follows the elliptical cross section all the way around the back.
     rows=[]
     for a in range(rolls):
-        for k,r,co in [(0,-.3,.82),(.12,1,1),(.36,2.4,1.05),(.7,2,.94),(.96,.3,.81)]:
+        for k,r,co in [(0,-.6,.35),(.16,1,.78),(.36,2.4,1.05),(.7,2,.86),(.96,.2,.42)]:
             rows.append(((a+k)/rolls,r,dim(c,co)))
     rows.append((1,-4,dim(c,.61)))
     vs=[];fs=[];cols=[];n=44
@@ -53,39 +64,82 @@ def dressband(x,y,rx,rz,h,tilt,bow,c,f=VELVET,rolls=2,z=0):
         last=line
     closed(fs,last,first)
     put(mesh('Bias cut • Wrapped cloth',vs,fs,cols),'ffffff',f)
+    # Variable-pressure channels run along the actual bias of the weave.
+    for j in range(1,rolls):
+        pts=[]
+        u=j/rolls
+        for k in range(27):
+            a=.12+(pi-.24)*k/26
+            pts.append((x+(rx+3)*cos(a),y+tilt*cos(a)+bow*sin(a)+h*(u-.5)+1.8*sin(4*a+6*u),
+                        z+(rz+3)*sin(a)))
+        tube(pts,[.38+1.29*max(0,sin(pi*k/26))**.8 for k in range(27)],'270f1c',FLAT,5,name='Sash • Ink fold')
+
+def engraving(name,surface,marks,shade='281018',edge='a76348'):
+    v,f,c=nib(surface,marks,shade,edge)
+    put(mesh(name,v,f,c),'ffffff',FLAT)
 
 def body(rows):
     # Rim spill from the cap, warm bounce at the belt and a recessed foot.
     loft([(y,rx,d,0,x,col) for y,x,rx,d,col in rows],'ffffff',MATTE,44,'Stem • Vanilla')
+    # Short hatching fans following each actual stem's changing cross section.
+    def local(u,y,dz):
+        i=next(i for i,row in enumerate(rows) if y<=row[0])
+        a,b=rows[i-1],rows[i];t=(y-a[0])/(b[0]-a[0])
+        x,w,d=[a[k]+t*(b[k]-a[k]) for k in (1,2,3)]
+        return (x+w*u/140,y,d*sqrt(max(.001,1-(u/140)**2))+.72+dz)
+    y=rows[-1][0]
+    marks=flurry(-114,y-72,6,14,16,4)+flurry(90,y-46,4,15,-16)
+    marks+=flurry(-48,y-26,4,12,12,4)+[(18,y-15,21,-6,.85,.6)]
+    if rows[0][0]==182:
+        marks+=flurry(-96,297,6,22,-23,5)+flurry(-71,298,3,9,-12)
+        marks+=flurry(-49,394,4,15,-11,4)+flurry(107,354,3,9,-14)
+    engraving('Etch • Stem',local,marks,'432027','995731')
 
 def porcini(x,y,rot,s,spots):
     # Sculpted rolled underside and a second ring of tiny gills. Orient each
     # ivory scale on the actual dome (normal = gradient of its local ellipsoid).
     rows=[(-168,6,4,'ffc39a'),(-165,39,33,'ff965c'),(-157,73,60,'f97436'),
           (-141,109,89,'de5728'),(-121,140,110,'c5441b'),(-96,167,134,'ad3616'),
-          (-69,188,150,'9e3013'),(-38,202,169,'a73213'),(-12,209,180,'bb4c1e'),
-          (4,210,181,'e66d2d'),(16,206,179,'f48f44'),(26,195,174,'ffaf65'),
-          (32,169,162,'ee9755'),(38,130,133,'d88547'),(41,75,73,'995225'),(43,16,16,'723018')]
+          (-69,188,150,'b24117'),(-38,202,169,'b14014'),(-12,209,180,'c35b22'),
+          (-4,210,180,'dd702b'),(1,209,179,'9f4215'),(3,208,178,'441911'),
+          (5,206,176,'261112'),(15,197,171,'602516'),(24,178,164,'72351e'),
+          (32,149,153,'613022'),(38,117,128,'4f231a'),(41,75,73,'371814'),(43,16,16,'261016')]
     with group('01 • Porcini / Glazed scales',x,y,14,s,turn=rot):
         loft([(a,b,c,0,0,d) for a,b,c,d in rows],'ffffff',RIND,60,'Porcini • Crown',cached='Red crown')
-        for i in range(19):
-            a=.2+i*(pi-.4)/18
-            oval(159*cos(a),33,152*sin(a),7.5,1.6,5,'bd7640',MATTE,8,0,name='Gills')
+        # Fan of lamellae under a rolled overhang. Each triangular channel
+        # recedes towards the real stem; the front edge carries a copper lip.
+        rails=[]
+        for j,(level,r,d,_) in enumerate(rows[10:16]):
+            rail=[]
+            for i in range(105):
+                t=pi*i/104
+                rib=(i%2)*sin(pi*j/5)
+                col=('201013','ad6940' if i%6==1 else '884729')[i%2]
+                rail.append((r*cos(t),level,(d+rib*3+1.2)*sin(t),col))
+            rails.append(rail)
+        band(rails,FLAT,'Porcini • Radial gills')
+        tube([(209*cos(pi*i/44),2,180*sin(pi*i/44)) for i in range(45)],2.1,
+             '291014',MATTE,6,name='Porcini • Inked lip')
         def sample(y):
             for i,(v,r,d,_) in enumerate(rows):
                 if y<=v and i:
                     py,pr,pd,_=rows[i-1];t=(y-py)/(v-py)
                     return pr+(r-pr)*t,pd+(d-pd)*t
             return 1,1
+        def rind(u,v,dz):
+            r,d=sample(v)
+            return (u,v,d*sqrt(max(.01,1-(u/r)**2))+.69+dz)
+        engraving('Etch • Bolete',rind,crown_marks(),'361319','9a431b')
         for u,v,w,h,a in spots:
+            w*=1.14;h*=1.08
             t=radians(-rot)
             X=((u-x)*cos(t)-(v-y)*sin(t))/s;Y=((u-x)*sin(t)+(v-y)*cos(t))/s
             R,D=sample(Y)
             Z=D*sqrt(max(.015,1-(X/R)**2))
             # The scale's back penetrates the rind; the cap remains a closed volume.
             yaw=max(-62,min(62,X/R*56));pitch=max(-8,min(65,-Y*.39))
-            oval(X,Y+1.8,Z+.3,1.05*w/s,1.11*h/s,4.3,'ab441c',SILK,14,a-rot,pitch=pitch*.65,yaw=yaw*.58,name='Scale • Crease')
-            oval(X,Y,Z+2,w/s,h/s,5.1,'ffedcf',CERAMIC,18,a-rot,pitch=pitch*.65,yaw=yaw*.58,name='Ivory scale')
+            oval(X-1,Y+1.9,Z+.9,1.14*w/s,1.25*h/s,5,'311018',SILK,14,a-rot,pitch=pitch*.65,yaw=yaw*.58,name='Scale • Crease')
+            oval(X,Y,Z+2.8,w/s,h/s,6.25,'ffecd4',CERAMIC,18,a-rot,pitch=pitch*.65,yaw=yaw*.58,name='Ivory scale')
 
 def morel():
     # Hand-placed junctions, shared between adjoining alveoli. Each crater
@@ -132,8 +186,8 @@ def morel():
                 for t in (0,.25,.5,.75,1):
                     corners.append(a.lerp(q,t).lerp(q.lerp(b,t),t))
             levels=[(1.225,-4,'e48404'),(1.055,1,'fab116'),(.956,4.2,'ffc627'),(.889,4.8,'ffc32e'),
-                    (.82,1.4,'fa9a01'),(.735,-6.2,'e47801'),(.554,-18,'b04302'),
-                    (.34,-28,'842908'),(.125,-33,'5a1b0b')]
+                    (.82,1.4,'cd6305'),(.735,-8.2,'9b4007'),(.554,-18,'b04302'),
+                    (.34,-29,'6f210e'),(.125,-36,'371017')]
             for i,(k,dz,col) in enumerate(levels):
                 row=[]
                 for q in corners:
@@ -160,14 +214,21 @@ def glove(x,y,z,w,h,c,side,turn=0,stitch=True,cuff=True):
                 ring(0,17,0,43.5,42,1.9,dim(c,.92),DYE,24,pitch=90,seg=6)
             oval(0,18,-16,64,50,55,dim(c,.81),DYE,28,name='Leather • Padded wrist')
         oval(0,0,0,66,61,63,c,DYE,36,name='Leather • Knuckles')
-        oval(51*side,12,13,21,31,33,dim(c,.90),DYE,24,side*16,name='Leather • Thumb')
+        oval(53*side,8,23,22,33,32,dim(c,.86),DYE,24,side*16,name='Leather • Thumb')
+        def hide(u,v,dz):
+            return (u,v,63*sqrt(max(.001,1-(u/66)**2-(v/61)**2))+.64+dz)
+        engraving('Etch • Full grain',hide,glove_marks(),'260f19','5a2521')
+        # The thumb presses in at the edge of the mitt, with radiating pleats.
+        tube([hide(side*(35+abs(j)**2*.44),j*4+3,.26) for j in range(-5,6)],
+             [.22,.58,.88,1,1.52,1.67,1.72,1.33,.88,.53,.2],'361422',MATTE,6,name='Palm • Thumb crease')
         for j in ([-.78,-.39,0,.39,.78] if stitch else []):
             line=[]
             for k in range(4):
                 a=j+.06*k
                 u=58*sin(a);v=42.5-19*sin(a)**2
                 line.append((u,v,63*sqrt(max(0,1-(u/66)**2-(v/61)**2))+1.75))
-            tube(line,1.57,'ffc722',GOLD,6,tips=True,name='Flax • Seam')
+            tube([(a,b,d-1.56) for a,b,d in line],2.64,'250f19',FLAT,6,tips=True,name='Flax • Channel')
+            tube([(a,b,d+.43) for a,b,d in line],1.77,'ffca3c',GOLD,6,tips=True,name='Flax • Seam')
         # Arced pale reflection, narrower contact seam.
         if stitch:
             tube([(60*sin(t),52-22*sin(t)**2,63*sqrt(max(0,1-(60*sin(t)/66)**2-((52-22*sin(t)**2)/61)**2))+.24)
@@ -291,26 +352,26 @@ def bolete():
     with group('Flying headband',225,256,-47,motion=(SCARF,0,0)):scarf_end(True)
     tube([(440,351,-1),(498,370,7),(531,324,20)],(48,47,40),TAN,MATTE,20)
     oval(494,361,13,42,43,44,TAN,MATTE,20)
-    glove(549,311,61,58,58,'e40813',-1,36)
+    glove(552,312,69,62,59,'ce1519',-1,29)
     body([(182,354,104,83,'b06538'),(211,352,119,103,'a75833'),(240,354,120,108,'c77749'),
           (264,355,122,111,'e99c69'),(281,354,124,113,'ffdbb7'),(319,354,128,116,'ffdfc0'),
           (369,354,133,118,'ffe1c3'),(395,353,142,119,'fcbd94'),(425,353,150,120,'df9b72'),
           (446,353,153,122,'ffdbb1'),(471,353,146,114,TAN),(495,352,128,104,'fdc499'),
           (519,350,97,82,'f2ac84'),(533,350,59,52,'e49169'),(538,350,14,12,'d78c61')])
-    dressband(352,401,148,128,40,-16,26,'cd0115')
-    dressband(353,236,127,123,31,-19,7,'bc0010')
+    dressband(352,401,148,128,40,-16,26,'ae0a14')
+    dressband(353,236,127,123,31,-19,7,'950b14')
     tie(386,430);clasp(389,430,161,27,True)
     eye(366,300,13.7,15.5);eye(456,287,9.4,14.5,130,-9)
     blush(339,327,31,23);blush(471,308,15,19)
     darkstroke([(347,266),(357,267),(376,275),(383,276)],7.25)
     darkstroke([(442,268),(448,262),(453,256),(459,250)],6.25)
     mouth(418,321,135,46,31,-6)
-    porcini(342,190,-8.4,1,[(150,186,4.5,11,11),(182,160,9,12,28),(201,111,9,6,-41),
-        (251,69,13,5,-33),(282,96,12,9,-25),(265,126,9,7,-30),(284,155,13,10,-24),
-        (279,188,10,8,-4),(309,46,12,5,-11),(382,39,12,4.5,7),(374,77,15,9,0),
-        (405,114,14,10,7),(402,163,15,12,-6),(460,63,12,6,29),(504,105,8,11,-42),(510,147,8,9,-18)])
+    porcini(342,188,-8.4,1.023,[(150,186,4.5,11,11),(182,160,9,12,28),(201,111,9,6,-41),
+        (251,69,13,5,-33),(282,96,12,9,-25),(247,135,9,7,-30),(284,155,13,10,-24),
+        (349,148,9,6,-4),(309,46,12,5,-11),(382,39,12,4.5,7),(374,77,15,9,0),
+        (405,114,14,10,7),(405,148,13,10,-6),(460,63,12,6,29),(504,105,8,11,-42),(510,147,8,9,-18)])
     oval(225,380,69,60,58,64,TAN,MATTE,24)
-    glove(254,365,148,71,65,'ee0814',1,21)
+    glove(245,365,158,82,76,'c6141b',1,12)
 
 def morel_hero():
     shoe(806,524,63,85,-5);shoe(1022,536,68,89,4)
@@ -333,7 +394,7 @@ def morel_hero():
     mouth(877,361,131,37,21,6)
     morel()
     oval(1013,410,86,43,47,44,TAN,MATTE,18)
-    glove(1006,368,157,62,59,'04797d',-1,-9)
+    glove(1010,368,159,71,66,'04797d',-1,-10)
 
 def morel_win():
     shoe(785,1148,71,92,-2);shoe(1015,1155,71,94,2)

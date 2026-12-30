@@ -297,7 +297,8 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  advance(30);assert.equal(draws,stopped);
  handlers.webglcontextrestored();advance();seen('继续游戏');
  assert.equal(screens,0);assert.equal(files.filter(n=>n==='Drum.glb').length,host==='wx'?1:0);
- assert.equal(files.filter(n=>n!=='Drum.glb').length,wxMode?35:0);
+ assert.equal(files.filter(n=>n!=='Drum.glb'&&n!=='Finery.bin').length,wxMode?35:0);
+ assert.equal(files.filter(n=>n==='Finery.bin').length,wxMode?1:0,'costumes load once on first use, even across context restore');
   for(const name of ['ChargeRing.bin','Boiling.bin','Gale.bin'])assert.equal(files.filter(n=>n===name).length,wxMode?1:0);
  tap(640,387);advance();seen('持防');
  if(wxMode)handlers.Hide();else{ctx.document.hidden=true;handlers.visibilitychange()}

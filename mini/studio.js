@@ -2,48 +2,128 @@
 // Orthographic art passes. A library contains editable Blender meshes once,
 // then placements referencing them. Expand only the requested model into
 // indexed WebGL batches. Never manufacture a framebuffer or a sprite sheet.
-module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet','Terraces','Views','Jade']){
- const gear=require('./gear.js');
- const catalog=new Map(),cameras=new Map();
- function read(file){
-  const raw=assetBytes(file+'.bin'),view=new DataView(raw);
-  let off=4;
-  const u8=()=>view.getUint8(off++),u16=()=>view.getUint16((off+=2)-2,true);
-  const u32=()=>view.getUint32((off+=4)-4,true),num=()=>view.getFloat32((off+=4)-4,true);
-  const floats=n=>Array.from({length:n},num);
-  function name(){
-   let s='';
-   for(let n=u8();n;n--)s+=String.fromCharCode(u8());
-   return s
-  }
-  if(view.getUint32(0)===0x43414d31){
-   while(off<raw.byteLength)cameras.set(name(),floats(12));
-   return
-  }
-  if(view.getUint32(0)!==0x4f424a32)throw Error(file+' format');
-  const n=u16(),models=u16(),meshes=[];
-  for(let i=0;i<n;i++){
-   const vertices=u16(),count=u32(),stride=u8()?9:13,origin=floats(3),step=floats(3);
-   const start=off,indices=start+vertices*stride;
-   meshes.push({view,vertices,count,stride,origin,step,start,indices});
-   off=indices+count*(vertices<=256?1:2)
-  }
-  for(let i=0;i<models;i++){
-   const id=name(),frame=floats(4),length=u16(),start=off;
-   off+=length*64;
-   catalog.set(id,{frame,load(){
-    off=start;
-    const parts=[];
-    for(let j=0;j<length;j++){
-     const mesh=meshes[u16()],finish=u8(),motion=u8(),color=[u8(),u8(),u8(),u8()],m=floats(12);
-     parts.push({mesh,finish,color,m,motion,px:num(),py:num()})
-    }
-    return parts
-   }})
-  }
-  if(off!==raw.byteLength)throw Error(file+' length')
+function read(file,raw,catalog,cameras){
+ const view=new DataView(raw);
+ let off=4;
+ const u8=()=>view.getUint8(off++),u16=()=>view.getUint16((off+=2)-2,true);
+ const u32=()=>view.getUint32((off+=4)-4,true),num=()=>view.getFloat32((off+=4)-4,true);
+ const floats=n=>Array.from({length:n},num);
+ function name(){
+  let s='';
+  for(let n=u8();n;n--)s+=String.fromCharCode(u8());
+  return s
  }
- for(const file of libraries)read(file);
+ if(view.getUint32(0)===0x43414d31){
+  while(off<raw.byteLength)cameras.set(name(),floats(12));
+  return
+ }
+ if(view.getUint32(0)!==0x4f424a32)throw Error(file+' format');
+ const n=u16(),models=u16(),meshes=[];
+ for(let i=0;i<n;i++){
+  const vertices=u16(),count=u32(),stride=u8()?9:13,origin=floats(3),step=floats(3);
+  const start=off,indices=start+vertices*stride;
+  meshes.push({view,vertices,count,stride,origin,step,start,indices});
+  off=indices+count*(vertices<=256?1:2)
+ }
+ for(let i=0;i<models;i++){
+  const id=name(),frame=floats(4),length=u16(),start=off;
+  off+=length*64;
+  catalog.set(id,{frame,load(){
+   off=start;
+   const parts=[];
+   for(let j=0;j<length;j++){
+    const mesh=meshes[u16()],finish=u8(),motion=u8(),color=[u8(),u8(),u8(),u8()],m=floats(12);
+    parts.push({mesh,finish,color,m,motion,px:num(),py:num()})
+   }
+   return parts
+  }})
+ }
+ if(off!==raw.byteLength)throw Error(file+' length')
+}
+
+// One projection and normal transform for camera props, GLB parts and wearables.
+function place(part,pos,bytes,ix,base,io,bounds){
+ const {mesh,finish,color,m,motion,px,py}=part;
+ const phase=Math.round(1024*((px*.679+py*.371)%6.283185));
+ const {view:v,origin:o,step:s,vertices:n,stride,signed,xyz,nor,rgb,idx}=mesh;
+ // Inverse transpose (also correct for reflected and stretched instances).
+ const [a,b,c,d,e,f,g,h,l,r,t,u]=m;
+ const ax=f*t-g*r,ay=g*l-e*t,az=e*r-f*l,bx=c*r-b*t,by=a*t-c*l,bz=b*l-a*r;
+ const cx=b*g-c*f,cy=c*e-a*g,cz=a*f-b*e,flip=a*ax+b*ay+c*az<0?-127:127;
+ for(let i=0,p=mesh.start;i<n;i++,p+=stride){
+  const at=(base+i)*7,q=at*4;
+  let x,y,z,nx,ny,nz;
+  if(xyz){
+   x=xyz[3*i];y=xyz[3*i+1];z=xyz[3*i+2];nx=nor[3*i];ny=nor[3*i+1];nz=nor[3*i+2];
+   for(let j=0;j<3;j++)bytes[q+16+j]=Math.round(255*(rgb[4*i+j]/65535)**(1/2.2));
+   bytes[q+19]=255
+  }else{
+   x=o[0]+(signed?v.getInt16(p,true):v.getUint16(p,true))*s[0];
+   y=o[1]+(signed?v.getInt16(p+2,true):v.getUint16(p+2,true))*s[1];
+   z=o[2]+(signed?v.getInt16(p+4,true):v.getUint16(p+4,true))*s[2];
+   nx=v.getInt8(p+6);ny=v.getInt8(p+7);nz=v.getInt8(p+8);
+   for(let j=0;j<4;j++)bytes[q+16+j]=stride===9||signed&&j===3?color[j]:Math.round(v.getUint8(p+9+j)*color[j]/255)
+  }
+  pos[at]=a*x+b*y+c*z+d;pos[at+1]=e*x+f*y+g*z+h;pos[at+2]=l*x+r*y+t*z+u;
+  if(bounds){bounds[0]=Math.min(bounds[0],pos[at+2]);bounds[1]=Math.max(bounds[1],pos[at+2])}
+  const X=ax*nx+ay*ny+az*nz,Y=bx*nx+by*ny+bz*nz,Z=cx*nx+cy*ny+cz*nz;
+  const inv=flip/(Math.sqrt(X*X+Y*Y+Z*Z)||1);
+  bytes[q+12]=Math.round(X*inv);bytes[q+13]=Math.round(Y*inv);bytes[q+14]=Math.round(Z*inv);
+  bytes[q+15]=finish&127;
+  if(motion){
+   const hinge=bounds[2],h=at*2+10;hinge[h]=Math.round((pos[at]-px)*16);hinge[h+1]=Math.round((pos[at+1]-py)*16);
+   hinge[h+2]=motion;hinge[h+3]=phase
+  }
+ }
+ for(let i=0;i<mesh.count;i++){
+  ix[io++]=base+(idx?idx[i]:n<=256&&!signed?v.getUint8(mesh.indices+i):v.getUint16(mesh.indices+2*i,true))
+ }
+ return io
+}
+
+// Both cameras use the same editable, fully closed Blender solids. Collapse
+// all ornaments on a socket into one mesh only when first equipped. Unlike
+// a stage there is no 2D clipping or back-face removal for this library.
+function finery(assetBytes){
+ const cache=new Map(),library=new Map();
+ return function ornament(role,look,hand=0,coat=false){
+  const key=hand?'Cuff'+hand:(coat?'Coat':'Hat')+role+look;
+  if(cache.has(key))return cache.get(key);
+  if(!library.size)read('Finery',assetBytes('Finery.bin'),library);
+  const asset=library.get(key);
+  if(!asset)throw Error('Missing accessory: '+key);
+  const [x,y,w,h]=asset.frame,parts=asset.load();
+  let vertices=0,count=0;
+  for(const {mesh} of parts){vertices+=mesh.vertices;count+=mesh.count}
+  if(!vertices||vertices>65535||w!==h)throw Error('Invalid socket '+key);
+  const buf=new ArrayBuffer(28*vertices),bytes=new Uint8Array(buf);
+  const pos=new Float32Array(buf),normal=new Int8Array(buf),idx=new Uint16Array(count);
+  let base=0,io=0;
+  for(const part of parts){
+   io=place(part,pos,bytes,idx,base,io);
+   base+=part.mesh.vertices
+  }
+  const xyz=new Float32Array(vertices*3),nor=new Float32Array(vertices*3),rgb=new Uint16Array(vertices*4);
+  const scale=4/w;
+  for(let i=0;i<vertices;i++){
+   xyz[i*3]=(pos[i*7]-x-w*.5)*scale;
+   xyz[i*3+1]=(y+h*.5-pos[i*7+1])*scale;
+   xyz[i*3+2]=pos[i*7+2]*scale;
+   for(let j=0;j<3;j++){
+    nor[i*3+j]=normal[i*28+12+j]/(j===1?-127:127);
+    rgb[i*4+j]=Math.round(65535*(bytes[i*28+16+j]/255)**2.2)
+   }
+   rgb[i*4+3]=65535
+  }
+  const mesh={xyz,nor,rgb,idx,vertices,count};
+  cache.set(key,mesh);return mesh
+ }
+}
+
+module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=['Cabinet','Terraces','Views','Jade']){
+ const ink=require('./ink.js');
+ const catalog=new Map(),cameras=new Map(),scratch={};
+ for(const file of libraries)read(file,assetBytes(file+'.bin'),catalog,cameras);
  const white=[255,255,255,255];
  // Match the cameras in Feast.blend and Hotpot-v3.blend, sharing POT2/GLB
  // bytes with combat (including its small-screen triangle index sets).
@@ -77,10 +157,12 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    for(const k of node.children||[])collect(k,x,y,z)
   }
   collect(j.scenes[0].nodes[0],0,0,0);
-  rigs[role]={slots,body,cache:new Map()}
+  rigs[role]={slots,body,cache:new Map(),combinations:new Map()}
  }
  function dressed(kit,mitt,victory){
-  const {role,look,hand}=kit,{slots,body,cache}=rigs[role];
+  const {role,look,hand}=kit,{slots,body,cache,combinations}=rigs[role];
+  const combo=(mitt?200:victory?100:0)+(look>=3?look*10:0)+hand;
+  if(combinations.has(combo))return combinations.get(combo);
   const pieces=[];
   const group=(key,load)=>{
    const id=(mitt?'m':victory?'v':'b')+key;
@@ -110,14 +192,15 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   };
   group('body',()=>mitt?body.filter(p=>p.id==='GloveL Matte'):body);
   if(!mitt&&look>=3)group('cap'+look,()=>[
-   {mesh:gear.ornament(role,look),id:'Cap',finish:17},
-   {mesh:gear.ornament(role,look,0,true),id:'Torso',finish:17}
+   {mesh:ornament(role,look),id:'Cap',finish:17},
+   {mesh:ornament(role,look,0,true),id:'Torso',finish:17}
   ]);
-  if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:gear.ornament(role,0,hand),id,finish:18})));
+  if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:ornament(role,0,hand),id,finish:18})));
   // Fixed per fighter, anchored at the boots. Tallest projected tips sit
   // at y=21, -22 and -11 respectively, before the idle animation.
   const size=mitt?320:[320,348,338][role];
-  return {frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000}
+  const art={frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000};
+  combinations.set(combo,art);return art
  }
  function portrait(name,j,get,lite){
   const parts=[];
@@ -135,9 +218,11 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   if(!parts.length)throw Error('Missing camera for '+name);
   catalog.set(name,{frame:[0,0,196,196],load:()=>parts})
  }
- function build(asset){
+ function build(asset,name=''){
   const batches=[];
-  let near=-Infinity,far=Infinity;
+  const frame=name==='Dali'?asset.frame:null;
+  const pen=ink.pen(buffer,gl,/^(Gym|Dali|Inn|Stage)$/.test(name),/^(Medal|Seal)/.test(name),scratch,frame);
+  const bounds=[Infinity,-Infinity,null];
   const parts=asset.load();
   // Nearest opaque surfaces first for early depth rejection. Blend the
   // glass and soft highlights in the opposite order. Use the actual centre
@@ -157,48 +242,21 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    }
    if(!nv)throw Error('Studio batch limit');
    const data=new ArrayBuffer(28*nv),pos=new Float32Array(data),bytes=new Uint8Array(data),hinge=new Int16Array(data),ix=new Uint16Array(ni);
+   bounds[2]=hinge;
    let base=0,io=0;
    for(let k=start;k<j;k++){
-    const {mesh,finish,color,m,motion,px,py}=parts[k];
-    const phase=Math.round(1024*((px*.679+py*.371)%6.283185));
-    const {view:v,origin:o,step:s,vertices:n,stride,signed,xyz,nor,rgb,idx}=mesh;
-    // Inverse transpose (also correct for reflected and stretched instances).
-    const [a,b,c,d,e,f,g,h,l,r,t,u]=m;
-    const ax=f*t-g*r,ay=g*l-e*t,az=e*r-f*l,bx=c*r-b*t,by=a*t-c*l,bz=b*l-a*r;
-    const cx=b*g-c*f,cy=c*e-a*g,cz=a*f-b*e,flip=a*ax+b*ay+c*az<0?-127:127;
-    for(let i=0,p=mesh.start;i<n;i++,p+=stride){
-     const at=(base+i)*7,q=at*4;
-     let x,y,z,nx,ny,nz;
-     if(xyz){
-      x=xyz[3*i];y=xyz[3*i+1];z=xyz[3*i+2];nx=nor[3*i];ny=nor[3*i+1];nz=nor[3*i+2];
-      for(let j=0;j<3;j++)bytes[q+16+j]=Math.round(255*(rgb[4*i+j]/65535)**(1/2.2));
-      bytes[q+19]=255
-     }else{
-      x=o[0]+(signed?v.getInt16(p,true):v.getUint16(p,true))*s[0];
-      y=o[1]+(signed?v.getInt16(p+2,true):v.getUint16(p+2,true))*s[1];
-      z=o[2]+(signed?v.getInt16(p+4,true):v.getUint16(p+4,true))*s[2];
-      nx=v.getInt8(p+6);ny=v.getInt8(p+7);nz=v.getInt8(p+8);
-      for(let j=0;j<4;j++)bytes[q+16+j]=stride===9||signed&&j===3?color[j]:Math.round(v.getUint8(p+9+j)*color[j]/255)
-     }
-     pos[at]=a*x+b*y+c*z+d;pos[at+1]=e*x+f*y+g*z+h;pos[at+2]=l*x+r*y+t*z+u;
-     far=Math.min(far,pos[at+2]);near=Math.max(near,pos[at+2]);
-     const X=ax*nx+ay*ny+az*nz,Y=bx*nx+by*ny+bz*nz,Z=cx*nx+cy*ny+cz*nz;
-     const inv=flip/(Math.sqrt(X*X+Y*Y+Z*Z)||1);
-     bytes[q+12]=Math.round(X*inv);bytes[q+13]=Math.round(Y*inv);bytes[q+14]=Math.round(Z*inv);
-     bytes[q+15]=finish&127;
-     if(motion){
-      const h=at*2+10;hinge[h]=Math.round((pos[at]-px)*16);hinge[h+1]=Math.round((pos[at+1]-py)*16);
-      hinge[h+2]=motion;hinge[h+3]=phase
-     }
-    }
-    for(let i=0;i<mesh.count;i++){
-     ix[io++]=base+(idx?idx[i]:n<=256&&!signed?v.getUint8(mesh.indices+i):v.getUint16(mesh.indices+2*i,true))
-    }
-    base+=n
+    io=place(parts[k],pos,bytes,ix,base,io,bounds);
+    const {mesh}=parts[k];
+    pen.trace(parts[k],pos,ix,base,io-mesh.count);
+    base+=mesh.vertices
    }
-   batches.push({vb:buffer(bytes),ib:buffer(ix,gl.ELEMENT_ARRAY_BUFFER),count:ni,alpha})
+   const span=frame?ink.horizon(bytes,ix,alpha,false,frame,scratch):{count:ni};
+   if(span.count)batches.push({...span,vb:buffer(bytes),ib:buffer(ix.subarray(0,span.count),gl.ELEMENT_ARRAY_BUFFER),alpha})
   }
-  asset.batches=batches;asset.far=far;asset.depth=Math.max(1,near-far);
+  const strokes=pen.finish();
+  let last=batches.findIndex(b=>b.alpha);
+  batches.splice(last<0?batches.length:last,0,...strokes);
+  asset.batches=batches;asset.far=bounds[0];asset.depth=Math.max(1,bounds[1]-bounds[0]);
   asset.load=null
  }
 
@@ -329,7 +387,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   if(abs(k-15.)<.5&&abs(finish-9.)<.5){
    kind=-1.;coord.z=wind.y*t;
   }
-  if(finish>13.5){
+  if(finish>13.5&&finish<18.5){
    float hi=max(paint.r,max(paint.g,paint.b)),lo=min(paint.r,min(paint.g,paint.b));
    if(finish<14.5){
     if(capPaint.w>0.)tint.rgb=mix(paint.rgb,capPaint.rgb*(.4+.76*hi)+.19*lo,.87*smoothstep(.06,.26,hi-lo));
@@ -353,12 +411,9 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
  varying vec3 N,coord;
  varying vec2 pixel;
  varying float kind;
- uniform vec4 clip,style;
+ uniform vec4 clip,style,press;
+ ${ink.surface}
  float sat(float t){return clamp(t,0.,1.);}
- float grain(vec2 p){
-  vec3 v=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
-  v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);
- }
  void main(){
   if(clip.z>0.){
    vec2 q=abs(pixel-clip.xy)-clip.zw+style.x;
@@ -367,89 +422,107 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
   float opacity=tint.a*style.y;
   vec3 col=tint.rgb;
   if(style.z>.1){
-   col=style.z>1.5?vec3(.39,.99,1.):mix(vec3(.088,.27,.37),vec3(.01,.087,.18),smoothstep(115.,440.,pixel.y));
+   // Unrevealed opponent: retain the silhouette and an inked top light,
+   // never expose a locked outfit or its unmasked colour.
+   if(style.z>1.5)col=vec3(.53,.95,.89);
+   else{
+    float edge=1.-smoothstep(.05,.32,abs(N.z));
+    col=mix(vec3(.073,.231,.32),vec3(.026,.062,.13),smoothstep(115.,440.,pixel.y));
+    col+=vec3(.047,.108,.132)*edge*(.7+.3*N.y);
+    col=mix(col,vec3(.04,.04,.11),cuts(coord.xy)*.63);
+   }
   }else if(kind<-.5){
-   // Long, sparse facets running across the lake, not screen-space grain.
+   // Broken, anisotropic strokes of light along the crest of each wave.
    float x=coord.x,y=coord.y,t=coord.z;
    float a=sin(x*.049+sin(x*.012+y*.32)+y*1.31-t*1.84);
    float b=sin(x*.088-y*.48+t*1.35+sin(y*.74));
    float c=sin(x*.028+y*2.43+t*1.62);
-   col+=vec3(.023,.031,.037)*(.72*a+.38*b+.29*c);
-   col+=vec3(.59,.91,1.)*.18*smoothstep(2.09,2.95,a+b+c);
+   col+=vec3(.039,.049,.059)*(.91*a+.38*b+.29*c);
+   col+=vec3(.77,.85,1.)*.31*smoothstep(2.09,2.95,a+b+c);
+  }else if(kind>18.5){
+   // Contour strips are drawn at their source depths, behind the solid.
+   col=tint.rgb;
   }else if(kind>.5){
    vec3 n=normalize(N+vec3(.0,.0,.0001));if(n.z<-.025)n=-n;
-   vec3 sun=normalize(vec3(-.57,.84,.54));
-   float lit=dot(n,sun),side=dot(n,normalize(vec3(.83,.5,.18)));
-   float rim=pow(1.-sat(n.z),2.);
-   float shine=sat(dot(n,normalize(vec3(-.39,.52,.795))));
-   float spec=pow(shine,29.),spot=pow(shine,111.);
-   float glow=sat(.33+lit*.74);
-   vec3 shade=vec3(.59,.48,.47)+vec3(.58,.674,.704)*glow;
-   shade+=vec3(.19,.166,.134)*sat(side);
-   if(abs(kind-4.)<.4){
-    // A polished gold lip reflects the room in two broad bands and a thin stripe.
-    float band=pow(.5+.5*cos(8.*n.y+2.*n.x+2.),5.);
-    col*=shade*vec3(1.08,1.,.9);
-    col+=vec3(1.,.65,.19)*(.116*band+.13*rim+.053*side);
-    col+=vec3(1.,.93,.7)*(.36*spec+.32*spot+.135*band*glow);
-    col+=vec3(1.,.81,.48)*pow(sat(side),13.)*.38;
-   }else if(abs(kind-5.)<.4){
-    float y=coord.y+.92*sin(coord.x*.021+coord.z*.12)+.45*sin(coord.x*.06);
-    float w=sin(y*3.7+sin(y*.32))*sin(y*.59+coord.x*.004);
-    float pores=grain(floor(vec2(coord.x*.19,y*1.5)));
-    col*=mix(shade,vec3(1.),.42)*(.95+.055*w+.092*pores);
-    col+=vec3(.16,.098,.059)*spec;
-   }else if(kind>12.5){
-    // A turned copper floor. The lathe cuts are concentric in the local
-    // projection; a narrow stripe of sunset reflects across the grain.
+   n.x*=press.x;
+   bool wood=abs(kind-5.)<.4,metal=abs(kind-4.)<.4;
+   bool leather=abs(kind-3.)<.4||abs(kind-7.)<.4;
+   bool silk=abs(kind-2.)<.4||abs(kind-8.)<.4;
+   bool rind=abs(kind-11.)<.4;
+   float gloss=metal?1.18:leather?.92:rind?.37:silk?.16:.12;
+   if(kind>12.5){
     vec2 d=(coord.xy-vec2(720.,463.))*vec2(.185,1.);
     float r=length(d);
     float band=sin(r*2.1+.24*sin(r*5.1))+sin(r*4.7+.81*cos(r));
-    float streak=1.-smoothstep(1.,22.,abs(d.x));
-    col*=.993+.018*band+.064*(grain(floor(coord.xy))-.5);
-    col+=vec3(.12,.096,.047)*streak+vec3(.05,.028,.012)*(1.-smoothstep(45.,106.,r));
-   }else if(kind>11.5){
-    // Warm light scatters at the rolled rims of the honeycomb.
-    float p=grain(floor(coord.xy*1.59));
-    col*=mix(shade,vec3(1.),.49)*(.959+.082*p)*vec3(1.,.982,.93);
-    col+=vec3(1.,.79,.46)*(.118*spec+.1*spot+.054*rim*sat(lit+.3));
-   }else if(kind>10.5){
-    // Freckled chestnut rind with a soft cap edge, not a UV decal.
-    float p=grain(floor(coord.xy*1.31));
-    col*=shade*vec3(.97,.89,.86)*(.935+.111*p);
-    col+=vec3(1.,.7,.55)*(.097*spec+.106*pow(shine,9.));
-    col+=vec3(1.,.84,.61)*rim*sat(.25+n.y-.38*n.x)*.69;
-   }else if(kind>8.5){
-    float p=grain(floor(coord.xy*1.03));
-    col*=.975+.05*p;
+    col*=.91+.024*band+.091*(fleck(floor(coord.xy))-.5);
+    col+=vec3(.14,.09,.036)*(1.-smoothstep(1.,22.,abs(d.x)));
+   }else if(wood){
+    float y=coord.y+.72*sin(coord.x*.021+coord.z*.12)+.64*sin(coord.x*.045);
+    float w=sin(y*3.7+sin(y*.32))*sin(y*.59+coord.x*.004);
+    float pore=fleck(floor(vec2(coord.x*.12,y*1.3)));
+    // Sawn planks run right through the penumbra of the railing.
+    float slash=1.-smoothstep(.0,.18,abs(w-.32));
+    col*=vec3(.99,.924,.864)*(.94+.076*w+.139*pore-.16*slash*pore);
+    col*=.67+.43*max(0.,dot(n,vec3(.75,.51,.55)))+.095*n.y;
+    if(press.y==1.&&coord.y>475.&&coord.z<191.){
+     float u=coord.x+coord.y*1.85;
+     float rail=1.-smoothstep(14.,38.,abs(mod(u,296.)-87.));
+     col*=1.-vec3(.45,.51,.42)*rail*smoothstep(478.,530.,coord.y);
+    }
+   }else if(kind>8.5&&kind<10.5){
+    float p=fleck(floor(coord.xy*1.03));
+    col*=.96+.08*p;
     if(kind>9.5){
      float stria=coord.x*.31+coord.y*.25+sin(coord.y*.52)+1.7*sin(coord.y*.117+coord.x*.31);
-     col*=mix(shade,vec3(1.),.52)*(.98+.045*p+.021*sin(stria)+.015*sin(4.*stria));
+     col*=.65+.4*max(0.,dot(n,vec3(.81,.44,.51)))+.05*p+.023*sin(stria)+.016*sin(4.*stria);
     }
    }else{
-    bool lacquer=abs(kind-3.)<.4||abs(kind-7.)<.4;
-    bool cloth=abs(kind-2.)<.4||abs(kind-8.)<.4;
-    col*=shade;
-    col+=vec3(1.,.81,.61)*(.34*rim*sat(n.y+.6)+.124*pow(sat(side),8.));
-    col+=vec3(1.,.69,.39)*pow(1.-sat(n.z),4.)*sat(n.y-.57*n.x)*.6;
-    col+=vec3(1.,.93,.88)*(lacquer?.19*spec+.46*spot:cloth?.038*spec:.082*spec);
-    if(lacquer){
-     col*=.968+.064*grain(floor(coord.xy*1.68));
-     col+=vec3(1.,.87,.72)*rim*sat(.5+n.y)*.43;
-     col+=vec3(1.,.88,.78)*.4*pow(shine,375.);
-    }else col*=.976+.048*grain(floor(coord.xy*1.45));
+    float grain=rind||leather||silk?1.:.46;
+    vec2 pt=coord.xy+vec2(coord.z*.24,-coord.z*.14);
+    if(leather)col=mix(col,vec3(.15,.027,.044),.211);
+    if(rind)col*=vec3(.91,.89,.863);
+    if(kind>7.5&&kind<8.5)col*=vec3(.85,.84,.84);
+    if(metal)col*=vec3(.942,.829,.764);
+    if(kind>11.5){
+     // The deep amber cells are sculpted and pre-tinted in Blender.
+     col*=vec3(.95,.83,.72);
+     gloss=.37;
+    }
+    col=printLight(col,n,pt,gloss,metal?1.:0.,grain);
+    if(press.y==5.){
+     // Occlusion of the neutral portrait: overhanging cap, near glove
+     // and waistband. Only the stem lies behind these contact planes.
+     vec2 d=coord.xy-vec2(244.,364.);
+     float glove=1.-smoothstep(.90,1.44,length((d+vec2(8.,-10.))/vec2(83.,75.)));
+     float lip=1.-smoothstep(250.,302.,coord.y+(coord.x-367.)*.13);
+     float belt=1.-smoothstep(23.,36.,abs(coord.y-427.+(coord.x-342.)*.15));
+     if(coord.z<121.&&abs(kind-1.)<.4){
+      col*=1.-vec3(.38,.52,.48)*max(max(glove,lip),belt*.87);
+     }
+    }
    }
+  }
+  if(press.y>0.&&press.y<4.5&&style.z<.1&&kind<18.5){
+   // Keep distant strokes cooler and quieter than the near black key line.
+   float farSide=1.-smoothstep(-270.,-60.,coord.z);
+   if(kind>=0.&&coord.z>-670.) {
+    float lum=dot(col,vec3(.26,.63,.11));
+    col=mix(col,vec3(lum),.13+.12*farSide);
+    col=col*vec3(.97,.92,.895)-vec3(.012,.01,.011);
+    col+=vec3(.005,.025,.062)*farSide;
+   }
+   if(press.y>1.5&&press.y<3.5)col=mix(col,col*vec3(1.08,.84,.83)+vec3(.015,.004,.025),.5);
   }
   gl_FragColor=vec4(col*(1.-style.w*.45),opacity);
  }`);
  const attr=['point','normal','finish','paint','joint'].map(s=>gl.getAttribLocation(shader,s));
- const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint'])loc[s]=gl.getUniformLocation(shader,s);
- function draw(call,W,order,focus=0,time=0,animate=true){
+ const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press'])loc[s]=gl.getUniformLocation(shader,s);
+ function draw(call,W,order,focus=0,time=0,animate=true,omit=0){
   const {name,t,x,y,w,h,dye,clip,opacity=1,style=0}=call;
   const kit=dye?.style?dye:null;
   const entry=kit?dressed(kit,name==='Mitt',/^(Hero[23]|Jade1)$/.test(name)):catalog.get(name);
   if(!entry)throw Error('Missing sculpture: '+name);
-  if(!entry.batches)build(entry);
+  if(!entry.batches)build(entry,name);
   const [u,v,sw,sh]=entry.frame,sx=w/sw,sy=h/sh;
   const [a,b,c,d,e,f]=t,dx=x-u*sx,dy=y-v*sy;
   gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
@@ -465,11 +538,15 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    gl.uniform4f(loc.mittPaint,...(kit.glove||[0,0,0]),kit.hand);
   }else if(dye)gl.uniform4f(loc.dye,...dye);else gl.uniform4f(loc.dye,0,0,0,0);
   if(clip)gl.uniform4f(loc.clip,clip[0],clip[1],clip[2],clip[3]);else gl.uniform4f(loc.clip,0,0,0,0);
+  const set=name==='Gym'?1:name==='Inn'?2:name==='Stage'?3:name==='Dali'?4:!kit&&name==='Hero0'?5:0;
+  gl.uniform4f(loc.press,a<0?-1:1,set,0,0);
   gl.uniform4f(loc.style,clip?clip[4]:0,opacity,style,focus);
   const breathe=call.breathe&&animate;
   gl.uniform4f(loc.wind,call.right?time+.87:time,animate?1:0,breathe?v+sh-34:0,breathe?.011*Math.sin(time*2.6+(call.right?2:0)):0);
   for(const slot of attr)gl.enableVertexAttribArray(slot);
   for(const batch of entry.batches){
+   const count=(batch.omit&omit)?batch.prefix:batch.count;
+   if(!count)continue;
    gl.depthMask(!batch.alpha);
    gl.bindBuffer(gl.ARRAY_BUFFER,batch.vb);
    gl.vertexAttribPointer(attr[0],3,gl.FLOAT,false,28,0);
@@ -478,10 +555,11 @@ module.exports=function studio(gl,program,buffer,assetBytes,libraries=['Cabinet'
    gl.vertexAttribPointer(attr[3],4,gl.UNSIGNED_BYTE,true,28,16);
    gl.vertexAttribPointer(attr[4],4,gl.SHORT,false,28,20);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.ib);
-   gl.drawElements(gl.TRIANGLES,batch.count,gl.UNSIGNED_SHORT,0)
+   gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
   }
   gl.depthMask(true);
   for(const slot of attr)gl.disableVertexAttribArray(slot)
  }
  return {pantry,portrait,fitting,draw}
 };
+module.exports.finery=finery;

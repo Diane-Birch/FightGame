@@ -78,11 +78,11 @@ def alpine(peaks,Y,rng):
                 key=sat(.45-.22*u+.32*sin(a*.65+8*t+phase)+.19*cut+.17*sin(16*t+u*7))
                 frost=.116+.077*cut+.092*abs(u)+.128*key+.042*cos(a*3.5)+rng.uniform(-.082,.082)
                 snow=sat((frost-t)*29+.45)
-                rock=mix('2e5a90','80aee2',key)
-                lit=mix('8fb6e5','ffffff',sat(.02+key*1.25+.24*abs(u)))
+                rock=mix('1e3f66','78a8cd',key)
+                lit=mix('658fba','fff9ee',sat(.07+key*1.29+.29*abs(u)))
                 c=mix(rock,lit,snow)
                 c=mix(c,'f8fdff',sat((.075-t)*14+.32*abs(u)**8))
-                c=mix(c,'93bde2',sat((t-.23)*1.34))
+                c=mix(c,'83b2d2',sat((t-.26)*1.11))
                 row.append((start+dx,ledge+dy,depth,c))
             grid.append(row)
         band(grid,name='苍山 • Fluted snowfield %02d'%i)
@@ -100,6 +100,18 @@ def alpine(peaks,Y,rng):
                          (mid[0]+r.uniform(1.1,3.5),mid[1],mid[2]+2.),
                          (end[0],end[1],end[2]+1.6),
                          (mid[0],mid[1],mid[2]+2.)],[c,c,'ddeeff00',c])
+        # Pair a broken blue cut with a short raised edge of lit ice.
+        # Share the relief's actual flutes rather than parallel stripes.
+        for a in (3,6,11,16,20,24,29,32,37):
+            j=r.randrange(1,5)
+            x0,y0,z0=grid[j][a][:3]
+            x1,y1,z1=grid[j+1][a][:3]
+            x2,y2,z2=grid[j+3][a][:3]
+            w=r.uniform(1.4,3.6)
+            ledges.face([(x0,y0,z0+1),(x1-w,y1+.8,z1+3),(x2,y2,z2+1),(x1+.3,y1,z1+3)],
+                        ['4471ad00','193b649a','18386400','24487776'])
+            ledges.face([(x0,y0,z0+1.5),(x1+.12,y1,z1+3.3),(x2,y2,z2+1.5),(x1+w*.45,y1,z1+3.3)],
+                        ['ffffff00','fffbebd6','eef8ff00','eff7ffaa'])
         put(ledges.finish('Ice • Snow shelves'),'ffffff',FLAT)
 
 def spurs(lines,Y,rng):
@@ -107,9 +119,9 @@ def spurs(lines,Y,rng):
     # in shadow, and moss-green light catching the broken upper edge.
     for j,curve in enumerate(lines):
         z=-493+42*j
-        palette=[('79a9d2','4074a8','b4d7ef'),('77b2d3','3c7ba8','94c6e6'),
-                 ('71b297','35749b','679ea7')][j]
-        count=round(curve[-1][0]/5)
+        palette=[('6291b2','36496a','91abc4'),('5f8582','1e3855','426177'),
+                 ('6c8563','213b51','485957')][j]
+        count=round(curve[-1][0]/6.7)
         columns=[]
         for i in range(count+11):
             x=i*curve[-1][0]/count
@@ -122,8 +134,8 @@ def spurs(lines,Y,rng):
                 f=sat(.32+.18*valley+.7*slope+.44*t+rng.uniform(-.15,.15))
                 c=mix(palette[0],palette[1],f)
                 if j==2:
-                    c=mix(c,'95c963',sat(-slope*.38+.46-t+.18*sin(.05*x)+rng.uniform(-.21,.17)))
-                elif j==1:c=mix(c,'a7dca3',sat(.31-.73*t-.45*slope))
+                    c=mix(c,'94a965',sat(-slope*.38+.46-t+.18*sin(.05*x)+rng.uniform(-.21,.17)))
+                elif j==1:c=mix(c,'749969',sat(.42-.73*t-.45*slope))
                 if j==0:c=mix(c,'adcff5',.22)
                 column.append((u,top+(Y+6-top)*t+valley*4*t,z+18*t+4*valley,mix(c,palette[2],t*t)))
             columns.append(column)
@@ -143,15 +155,29 @@ def spurs(lines,Y,rng):
                            (x+w,y,z+23),(x,y+h*2,z+25)],
                           ['66888600',(*c[:3],201),(*c[:3],130),'58987800','477a9600'])
             put(wood.finish('坡林 • Forest fringe'),'ffffff',FLAT)
+            # Mid-distance oaks break the shore into stepped planes of
+            # sun and cool shadow. The border is grown along the hill,
+            # set behind the nearer rooflines and reflected tree line.
+            seed=Random(904)
+            for layer in range(3):
+                x=120.0
+                while x<curve[-1][0]-80:
+                    x+=seed.uniform(5,12)
+                    h=seed.uniform(5.3,10.4)
+                    y=profile(curve,x)+.74*h+layer*7+sin(x*.091+layer*.3)*2.3+seed.uniform(-2,2)
+                    if y+h>Y+2:continue
+                    light=.42+.28*sin(x*.047+layer*.13)+seed.uniform(-.22,.24)-.09*layer
+                    c=mix('203f50','a0b058',sat(light))
+                    bank_tree(x,y,z+28+layer*5+seed.random(),h*seed.uniform(.96,1.52),h,c)
 
 def cloudbank(x,y,w,z,rng):
     # Low hanging strands through the saddles, not opaque discs.
-    halo(x,y,z,w*1.34,21,'e6f7ff71',-4,18)
+    halo(x,y,z,w*1.34,17,'e6f7ff56',-4,18)
     for i in range(18):
         u=(i-9)/9
         h=rng.uniform(6,15)*(1-.63*abs(u))
         halo(x+u*w,y-7*u+rng.uniform(-5,5),z+1+i*.17,
-             h*rng.uniform(2.5,4.8),h,(*tint('f6fcff')[:3],rng.randrange(75,145)),-4,12)
+             h*rng.uniform(2.5,4.8),h,(*tint('f6fcff')[:3],round(.73*rng.randrange(75,145))),-4,12)
 
 def mountains(gym,Y,rng):
     with group('02 • 苍山 / Snow and wooded spurs'):
@@ -169,7 +195,7 @@ def water(W,Y,rng):
         rows=[]
         for i in range(16):
             d=204*(i/15)**1.58
-            c=mix('77bbd1','287db9',sat(d/32)) if d<32 else mix('287db9','31bde5',sat((d-32)/104))
+            c=mix('7194a8','36618d',sat(d/32)) if d<32 else mix('36618d','1e5c8b',sat((d-32)/104))
             row=[]
             for j in range(87):
                 x=(j-1)*W/84
@@ -233,10 +259,21 @@ def mirror(x,y,z,w,h,c):
 def bank_tree(x,y,z,w,h,c):
     def crown():
         p=Patch()
-        # Rounded flanks, sunlit crown to the left.
-        for u,v,d,r in [(0,0,0,.87),(-.54,.15,.24,.51),(.51,.24,.25,.56),
-                        (-.27,-.33,.51,.58),(.25,-.14,.6,.58)]:
-            p.jewel(u,v,d,r,.92*r,.58*r,dim('d4dbbf',.91-v*.25-u*.14),8,high=1.18)
+        # A single scalloped volume with a lifting sun-side shoulder.
+        # Fourteen flanks share one elevated centre; no hidden spheres.
+        shape=[(-1,.08),(-.92,-.31),(-.61,-.45),(-.5,-.76),(-.24,-.94),
+               (.06,-.87),(.26,-.64),(.65,-.72),(.83,-.48),(.88,-.2),
+               (1.08,.06),(.98,.46),(.36,.82),(-.42,.71),(-.88,.49)]
+        n=len(shape)
+        for i,(u,v) in enumerate(shape):
+            p.v.append((u,v,.15*sin(i*2.1)))
+            p.c.append(dim('d6eed7',.86-.35*v+.147*u+.132*sin(i*3)))
+            p.f.append((n,i,(i-1)%n))
+        p.v.append((.22,-.16,1.23));p.c.append('a0c2bd')
+        p.face([(-.28,-.78,.42),(-.13,-.94,.41),(.05,-.79,.49),(.16,-.61,.91),
+                (-.048,-.68,.71)],['adc49b','e5efc6','f5eb9d','dce995','c2d995'])
+        p.face([(.24,-.48,.83),(.49,-.66,.56),(.72,-.53,.49),(.93,-.3,.62),(.49,-.41,.95)],
+               ['abc9a8','ddebab','ecf3bd','c9d489','bdd590'])
         return p.finish('湖畔 • Canopy')
     template('canopy',crown,'白族村 • Trees',x,y,z,w,h,2.6,c=c)
 
@@ -249,7 +286,9 @@ def villa():
             (8,-8,4),(-9,-8,4),(-12,-12,3)],'424f6b')
     p.face([(-11,-14,4),(8,-14,4),(12,-10,5),(-7,-10,5)],
            ['59617b','66758c','9aa1af','707e95'])
-    p.quad(-10,-15,5,20,.68,'cec9c1')
+    p.quad(-10,-15,5,20,.8,'cec9c1')
+    p.quad(-9.7,-8.65,4.2,19.4,.94,'273145')
+    p.quad(-9,-7.7,1,18,.72,'939ca7')
     p.quad(-1,-4,1,3,5,'766255')
     for u in (-7,-4,2,5):p.quad(u,-6,1,1.8,2.9,'584e53')
     return p.finish('洱海 • Courtyard')
@@ -383,6 +422,6 @@ def daylight(kind):
     mountains(gym,Y,Random(97))
     water(W,Y,Random(57))
     shoreline(gym)
-    boats=[(477,337,.96,1),(675,326,.47,-1),(763,326,.42,1)] if gym else [
+    boats=[(477,337,.96,1),(698,326,.49,-1),(763,326,.45,1)] if gym else [
            (720,338,.46,-1),(912,376,1.08,1),(1017,335,.39,1)]
     for boat in boats:sailboat(*boat)

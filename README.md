@@ -2,7 +2,9 @@
 
 《一拳下锅》是一款横屏 3D 格斗游戏，已迁移到**微信小游戏**。新功能优先在微信端开发、验收和发布，抖音小游戏与网页版继续兼容。
 
-**微信开发版 2.6.0** 已上传，尚未正式发布。微信开发者工具模拟器已验证大厅、自由训练、暂停和返回。微信登录、云存档、排位、排行榜和好友房仍需完成服务端与合法域名配置，并用两台手机验收。
+**当前源码为 A3 立体美漫版**。直接打开 [Play.html](Play.html) 可在本地试玩，模型、动效与导出流程见[建模说明](docs/modeling.md)。小游戏需要重新构建，推送源码不会更新平台版本。
+
+**此前的微信开发版 2.6.0** 已上传，尚未正式发布。该版本已在微信开发者工具模拟器验证大厅、自由训练、暂停和返回。微信登录、云存档、排位、排行榜和好友房仍需完成服务端与合法域名配置，并用两台手机验收。
 
 ## 微信小游戏快速开始
 
@@ -46,7 +48,7 @@
 
 界面由 [mini/front.js](mini/front.js) 绘制。背景、角色和图标分层管理，见[大厅素材清单](docs/ui-assets.json)。
 
-大厅、实战远景、角色立绘、图标和食材由模型直接绘制。见[建模、动效和检查方法](docs/modeling.md)，可直接打开 [Cabinet.blend](models/Cabinet.blend) 和 [Terraces.blend](models/Terraces.blend) 调整。
+大厅、实战、装备与特效采用 A3 立体美漫风。模型由 Blender 制作，游戏实时绘制暖光、冷反光、墨边和刻线；界面与文字使用矢量几何。可直接打开 [Cabinet.blend](models/Cabinet.blend)、[Terraces.blend](models/Terraces.blend) 和 [Finery.blend](models/Finery.blend) 调整。见[建模、动效和检查方法](docs/modeling.md)。
 
 ## 连招与防守
 
@@ -202,7 +204,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 
 - models/Feast.blend 包含 7 种食材和 25 个特效及进食部件。每个网格的 Paint 属性保存颜色，Flow 属性保存透明度、纵向进度、横向位置与自发光强度。新版 POT2 每顶点 16 字节，须与本版渲染器一起使用。mini/Feast.bin 由实战和食材图鉴共用，mini/Views.bin 保存正交相机变换，不再预渲染图标。特效绑定到角色的拳套、菌盖和躯干，投掷与进食随战斗时钟运动。
 - 手工修改工程后，在源码目录运行 `blender -b models/Feast.blend --python-exit-code 2 -P tools/feast.py -- --export --render`。加上 `--verify` 并移除另两个参数可只读核对网格。直接运行不带参数的脚本会重建工程，请先备份手工修改。
-- 保留两名角色与擂台 GLB 的原始浮点法线。图鉴每枚图标为 224 × 224 像素。七款实战食材共有 36,238 个三角面，按出场食材分别绘制。小游戏目录大小仅供记录，未做平台上传验证。
+- 图鉴为每枚图标提供 224 × 224 的正交取景框。A3 的七款实战食材共有 41,004 个三角面，按出场食材分别绘制。小游戏目录大小仅供记录，未做平台上传验证。
 
 ## v1.6 胜利动作与闪避无敌
 
@@ -342,7 +344,7 @@ blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- -
 
 - models/Dodges.blend 包含牛肝菌与羊肚菌两套分件动画，时间轴的 1–29、31–59、61–89 帧依次对应前扑、翻滚、滑步。按空格预览。tools/dodges.py 由 Blender 5.3.1 导入原始 GLB，按各自模型计算离地距离，生成工程与 mini/Dodge.bin。运行时由模拟决定平移方向和距离，按闪避进度采样各部件矩阵。重新执行脚本会覆盖工程，手工编辑前请另存。
 
-- models/Wakes.blend 为 Blender 4.3.2 制作的拳风工程，包含两套彩色网格和 17 帧动作。第 9 帧为命中。直接编辑网格、顶点颜色和 Citrus 根节点上的共享曲线后，用 `blender -b models/Wakes.blend --python-exit-code 2 -P tools/wakes.py -- --export-only` 导出 mini/Wake.bin。将最后一个参数换为 `--verify` 可只读核对。手工修改前请保留副本。
+- models/Wakes.blend 为 Blender 5.3.1 制作的拳风工程，包含两套彩色网格和 17 帧动作。第 9 帧为命中。直接编辑网格、顶点颜色和 Citrus 根节点上的共享曲线后，用 `blender -b models/Wakes.blend --python-exit-code 2 -P tools/wakes.py -- --export-only` 导出 mini/Wake.bin。将最后一个参数换为 `--verify` 可只读核对。手工修改前请保留副本。
 - models/Impacts.blend 包含打击、格挡棱面以及可编辑的出拳和受击曲线。第 17 帧命中，第 54 帧预览防御效果。tools/impacts.py 导出 mini/Impact.bin，包含两套特效网格、33 帧的出拳与受击采样、12 帧的扩散曲线。游戏根据每个招式的前摇和收招重新定时，拳套跟随实际接触点。
 - mini/sound.js 负责生成并缓存音色、打击采样，安排配乐和控制混音。这里使用原创合成音色，在支持相应节点的设备上另有立体声定位和压缩。首次开启需要点击或按键。
 

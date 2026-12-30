@@ -90,6 +90,9 @@ def leaf(p,end,width,lo,hi,bend=0,twist=0,crinkle=0,vein=True,steps=6):
 
         last=row
     if crinkle>.9:
+        for k in [1,3]:
+            edge=[mid[j]-side*(.16*k*width)+out*.013 for j in range(3+k,8+k)]
+            path(edge,[.001,.007,.009,.006,.001],'547323',5)
         for j in range(2,steps-2,3):
             for sideSign in (-1,1):
                 p0=mid[j];p1=mid[j+1];p2=mid[j+2]
@@ -116,12 +119,24 @@ def store(name,size=None):
     ob.location=((idx%7-3)*2.36,0,0 if idx<7 else -2.3-(idx-7)//7*2.5)
     ob.data.materials.append(material);objects.append(ob)
     pts.clear();faces.clear();colors.clear();flats.clear()
+def scoring(n,marks,ink):
+    # Ride the original rows of the vegetable, not a planar projection.
+    # The edge of each nick is almost flush. Rotation reveals its dark lip.
+    for row,a,slant in marks:
+        for i in range(3):
+            line=[]
+            for k in range(5-i):
+                x,y,z=pts[(row+k)*n+(a+i+slant*k)%n]
+                line.append((x,z,-y))
+            count=len(line)-1
+            path(line,[.0005+(.009-.001*i)*sin(pi*k/count) for k in range(count+1)],ink,5)
 def foods():
     # Lantern chilli. Thin tip curls across the silhouette, ribbed calyx, specular stripes.
     curve=[(-.66,-.52,0),(-.53,-.54,0),(-.29,-.49,0),(-.07,-.36,0),(.13,-.16,0),(.25,.07,0),(.29,.25,0),(.27,.4,0),(.23,.47,0)]
     rounded(curve,[.005,.065,.135,.207,.256,.282,.267,.203,.075],
         ['b31822','da1125','f52a16','ff3015','f8220e','ed1110','d90717','b30a12','7e1613'],32,
         warp=lambda i,a,p,q,c:(p+(q-p)*(1+.043*cos(5*a+i*.044)),lum(c,1+.065*cos(4*a))))
+    scoring(32,[(6,5,1),(12,10,1),(15,22,-1),(9,27,1)],'650f20')
     path([(.26,.34,0),(.25,.415,0),(.22,.493,0),(.18,.57,0),(.2,.69,0),(.29,.75,0)],[.17,.224,.126,.062,.054,.042],['387325','63aa18','95ce25','52971d','317422','b3da42'],24,warp=lambda i,a,p,q,c:(q+V((0,-.096*(1+cos(a*6)) if i==0 else 0,0)),c))
     egg((.155,.112,.253),(.019,.104,.014),'ffb587',11,8,(0,0,-.147))
     egg((.119,-.046,.248),(.015,.025,.013),'ffcc87',9,5)
@@ -131,12 +146,13 @@ def foods():
     rounded([(-.21,-.83,0),(-.17,-.63,0),(-.11,-.37,0),(-.04,-.12,0),(0,.11,0),(.015,.28,0),(.01,.37,0),(0,.405,0)],
          [.011,.074,.147,.216,.269,.297,.24,.083],['f27b12','ff9614','ff8017','ff7909','ff8b0a','ffa927','ffb332','f77d15'],28,
          warp=lambda i,a,p,q,c:(p+(q-p)*(1+.023*sin(a*7+i/3)),lum(c,1+.046*cos(a*8))))
+    scoring(28,[(6,10,-1),(10,2,1),(13,16,1),(16,25,-1)],'923218')
     for j,(x,y,r) in enumerate([(-.14,-.51,.115),(-.073,-.227,.19),(-.013,.029,.263),(.01,.207,.29)]):
         vec=[.84+(-1)**j*(a-.55) if j%2==0 else 2.22+(a-.55) for a in (0,.32,.67,.92,1.1)]
-        path([(x+cos(a)*r,y+.02*sin(3*a),sin(a)*r) for a in vec],[.001,.015,.018,.01,.001],'c8500d',6)
+        path([(x+cos(a)*r,y+.02*sin(3*a),sin(a)*r) for a in vec],[.001,.015,.018,.01,.001],'902f15',6)
     for i in range(6):
         a=i*T/6
-        leaf((0,.35,0),(.5*cos(a)+.09,.81+.14*sin(5*a),.38*sin(a)),.163,'408514','a0df25',.042,a*.4,.66)
+        leaf((0,.35,0),(.5*cos(a)+.09,.81+.14*sin(5*a),.38*sin(a)),.163,'34651c','9bd322',.042,a*.4,.66)
     for j in range(3):
         a=T*j/3
         u=V((cos(a),0,sin(a)))
@@ -168,7 +184,10 @@ def foods():
     ribbon([(.061,.348),(.16,.192),(.243,.093),(.503,.134)],.012,.237,'ffb48b')
     for u in (-.26,-.033,.194):
         ps=[(u+.104,-.288),(u+.05,-.178),(u-.102,.096),(u-.154,.252)]
-        ribbon(ps,.046,.24,'bc492c');ribbon(ps,.029,.242,'782124')
+        ribbon(ps,.046,.24,'bc492c');ribbon(ps,.029,.242,'582021')
+        for k in range(3):
+            x=u-.043-k*.047;y=-.166+k*.072
+            ribbon([(x-.065,y-.038),(x-.012,y),(x+.026,y-.014),(x+.078,y+.046)],.009,.245,'732022')
     store('Steak',1.82)
     # Napa cabbage, layered ruffled leaves and tapered white midribs.
     egg((0,-.004,0),(.395,.69,.38),'e2ec7d',14,10)
@@ -176,7 +195,7 @@ def foods():
         for i in range(6):
             a=(i+.5*j)*T/6
             rad=.38+j*.13;h=.844-j*.385+.12*sin(i*4)
-            leaf((-.18*sin(a),-.71,.18*cos(a)),(-rad*sin(a),h,rad*cos(a)),.313+.024*j,'ffffe9','c6ef24' if not j else '52ba21',.17+j*.041,a,.94,True,13)
+            leaf((-.18*sin(a),-.71,.18*cos(a)),(-rad*sin(a),h,rad*cos(a)),.313+.024*j,'ffefbb','bad837' if not j else '4caa31',.17+j*.041,a,.94,True,13)
     egg((0,-.68,0),(.284,.139,.29),'f7eab3')
     store('Cabbage',1.77)
     # Eight rows of modelled kernels and peeled silk leaves.
@@ -185,7 +204,13 @@ def foods():
         h=-.541+i*.17;r=.305-.068*((i-3)/4)**2
         for j in range(10):
             a=T*(j+.057*i)/10
-            egg((r*cos(a),h,r*sin(a)),(.107,.106,.105),rng.choice(['ffcc16','ffdf39','ffb607','ffdd48','ffca02']),10,6,rot=(0,-a,0))
+            pigment=rng.choice(['ffcc16','ffdf39','ffb607','ffdd48','ffca02'])
+            egg((r*cos(a),h,r*sin(a)),(.109,.106,.102),pigment,10,6,rot=(0,-a,0))
+            # Burnished, toasted shoulder where two kernels meet.
+            if (i+j)%3==1:
+                u=.349-.068*((i-3)/4)**2
+                path([(u0*cos(t),h-.063,u0*sin(t)) for t,u0 in [(a-.17,u+.006),(a,u+.046),(a+.17,u)]],
+                     [.001,.012,.001],'aa5111',5)
     for j,a in enumerate([0,1.21,2.55,3.74,5.06]):
         leaf((0,-.87,0),(-.61*sin(a),-.18+.39*sin(j*4),.62*cos(a)),.26,'508925','bed92c',.19,a,.2)
     for i in range(9):
@@ -194,6 +219,7 @@ def foods():
     store('Corn',1.83)
     # Ochre skin with inset eyes, lifted lips and freckling.
     egg((0,0,0),(.72,.557,.553),'de953f',36,22,(0,0,.35),rough=.036)
+    scoring(36,[(2,5,1),(6,11,1),(12,2,1),(11,24,-1),(13,33,1)],'70351f')
     for i in range(29):
         t=rng.uniform(-.95,.95);a=i*2.39996
         p=V((.72*cos(t)*cos(a),.557*sin(t),.553*cos(t)*sin(a)))
@@ -214,6 +240,9 @@ def foods():
         warp=lambda i,a,p,q,c:(p+(q-p)*(1+.043*cos(a*10+i*.33)),lum(c,1+.08*cos(a*10+i*.33))))
     lathe([(.165,.195,'994117'),(.129,.546,'ffb319'),(.12,.729,'ffdf4b'),(.169,.777,'fff599'),(.271,.762,'ffc30a'),(.441,.684,'f89100'),(.687,.431,'ffbb02'),(.77,.235,'ffe336'),(.794,.01,'fff96f')],56,
         warp=lambda i,a,p,q,c:(q+V((0,.022*sin(4*a)*sin(i/8*pi),0)),lum(c,1+.041*cos(a*7))))
+    # Model the dark welt under the cap, above the radial gills.
+    path([(.772*cos(T*j/48),.161,.772*sin(T*j/48)) for j in range(49)],
+         [.019]*49,'8a3a14',6)
     for i in range(32):
         a=T*i/32
         path([(r*cos(a),y,r*sin(a)) for r,y in [(.205,.149),(.54,.11),(.745,.122)]],[.002,.024,.002],'fff5a5',5)
@@ -285,6 +314,7 @@ def effects():
             c=mix('fff8b0' if j==3 else 'ffdf26','ff4c04',min(1,t*t+.57*edge))
             return mix(c,'e60818',edge**2),(.99-.94*edge**4)*min(1,8*t,9*(1-t)),.5*(1-edge)
         ribbon(flame,heat,30,10)
+        thread(lambda t:flame(t,-.87),.009,'711124',16)
     thread(lambda t:(-.245+.52*t,-.15-.147*sin(t*pi),.16+.055*sin(t*pi)),.024,'ffbd19')
     store('Chilli • Ember curls')
     # 08 / Three long emerald strokes, trailing along -Z.
@@ -294,6 +324,7 @@ def effects():
             return ((j-1)*.201+.173*sin(4*t+j)+s*.139*sw,.085+j*.113+t*(.205+j*.078)+.137*sin(t*6.35+j)+s*(.181-j*.018)*sw,-t*(1.81-.16*j))
         ribbon(leafwave,lambda t,s:(mix('abff55','008458',abs(s)**.39),(.99-.45*abs(s)**3)*(1-t**2.7),.09),24,6)
         thread(lambda t:leafwave(t,-.54),.012,'edff87')
+        thread(lambda t:leafwave(t,.98),.013,'15303a',14)
     store('Carrot • Wind ribbons')
     def arc(r,h,a,b,col,w=.024,n=11):
         ps=[(r*cos(a+(b-a)*j/n),h,r*sin(a+(b-a)*j/n)) for j in range(n+1)]
@@ -306,9 +337,10 @@ def effects():
             return (radius*cos(a)-.43,radius*sin(a),.11*sin(t*pi)*s)
         ribbon(wave,lambda t,s:(mix('fffdd3','ff7400',abs(s)),(.86-.57*abs(s))*sin(pi*t)**.41,.5),38,6)
         thread(lambda t:wave(t,.86),.013,'fff19b')
+        thread(lambda t:wave(t,-1),.014,'561529',17)
     store('Beef • Compression')
     cross=[(-1,-.32),(-.32,-.32),(-.32,-1),(.32,-1),(.32,-.32),(1,-.32),(1,.32),(.32,.32),(.32,1),(-.32,1),(-.32,.32),(-1,.32)]
-    badge(cross,[(-.057,.137,'006a29'),(-.028,.168,'008436'),(.034,.168,'159d29'),(.061,.138,'fcffe2'),(.064,.119,'4ff613'),(.067,.091,'2dcb11')])
+    badge(cross,[(-.057,.137,'0b2427'),(-.028,.177,'06382d'),(.034,.168,'159d29'),(.061,.138,'fcffe2'),(.064,.119,'4ff613'),(.067,.091,'2dcb11')])
     thread(lambda t:(-.046+.082*t,.136,.071),.009,'ffffff')
     store('Napa • Glass cross')
     # 11 / A curved whole kernel with an ivory germ.

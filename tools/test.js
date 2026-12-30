@@ -790,7 +790,7 @@ test('dash near cooldown expiry waits briefly and retains its captured axis',()=
 });
 require('./studio.test.js')(test);
 test('wardrobe persists independent styles, shared gloves and legacy dyes in one wallet',()=>{
- const create=require('../mini/front'),gear=require('../mini/gear');
+ const create=require('../mini/front'),ornament=require('../mini/studio').finery(name=>Uint8Array.from(fs.readFileSync('mini/'+name)).buffer);
  let wallet='legacy',blocked=false;
  const load=()=>create({pref:{skin:0},hero:['a','b','c'],readLooks:()=>'[1,2,1]',readWallet:()=>wallet,
   writeWallet:s=>{if(blocked)throw Error('quota');wallet=s}});
@@ -803,13 +803,13 @@ test('wardrobe persists independent styles, shared gloves and legacy dyes in one
  for(let i=0;i<3;i++)for(let j=3;j<=5;j++){
   act('shop','tab/1','browse/'+i,'item/'+j,'purchase','purchase');
   ui=load();assert.equal(ui.loadout(i),10*j);
-  const mesh=gear.ornament(i,j);
+  const mesh=ornament(i,j);
   assert(mesh.xyz.every(Number.isFinite)&&mesh.idx.every(k=>k<mesh.vertices))
  }
  for(let j=1;j<=5;j++){
   act('shop','tab/2','item/'+j,'purchase','purchase');
   ui=load();assert.deepEqual([0,1,2].map(ui.loadout),[50+j,50+j,50+j]);
-  assert(gear.ornament(0,0,j).nor.every(Number.isFinite))
+  assert(ornament(0,0,j).nor.every(Number.isFinite))
  }
  assert.equal(ui.coins(),2400);assert(JSON.parse(wallet).legacy);
  for(let j=0;j<6;j++)for(let i=0;i<3;i++){

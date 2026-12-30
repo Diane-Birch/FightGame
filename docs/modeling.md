@@ -2,11 +2,18 @@
 
 游戏使用一块 WebGL 画布。没有导入图集、场景照片、字体图或离屏 UI 纹理。九张旧图只在 `art/reference/` 和[设计索引](ui-assets.json)中留作比对，不进小游戏或离线网页。系统应用图标、发布物截图不属于游戏画面。
 
+## A3 立体美漫
+
+- 模型轮廓、菌盖褶皱、金线、刻痕、衣料翻边和撞击碎片由 Blender 网格塑形。[engrave.py](../tools/engrave.py) 生成贴合曲面的刻线，使用模型本身的顶点色，不贴图。相机、材质不同，Blender 实体视图不会与游戏最终光照完全相同。
+- [ink.js](../mini/ink.js) 里 `printLight` 把暖主光、湖面冷反光、掠射暗边和排线固定在模型坐标上。正交展示的轮廓只在首次装载时提取，和原网格共用风场与眼睑控制器。实战外轮廓随骨骼、动作及脸部压缩运动，使用共享顶点的精简索引；画质降档后先减少小部件描边，再保留仅单遍的边缘着色。
+- 擂台远景的剔除不依赖截图。检查镜头投影确认铜盘遮住整个预分区时，才省略分区内的静态实体三角形；特写、移镜或震屏露出边缘时恢复。只对低画质省去远处樱花的第二层墨边，保留花瓣本体与风动。更改铜盘半径、地面或投影公式后，须同步检查 `covered` 与 `ink` 像素测试。
+- 命中、格挡和挥空分开绘制。Blender 提供拳风、棱面、护盾及奥义实体，游戏按既有接触事件叠加刀锋状笔触和冲击线。降低动效时减少闪光、残影与飞散笔触，不改变技能时序。战斗、选角、商店、结算使用同一套外观编号，不改联机协议。
+
 ## 皮肤和拳套
 
 商店、装扮和选角统一使用 GLB 试穿相机。每个角色按最高头饰预留空间，所有配色、服装和拳套共用同一方形取景框，脚底对齐。增加更高的饰品时统一调整该角色的取景框，避免按单套皮肤缩放。浏览器 wardrobe 测试会检查主预览和缩略图的投影比例。
 
-[装备模型](../mini/gear.js) 按需生成带法线与顶点色的索引网格。头饰、短衣、左右拳套分别使用原 GLB 的 Cap、Torso、GloveL 和 GloveR 局部坐标。试穿、头像与实战共享网格。调整造型时修改 ornament，在 [试穿相机](../mini/studio.js) 和实战各看一次。未改原 GLB 时不需要重新生成 Detail.bin。
+[Finery.blend](../models/Finery.blend) 的 Hats、Coats、Cuffs 场景分别包含 9 件头饰、9 件短衣与 5 款拳套。手工修改后从该工程导出，按脚本重建则修改 [finery.py](../tools/finery.py)。头饰、短衣、左右拳套分别使用原 GLB 的 Cap、Torso、GloveL 和 GloveR 局部坐标。[studio.js](../mini/studio.js) 在首次试穿或装备时读取 Finery.bin，复用网格；[gear.js](../mini/gear.js) 保留搭配、颜色与穿戴逻辑。改动后分别检查试穿、头像和实战，单独修改 Finery 不需要重新生成 Detail.bin。
 
 皮肤编号 0 至 2 保留旧配色，3 至 5 为新造型。联机可选字段 outfit 的十位是皮肤编号，个位是通用拳套编号。服务端仅在 round 消息的 outfits 数组里按座位转发外观，缺失或无效时使用 0。禁止把外观编号写入联机属性或伤害判定。
 
@@ -17,7 +24,7 @@
 [青头菌工程](../models/Jade.blend) 使用 Blender 5.3.1，所有网格由 `tools/green.py` 和通用建模工具 `tools/studio_mesh.py` 生成，不依赖其他角色模型。可在 Blender 顶部切换场景。
 
 - Jade 包含商店与结算姿势，导出到 `mini/Jade.bin`。出战模型也用于战斗头像。
-- Jade • Combat 包含实战的分件网格和关节原点，导出到 `mini/Jade.glb`。关节集合的 joint、link 和 origin 属性决定父子关系与旋转中心。战斗、闪避和胜利动作由 `mini/game.js` 驱动。完整网格 17,492 个三角面，低细节版 8,342 个。
+- Jade • Combat 包含实战的分件网格和关节原点，导出到 `mini/Jade.glb`。关节集合的 joint、link 和 origin 属性决定父子关系与旋转中心。战斗、闪避和胜利动作由 `mini/game.js` 驱动。A3 完整网格 19,780 个三角面，低细节版 8,824 个。
 - Jade • Gale 包含三片螺旋叶刃与金边，导出到 `mini/Gale.bin`。普攻、奥义演示和终结镜头都使用这组几何体。特效不参与碰撞或扣血。
 
 保留手工修改时执行以下命令。用 `--verify` 代替 `--export` 可只读核对三份导出物。需要从脚本**重新生成并覆盖工程**时，先备份手工修改，再将第一条命令替换为 `blender -b --factory-startup --python-exit-code 2 -P tools/green.py`。
@@ -33,15 +40,18 @@ node tools/lod.js
 
 | Blender 工程 | 相机和可编辑部件 | 游戏入口 |
 | --- | --- | --- |
-| [Cabinet](../models/Cabinet.blend) | Fighters：1254 × 1254，两个站姿、两种庆祝动作；Medals：864 × 864，9 枚浮雕图标 | Cabinet.bin → Hero0–3、Medal0–8 |
+| [Cabinet](../models/Cabinet.blend) | Fighters：1254 × 1254，两个站姿、两种庆祝动作；Medals：864 × 864，9 枚浮雕图标；Seals：864 × 288，邮件、公告与设置 | Cabinet.bin → Hero0–3、Medal0–8、Seal0–2 |
+| [Finery](../models/Finery.blend) | Hats、Coats、Cuffs：23 组可独立编辑的角色装备 | Finery.bin → Hat、Coat、Cuff |
 | [Terraces](../models/Terraces.blend) | Gym（日景）、Inn（夜景）、Stage（黄昏）各 1440 × 720；Dali（擂台外景）1672 × 941 | Terraces.bin |
 | [BoilingPot](../models/BoilingPot.blend) | 角色、擂台、锅和汤面；外景相对链接到同目录的 Terraces.blend，须成对保留 | 实战分层绘制，Boiling.bin 不重复存一套外景 |
 | [Feast](../models/Feast.blend)、[Hotpot-v3](../models/Hotpot-v3.blend) | 7 个食材相机和 2 组角色头像相机 | Views.bin（仅矩阵），复用 Feast.bin 与两个角色 GLB |
+| [Impacts](../models/Impacts.blend)、[Wakes](../models/Wakes.blend) | 撞击、挡击、双重扩散环、拳风与动作曲线 | Impact.bin、Wake.bin |
+| [Phantoms](../models/Phantoms.blend)、[Jade](../models/Jade.blend) | 双拳、双靴和青叶回旋体 | Phantom.bin、Gale.bin |
 | [ChargeRing](../models/ChargeRing.blend) | 分块蓄力环和 7 个可编辑色标 | ChargeRing.bin（CHI3），线性空间插值，无查找纹理 |
 
 在 Blender 顶部切换场景，小键盘 0 进入相机，按空格播放。材质预览或渲染可查看顶点色，实体视图主要用于检查造型。采用原画板和裁剪框作为坐标基准，按原尺度摆放，不是从像素还原不可见的背面。相机朝向固定，远山、水面、花瓣等采用分层曲面或浮雕；形体、材质和实时光照不保证逐像素相同。
 
-- `tools/studio_mesh.py` 负责实体、扫掠线、放样、材料、实例、枢轴和 OBJ2 导出。可编辑模型保留背面。只对正交相机正视的封闭不透明网格剔除背面；透明、倾斜和易大幅变形的部件保留双面。布景还会剔除完全在镜头外的静物和树枝，给风场保留位移余量。
+- `tools/studio_mesh.py` 负责实体、扫掠线、放样、材料、实例、枢轴和 OBJ2 导出。导出阶段合并编码完全一致的网格，不合并材质、骨骼或实例变换。可编辑模型保留背面。只对正交相机正视的封闭不透明网格剔除背面；透明、倾斜和易大幅变形的部件保留双面。布景还会剔除完全在镜头外的静物和树枝，给风场保留位移余量。
 - `tools/cabinet.py`、`tools/medals.py` 负责两位拳手与图标。服装单独标注染色部件，不影响眼睛、脸颊等。`tools/terraces.py`、`landscape.py`、`veranda.py`、`deck.py` 负责四个场景。
 - `tools/erhai.py` 单独生成 Gym 与 Dali 的日景山脊、沿岸村落、湖面和三艘帆船。坐标按各自相机画板标定，`veranda.py` 的白墙、瓦檐和窗棂用于两处近景。湖水网格和浪花用控制器 15，岸边倒影 16，帆船 17，船影与尾波 18。每艘船及其水影共用水线轴心和运动相位。倒影是按该固定视角建造的分段透明几何，不采样画面。Blender 时间轴显示循环的短程运动，运行时的风浪、反光、漂航和转向由 `mini/studio.js` 在 GPU 上驱动，关闭动效后定格。
 - 源文件中每组 Wind 控制器有 240 帧循环，第一帧为导出姿态。运行时 `mini/studio.js` 用相同枢轴和类别控制网格，补充头巾沿长度传递的波、双眨眼、起伏和粒子循环；并非逐帧导出顶点。沙包绕吊点摆，花枝在根部固定，落瓣翻转，铜锅固定而蒸汽、食材、汤波、破泡与涟漪分别运动。关闭「震屏与动效」可还原静态姿态。不向对局模拟写入时间或随机数。
@@ -62,6 +72,9 @@ node tools/lod.js
 ```powershell
 blender -b --factory-startup --python-exit-code 2 -P tools/audit_models.py
 blender -b models/Cabinet.blend --python-exit-code 2 -P tools/cabinet.py -- --verify
+blender -b models/Finery.blend --python-exit-code 2 -P tools/finery.py -- --verify
+blender -b models/Wakes.blend --python-exit-code 2 -P tools/wakes.py -- --verify
+blender -b models/Victory.blend --python-exit-code 2 -P tools/victory.py -- --verify
 blender -b models/Terraces.blend --python-exit-code 2 -P tools/terraces.py -- --verify
 blender -b --factory-startup --python-exit-code 2 -P tools/views.py -- --verify
 blender -b models/BoilingPot.blend --python-exit-code 2 -P tools/boiling.py -- --verify
@@ -69,15 +82,25 @@ blender -b models/Feast.blend --python-exit-code 2 -P tools/feast.py -- --verify
 blender -b models/ChargeRing.blend --python-exit-code 2 -P tools/charge_ring.py -- --verify
 ```
 
-编辑已有模型后把对应的 `--verify` 改为 `--export`，只更新运行文件。编辑自定义网格时保留 Pigment 顶点色、对象 finish、motion 和集合 key、frame。每个模型集合只用一个相机坐标系，父节点仅用于动画控制。头像和食材的相机变化需同步导出 Views。
+编辑已有模型后，Cabinet、Finery、Terraces、Jade、Feast 用 `--export` 替代 `--verify`；Wakes 使用 `--export-only`；其余按各导出脚本说明操作。编辑自定义网格时保留 Pigment 顶点色、对象 finish、motion 和集合 key、frame。每个模型集合只用一个相机坐标系，父节点仅用于动画控制。头像和食材的相机变化需同步导出 Views。
 
 如要完全按脚本重建（会覆盖对应的手工修改）：
 
 ```powershell
 blender -b --factory-startup --python-exit-code 2 -P tools/cabinet.py
 blender -b --factory-startup --python-exit-code 2 -P tools/terraces.py
+blender -b --factory-startup --python-exit-code 2 -P tools/finery.py
+blender -b --factory-startup --python-exit-code 2 -P tools/build.py -- --save-only
+blender -b --factory-startup --python-exit-code 2 -P tools/build.py -- --game
+blender -b --factory-startup --python-exit-code 2 -P tools/stands.py -- --game
 blender -b models/Ringside.blend --python-exit-code 2 -P tools/boiling.py -- --build
+blender -b --factory-startup --python-exit-code 2 -P tools/impacts.py -- --game --save-only
+blender -b --factory-startup --python-exit-code 2 -P tools/phantoms.py -- --save-only
+blender -b --factory-startup --python-exit-code 2 -P tools/wakes.py
+node tools/lod.js
 ```
+
+以上为主体与打击效果的重建顺序。角色或场景变化后还要按需更新依赖它们的 Dodges、Guard、Knockouts、Victory 与 Views；青头菌按上文单独导出。改过出战 GLB 或 Gallery.bin 后务必最后运行 `node tools/lod.js`。生成脚本的 `--save-only` 跳过预览渲染，不是只读验证。
 
 ## 增加中文文案
 
@@ -93,6 +116,7 @@ python tools/lettering.py --verify
 ## 游戏验证
 
 ```powershell
+.\dev.cmd wechat
 .\dev.cmd bundle
 .\dev.cmd test
 node tools/boot.js
@@ -100,4 +124,4 @@ node tools/boot.js
 .\dev.cmd douyin
 ```
 
-`tools/studio.test.js` 检查模型索引、投影、控制器、字形与无图片约束。浏览器烟测中的 `sculpt` 用真实 WebGL 读回像素，分别检查眼睛闭合再打开、丝带、树枝、沙包、蒸汽、沸汤、其他场景及关闭动效后的稳定性；`ring` 测量方向及色阶。只跑这两项可使用 `.\tools\check.ps1 -Cases sculpt,ring`。更新模型后重新生成 `wechat/`，在微信开发者工具中编译并检查大厅和实战。验证抖音兼容性时同样重新生成并编译 `douyin/`，详见[环境说明](environment.md)。
+`tools/studio.test.js` 检查模型索引、投影、控制器、字形与无图片约束。浏览器烟测中的 `sculpt` 用真实 WebGL 读回像素，分别检查眼睛闭合再打开、丝带、树枝、沙包、蒸汽、沸汤、其他场景及关闭动效后的稳定性；`ring` 测量方向及色阶。`ink` 对比冷暖冲击色、镜像、空挥、格挡、降档和遮挡前后的像素，`arts` 与 `wardrobe` 检查奥义与试穿。可单独执行 `.\tools\check.ps1 -Cases sculpt,ring,ink,arts,wardrobe`。输入与打击效果还要检查 `.\tools\check.ps1 -Cases gestures,ttgestures`：同一套触控用例分别模拟微信和抖音。微信上滑防键用于弹反，弹反成功后点处决；抖音上滑防键用于破防。模拟输入不代替真机。更新模型后重新生成 `wechat/`，在微信开发者工具中编译并检查大厅和实战。验证抖音兼容性时同样重新生成并编译 `douyin/`，详见[环境说明](environment.md)。

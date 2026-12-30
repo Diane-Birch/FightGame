@@ -74,9 +74,25 @@ module.exports=function vector(gl,program,raw){
  let p,xy,rgba,view,studio,W,time,animate,order,epoch=0;
  function reset(art){
   studio=art;epoch++;
-  p=program(`attribute vec2 pos;attribute vec4 ink;uniform vec2 view;varying vec4 col;
-   void main(){gl_Position=vec4(pos*view+vec2(-1.,1.),0.,1.);col=ink;}`,
-   'varying vec4 col;void main(){gl_FragColor=col;}');
+  // Stipple only solid enamel and type. Glass, fades and additive effects
+  // retain the alpha of the original control. No extra layers or samplers.
+  p=program(`attribute vec2 pos;attribute vec4 ink;uniform vec2 view;
+   varying vec4 col;varying vec2 sheet;
+   void main(){gl_Position=vec4(pos*view+vec2(-1.,1.),0.,1.);col=ink;sheet=pos;}`,
+   `varying vec4 col;varying vec2 sheet;
+    ${require('./ink.js').paper}
+    void main(){
+     vec3 c=col.rgb;
+     if(col.a>.995&&max(c.r,max(c.g,c.b))>.133){
+      float dotInk=fleck(floor(sheet*1.23))-.5;
+      float fibre=fleck(floor(sheet*.39))-.5;
+      float tooth=cuts(sheet*1.44);
+      float value=max(c.r,c.g);
+      c+=vec3(.037*dotInk+.032*fibre);
+      c-=tooth*(.14+.15*value)*vec3(1.,.82,.64);
+     }
+     gl_FragColor=vec4(c,col.a);
+    }`);
   xy=gl.getAttribLocation(p,'pos');rgba=gl.getAttribLocation(p,'ink');view=gl.getUniformLocation(p,'view')
  }
  function frame(width,t,move){W=width;time=t;animate=move;order=0}
@@ -292,7 +308,7 @@ module.exports=function vector(gl,program,raw){
    },
    insert(layer){flush();commands.push({layer})}
   };
-  function draw(focus=0){
+  function draw(focus=0,omit=0){
    if(version!==epoch){
     vb=gl.createBuffer();ib=gl.createBuffer();version=epoch;dirty=true
    }
@@ -307,7 +323,7 @@ module.exports=function vector(gl,program,raw){
     dirty=false
    }
    for(const cmd of commands){
-    if(cmd.name){studio.draw(cmd,W,order++,focus,time,animate);continue}
+    if(cmd.name){studio.draw(cmd,W,order++,focus,time,animate,omit);continue}
     if(cmd.layer){cmd.layer.draw();continue}
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(p);gl.uniform2f(view,2/W,-1/360);

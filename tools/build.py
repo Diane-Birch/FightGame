@@ -6,6 +6,8 @@ from mathutils import Vector, Quaternion
 from pathlib import Path
 base=Path(__file__).resolve().parents[1]
 os.chdir(base)
+sys.path.insert(0,str(base/'tools'))
+from engrave import nib, glove_marks, flurry
 for d in ['work','art','models','mini']: Path(d).mkdir(exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version=0
@@ -134,7 +136,7 @@ X=(1,0,0);Y=(0,1,0);Z=(0,0,1)
 def wrapband(z,r,h,color,sy,slant=0):
     rows=[(z+h*f,r+w) for f,w in [(-.49,-.09),(-.51,-.038),(-.41,-.006),(-.25,.004),(-.13,.001),(-.04,-.009),(.11,.002),(.32,.008),(.44,-.004),(.51,-.026),(.49,-.09)]]
     def warp(x,y,b,a,j):return x,y,b+slant*x+.014*sin(3*a+.3*j)
-    lathe(rows,lambda x,y,b,a,j:gain(color,[.48,.67,.92,1,.93,.64,.91,1.08,1.1,1,.8][j]),cloth,80,sy,warp)
+    lathe(rows,lambda x,y,b,a,j:gain(color,[.17,.36,.84,1,.8,.2,.66,1.02,1.18,.78,.32][j]),cloth,80,sy,warp)
 def sash(start,side,color,length,dz,w,lift=0):
     ox,oy,oz=start
     def at(t,k):
@@ -144,7 +146,10 @@ def sash(start,side,color,length,dz,w,lift=0):
         return at(t,k),gain(color,1+.18*sin(6*k+t*2))
     grid('sash',9,24,strip,cloth,False,flip=side>0)
     for k in [-1,1]:
-        tube(path(lambda t:at(t,k),22),.009,gain(color,.72),cloth,6)
+        tube(path(lambda t:at(t,k),22),.012,'36121b',cloth,6)
+        if length>.4:
+            fold=[V(at(.02+i*.067,.34*k+.13*sin(i*.58)))+V((0,-.007,0)) for i in range(10)]
+            tube(fold,[.001+.008*sin(i*pi/9) for i in range(10)],gain(color,.25),cloth,6)
     if length>.5:
         for k in [-.68,.68]:
             tube(path(lambda t:at(.45+.55*t,k),15),.005,'ffc475',cloth,6)
@@ -158,12 +163,27 @@ def porcini():
         return (x*(1+h),y*(1+h),z+.043*x+.012*sin(4*a)*min(1,rows[j][1]*2))
     def tint(x,y,z,a,j):
         k=min(1,max(0,(j-6+.23*sin(13*a)+.24*sin(31*a))/4))
-        if j<=5:return mix('c78949','ffe2a1',j/5)
-        return gain(mix('f39b4a',mix('70230c','b14a15',max(0,(z-1.8)*1.38)),k),1+.065*sin(20*x+14*y)+.035*sin(40*x-21*y))
+        if j<=5:return mix('271216','6f2917',j/5)
+        return gain(mix('301118',mix('c34019','e3692c',max(0,(z-1.82)*1.39)),.38+.62*k),
+                    1+.068*sin(20*x+14*y)+.039*sin(40*x-21*y))
     lathe(rows,tint,velvet,176,.93,warp)
-    for i in range(38 if fast else 72):
-        a=tau*i/(38 if fast else 72)
-        tube([warp(r*cos(a),.93*r*sin(a),z,a,4) for r,z in [(.58,1.66),(.72,1.633),(.91,1.626),(1.018,1.65)]],[.01,.023,.024,.008],'ffcf89',skin,7)
+    # Grooves read as a dark line under the overhang even during a roll.
+    tube(path(lambda a:warp(1.071*cos(a*tau),.996*sin(a*tau),1.695,a*tau,6),88),
+         .016,'311318',velvet,6)
+    for i in range(44 if fast else 80):
+        a=tau*i/(44 if fast else 80)
+        tube([warp(r*cos(a),.93*r*sin(a),z,a,4) for r,z in [(.58,1.66),(.72,1.633),(.91,1.626),(1.018,1.65)]],
+             [.01,.025,.031,.009],'b36739' if i%3 else '8d4323',skin,7)
+    # Engrave short, broken strokes on meridians all around the crown.
+    def rind(u,v,lift):
+        a=u/186
+        z=1.748+.0044*v
+        r=float(np.interp(z,[h for h,r in rows[7:]],[r for h,r in rows[7:]]))+.005+lift*.007
+        return warp(r*cos(a),.93*r*sin(a),z,a,9)
+    marks=[]
+    for i in range(17):
+        marks+=flurry(69*i,13+(i*37)%95,2+i%2,18,10 if i%3 else -14,4.7)
+    mesh('Crown cuts',*nib(rind,marks,'471720','a54a1a'),velvet)
     for iz,(j,num) in enumerate([(9,10),(11,9),(13,7),(15,4)]):
         for i in range(num):
             a=tau*(i+.43*(iz%2)+.11+rng.uniform(-.15,.15))/num
@@ -172,7 +192,8 @@ def porcini():
             v=warp(r*cos(a),.93*r*sin(a),z,a,j)
             normal=V((cos(a),sin(a)/.93,(rows[j-1][1]-rows[j+1][1])/(rows[j+1][0]-rows[j-1][0]))).normalized()
             sz=rng.uniform(.033,.086)
-            ball(v,(sz,sz*.83,.016),'ffe5b5',skin,V(Z).rotation_difference(normal),20,10)
+            ball(v,(sz*1.19,sz,.014),'4f1813',velvet,V(Z).rotation_difference(normal),16,8)
+            ball(V(v)+normal*.013,(sz,sz*.82,.025),'ffe9c7',skin,V(Z).rotation_difference(normal),20,10)
             if i%3==0:
                 b=a+.115
                 ball(warp(r*cos(b),.93*r*sin(b),z,b,j),(.026,.023,.012),'ffdfac',skin,V(Z).rotation_difference(normal),14,10)
@@ -196,13 +217,13 @@ def morel():
     ridge=np.exp(-(f/.042)**1.65)
     normal=np.cross(np.roll(pos,-1,1)-np.roll(pos,1,1),np.gradient(pos,axis=0))
     normal/=np.maximum(1e-8,np.linalg.norm(normal,axis=2)[...,None])
-    offset=(.153*ridge-.068+.010*np.sin(25*x+19*y+23*z)+.006*np.sin(50*y+33*z)+.004*np.cos(95*x+52*z-21*y))*np.clip(np.sin(pi*t)*5,0,1)
+    offset=(.185*ridge-.088+.010*np.sin(25*x+19*y+23*z)+.006*np.sin(50*y+33*z)+.004*np.cos(95*x+52*z-21*y))*np.clip(np.sin(pi*t)*5,0,1)
     if fast:
         offset=.60*offset+.1*(np.roll(offset,1,1)+np.roll(offset,-1,1)+np.roll(offset,1,0)+np.roll(offset,-1,0))
     pos+=normal*offset[...,None]
     def at(i,j):
         g=ridge[j,i];v=pos[j,i]
-        return v,mix(mix('702408','ec7303',g*2.3+.05), 'ffca44',g**1.3)
+        return v,mix(mix('371217','c45709',g*1.95+.03), 'ffbe56',g**1.27)
     grid('honeycomb',n,m,at,velvet)
 
 def expressions(tag,body,face,sr):
@@ -259,21 +280,32 @@ def fighter(red):
     group(tag)
     root=pivot(tag)
     body=pivot(tag+'_Torso',(0,0,.56),root)
-    color='cb1425' if red else '007277'
+    color='c7171d' if red else '00888d'
     dark='911928' if red else '04404d'
     brown='39141b'
     sr=1 if red else .805
     rows=[(.166,.005),(.17,.23),(.196,.394),(.25,.519),(.33,.61),(.46,.665),(.58,.671),(.69,.64),(.78,.624),(.87,.617),(.97,.611),(1.05,.605),(1.11,.602),(1.165,.6),(1.22,.596),(1.275,.593),(1.35,.588),(1.43,.582),(1.53,.574),(1.66,.57),(1.77,.55),(1.83,.49),(1.89,.31),(1.92,.001)]
     def bodycolor(x,y,z,a,j):
-        shade=.74+.26*min(1,abs(z-(.73 if red else .95))/.22)
-        shade*=min(1,.64+2.2*(1.59-z)) if z<1.59 else .64
-        shade*=.79+.21*min(1,(z-.16)*4)
+        shade=.45+.55*min(1,abs(z-(.73 if red else .95))/.195)
+        shade*=min(1,.44+3.3*(1.565-z)) if z<1.565 else .44
+        shade*=.57+.43*min(1,(z-.16)*4)
         pink=exp(-((abs(x)-.36*sr)/(.10*sr))**2-((z-1.162)/.078)**2)*.94 if y<0 else 0
-        return gain(mix('ffe4af','ff5557',pink),shade)
+        return gain(mix('ffdcad','f55548',pink),shade)
     lathe([(z,r*sr) for z,r in rows],bodycolor,skin,144,.91)
     def face(x,z,ext=.01):
         r=float(np.interp(z,[v[0] for v in rows],[v[1] for v in rows]))*sr
         return (x,-.91*sqrt(max(0,r*r-x*x))-ext,z)
+    def stem(u,v,lift):
+        a=u/139;z=.185+v*.004
+        r=float(np.interp(z,[h for h,r in rows],[r for h,r in rows]))*sr+.003+.007*lift
+        return r*cos(a),r*.91*sin(a),z
+    marks=[]
+    for j in range(9):
+        marks+=flurry(j*98,37+j*11%42,3,13,16 if j%2 else -13,4.3)
+        marks+=flurry(j*98+23,95,3,14,-11,4.2)
+        marks+=flurry(j*98+37,300,4,15,18,4.2)
+        if j!=6:marks+=flurry(j*98,178+j*23%45,2,13,15,4)
+    mesh('Hatching',*nib(stem,marks,'592a21','c07c46'),skin)
     eyes=pivot(tag+'_Eyes',(0,-.5,1.258),body)
     for s in [-1,1]:
         x=s*.249*sr
@@ -339,7 +371,8 @@ def fighter(red):
         ball((s*.427*sr,-.078,.047),(.209,.247,.049),'43252a',rubber,q(Z,.29*s),power=.79)
         def stitch(t):
             return V((s*.427*sr,-.078,.078))+q(Z,.29*s)@V((.206*math.copysign(abs(cos(t))**.84,cos(t)),.25*math.copysign(abs(sin(t))**.84,sin(t)),0))
-        tube(path(lambda t:stitch(t*tau),28),.011,'dc9048',leather,8)
+        tube(path(lambda t:stitch(t*tau)-V((0,0,.009)),28),.014,'260e11',leather,6)
+        tube(path(lambda t:stitch(t*tau),28),.009,'df9854',leather,8)
         for z in [.145,.174]:
             tube([V((s*.427*sr,-.078,z))+q(Z,.29*s)@V((xx,-.249+.016*(z>.15),-.008*abs(xx)/.09)) for xx in [-.084,0,.084]],.012,'ffcf8a',cloth,8)
         p=V((s*.524*sr,-.069,.94 if red else .812))
@@ -355,7 +388,16 @@ def fighter(red):
         ball(wrist-axis*.051,(.196,.194,.024),'ffc96c',leather,rot)
         ball(end,(.251,.238,.262),lambda x,y,z:gain(color,.86+.26*min(1,max(0,(z-end.z+.23)*2.1))),leather,rot,n=48,m=32,power=.82)
         ball(end+V((-s*.149,-.112,-.091)),(.111,.133,.139),gain(color,.86),leather,q(Y,.5*s))
+        # Lay the knuckle scratches ON the superellipsoid in the glove's
+        # own space. They share its joint and material, including in replays.
+        def palm(u,v,lift):
+            x,y=u/66,v/61
+            z=max(.001,1-abs(x)**(2/.82)-abs(y)**(2/.82))**(.82/2)
+            return end+rot@V((.251*x,.238*y,.262*z+.002+.006*lift))
+        mesh('Glove cuts',*nib(palm,glove_marks(),'3b0d1b','762528' if red else '22515a'),leather)
         a0=-1.38 if s==1 else pi-.98
+        tube(path(lambda t:end+rot@V((.253*math.copysign(abs(cos(t*tau))**.82,cos(t*tau)),
+             .241*math.copysign(abs(sin(t*tau))**.82,sin(t*tau)),.014)),38),.009,'341019',leather,6)
         for j in range(17):
             a=a0+j*tau/17
             def seam(t):return end+rot@V((.253*math.copysign(abs(cos(t))**.82,cos(t)),.24*math.copysign(abs(sin(t))**.82,sin(t)),.019))
@@ -440,7 +482,22 @@ def pot():
     group('Hotpot');pivot('Hotpot')
     lathe([(-1,4.87),(-.72,5.12),(-.4,5.29),(-.198,5.34),(-.16,5.36),(-.13,5.42),(-.08,5.43),(-.03,5.38),(-.044,5.28),(-.12,5.20),(-.49,5.15)],lambda x,y,z,a,j:('f8a95a' if j in [4,6,7,8] else 'a5421b'),copper,192)
     lathe([(-.24,5.25),(-.24,4.75),(-.24,4.19)],lambda x,y,z,a,j:mix('b1150b','f45112',.48+.34*sin(27*a+j)),rubber,192)
-    lathe([(-.54,4.03),(-.3,4.19),(-.17,4.24),(-.11,4.24),(-.056,4.23),(-.006,4.16),(.001,4.06),(.001,3.99),(.001,3.86),(.001,3.81),(.001,3.77),(.001,2.2),(.001,1.15),(.001,1.10),(.001,.008)],lambda x,y,z,a,j:['763424','ac4726','6e2e21','b9572a','fa9a42','ffe09d','ee9647','9d4020','a44823','ffd075','c26332','e9894c','ffd080','b6522b','ec9954'][j],copper,220)
+    lathe([(-.54,4.03),(-.3,4.19),(-.17,4.24),(-.11,4.24),(-.056,4.23),(-.006,4.16),(.001,4.06),(.001,3.99),(.001,3.86),(.001,3.81),(.001,3.77),(.001,2.2),(.001,1.15),(.001,1.10)],lambda x,y,z,a,j:['502027','8f3620','43141a','9c421b','f79332','ffde92','c05c22','562120','68251a','ffba61','984320','bf6433','edab68','82331a'][j],copper,220)
+    # A sealed centre (not an open spindle hole). The arena can safely
+    # mask scenery behind this disc, even on a close or tilted camera.
+    n=110 if fast else 220
+    mesh('Copper heart',[(0,0,.001)]+[(1.1*cos(i*tau/n),1.1*sin(i*tau/n),.001) for i in range(n)],
+         [(0,i+1,(i+1)%n+1) for i in range(n)],['d67b44']+['82331a']*n,copper)
+    # Burnished double lip, radial taps and triangular graver marks.
+    # The ring and the mushroom crest are geometry, not paint on a disc.
+    for radius,z,width,c in [(5.385,-.035,.018,'5a2616'),(4.225,-.041,.024,'491718'),
+                              (3.835,.006,.014,'431520'),(1.081,.004,.017,'552020')]:
+        tube(path(lambda t:(radius*cos(t*tau),radius*sin(t*tau),z),112),width,c,copper,6)
+    def casing(u,v,lift):
+        a=u/855;r=3.705-.004*v
+        return r*cos(a),r*sin(a),.003+lift*.004
+    taps=[m for i in range(37) for m in flurry(i*145,18+i*13%61,2+i%2,22,13,6)]
+    mesh('Chased copper',*nib(casing,taps,'5e271d','efa24b'),copper)
     # Inlaid lozenges and a cast mushroom crest. Offset the inlays to prevent z fighting.
     for i in range(48):
         a=i*tau/48;u=V((cos(a),sin(a),0));v=V((-sin(a),cos(a),0))
@@ -454,7 +511,8 @@ def pot():
     tube(path(lambda t:(.944*cos(t*tau),.944*sin(t*tau),.018),68),.021,'ffda8f',copper,8)
     for line in [[(-.21,.012),(-.25,-.45),(-.18,-.55),(.18,-.55),(.25,-.45),(.21,.012)],
                  [(-.61,0),(-.55,.29),(-.33,.52),(0,.60),(.33,.52),(.55,.29),(.61,0),(-.61,0)]]:
-        tube([(x,y,.02) for x,y in line],.036,'ffc975',copper,10)
+        tube([(x,y,.008) for x,y in line],.054,'572017',copper,8)
+        tube([(x,y,.04) for x,y in line],.036,'ffc975',copper,10)
     for i in range(14):
         a=tau*(i+.37)/14
         p=V((4.7*cos(a),4.7*sin(a),-.22))

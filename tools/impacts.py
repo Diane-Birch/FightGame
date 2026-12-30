@@ -9,33 +9,37 @@ from effect_mesh import write
 def burst(guard):
     b.group('冰裂 • Guard' if guard else '火花 • Contact')
     root=b.pivot('Chime' if guard else 'Spark')
-    if guard: shade,mid,tip,hot='0b4aab','1ab9ff','7dfeff','f2ffff'
-    else: shade,mid,tip,hot='c61819','ff631d','ffce37','fffbd9'
+    ink='100f23' if guard else '2b0a16'
+    if guard: shade,mid,tip,hot='093869','0cafce','a3ffff','f1ffff'
+    else: shade,mid,tip,hot='801021','ff4212','ffc22b','fff5bf'
     mat=b.material(root.name+' • enamel',.24,metal=.28)
     shader=mat.node_tree.nodes.get('Principled BSDF')
     attr=next(n for n in mat.node_tree.nodes if n.type=='VERTEX_COLOR')
     mat.node_tree.links.new(attr.outputs[0],shader.inputs['Emission Color'])
     shader.inputs['Emission Strength'].default_value=.71
-    # Four-rail closed sweep. The coloured bevels stay visible in profile.
+    # A black flange on either side of the convex flashing face. All six
+    # rails are part of one solid, so there are no coplanar ink decals.
     def sweep(fn,n):
         vs=[];cs=[];fs=[]
         for i in range(n+1):
             t=i/n;x,z,d,normal,w,h=fn(t)
-            for j,(r,q) in enumerate([(-w,0),(0,h),(w,0),(0,-h)]):
+            rail=[(-1.29*w,0),(-.72*w,.33*h),(-.15*w,h),(.77*w,.43*h),(1.31*w,0),(0,-h)]
+            for j,(r,q) in enumerate(rail):
                 vs.append((x+cos(normal)*r,-d-q,z+sin(normal)*r))
-                cs.append([mid if i>1 else shade,hot if t<.82 else tip,tip if t<.64 else mid,shade][j])
+                cs.append([ink,mid if i>1 else shade,hot if t<.82 else tip,tip if t<.64 else mid,ink,shade][j])
                 if i:
-                    a=(i-1)*4+j;u=(i-1)*4+(j+1)%4
-                    fs.append((a,u,u+4,a+4))
-        fs.extend([(3,2,1,0),tuple(range(4*n,4*n+4))])
+                    a=(i-1)*6+j;u=(i-1)*6+(j+1)%6
+                    fs.append((a,u,u+6,a+6))
+        fs.extend([tuple(reversed(range(6))),tuple(range(6*n,6*n+6))])
         b.mesh('prism',vs,fs,cs,mat)
     def arc(start,extent,r,w,offset):
         def point(t):
             a=start+t*extent
             x=r+(.011 if guard else .084)*t
+            if guard:x*=.888/cos((a%(pi/3))-pi/6)
             profile=.001+sin(pi*t)**.72*(1.14-.41*t)
             return x*cos(a),x*sin(a),offset+.105*sin(2*a+t),a,w*profile,.039*profile
-        sweep(point,max(11,int(23*extent)))
+        sweep(point,max(9,int(14*extent)))
     if guard:
         for j in range(6):
             arc(j*pi/3+.056,.925,.595,.057,.045)
@@ -50,6 +54,20 @@ def burst(guard):
             s=.0008+sin(pi*t)**.72*(1.46-.99*t)
             return x*cos(angle),x*sin(angle),depth*t,angle-pi/2,width*s,width*.66*s
         sweep(shape,7)
+    def crack(a,length,bend,width,depth):
+        # An asymmetric tapered comic lightning fork. The inside corner is
+        # folded backwards and the flanks support the broad face.
+        points=[(.105,0,.08),(.346,bend*.64,1),(.49,-bend*.31,.53),
+                (.435,bend,.85),(.64,bend*.71,.66),(1,.23*bend,.02)]
+        def broken(t):
+            u,v,w=points[round(5*t)]
+            x=u*length
+            return x*cos(a)-v*sin(a),x*sin(a)+v*cos(a),depth+.06*t,a+pi/2,width*w,.05*w
+        sweep(broken,5)
+    for j in range(6 if guard else 7):
+        a=j*2*pi/(6 if guard else 7)+(.0 if guard else -.14)
+        crack(a,(.66+.09*(j%2)) if guard else .91+.31*sin(j*5.6),
+              (.066 if guard else .127)*(-1 if j%2 else 1),.041 if guard else .074,.102)
     for j in range(12 if guard else 17):
         a=j*2*pi/(12 if guard else 17)+.17
         end=.94+.135*sin(2.32*j) if guard else .81+.33*cos(j*2.86)+.21*abs(cos(a))

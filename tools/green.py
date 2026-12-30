@@ -50,6 +50,9 @@ def crown():
                 return point(b,r,y0+(r-r0)*(y1-y0)/(r1-r0)+y)
             loft([(-2,.63,.62),(-1.4,1,1),(2,.85,.84)],
                  ['bde772','8ad867','72d484','3bb373'][(i*7+j)%4],RIND,6,'Jade mosaic',island)
+    # Continuous dark turned edge and a narrow warm reflection above it.
+    for r,y,w,c in [(121,-6,1.24,'182332'),(118,-3,.73,'efbd4f')]:
+        tube([point(j*tau/64,r,y) for j in range(64)],w,c,MATTE,5,loop=True,name='Undercut • Jade')
     # A spray of leaves, a little plum blossom, and a swinging pendant.
     leaf(-62,-35,37,68,14,-38,'b6ff73')
     leaf(-61,-36,39,57,11,-4,'77e897')
@@ -92,6 +95,15 @@ def fist(side):
     for i in range(3):
         oval((i-1)*15,-4,13,10.6,22-abs(i-1)*2,15,['0d9972','14ca8e','08a578'][i],DYE,12)
     oval(-side*21,9,10,12,15,13,'0a8d6d',DYE,12,-side*32)
+    for i in range(3):
+        for j in range(3):
+            mark=[]
+            for t in (0,.25,.5,.75,1):
+                u=-6+2*j+4*t
+                v=7+2*j-8*t
+                z=13.3+15*sqrt(max(.02,1-(u/10.6)**2-(v/20)**2))
+                mark.append(((i-1)*15+u,-4+v,z))
+            tube(mark,[.1,.46,.6,.44,.1],INK,FLAT,4,name='Engraved jade')
     for z,r,c in [(-18,23,BRASS),(-25,21,PINE),(-30,21,'ffcf48')]:
         ring(0,0,z,r,r,4,c,GOLD,18,seg=6)
     for s in [-1,1]:
@@ -103,6 +115,7 @@ def boot(s):
         loft([(-18,11,15),(-10,17,20),(5,21,27,4),(18,23,32,8),(23,22,31,8),
               (24,20,30,8)],PINE,VELVET,18,'Boot')
         oval(0,23,9,23,6,32,'e79b27',GOLD,16)
+        ring(0,20,6,22,30,1.45,INK,MATTE,18,pitch=90,seg=5,name='Boot welt')
         ring(0,-6,0,18,22,3,'ffc62e',GOLD,18,pitch=90,seg=6)
         oval(0,3,27,7,11,6,'13c47f',SILK,10)
 
@@ -173,8 +186,9 @@ def gale():
                     z=43-196*u
                     w=.28+(4 if edge else 25)*sin(pi*u)**.83
                     row=[]
-                    for dr,dz,col in [(0,-.38,'0a835b'),(.26,0,'02ebb0'),(0,.93,'eaff9d'),(-.35,0,'21ce85')]:
-                        if edge:col='fff492' if dz>0 else 'ffb833'
+                    for dr,dz,col in [(0,-.50,'0d1930'),(.26,-.19,'03614c'),(.31,.14,'00d992'),
+                                      (.04,.92,'f6ffb7'),(-.09,1.09,'152a29'),(-.36,.07,'21ce85')]:
+                        if edge:col='fff492' if dz>0 else 'ee8821'
                         row.append(len(vs))
                         vs.append(((r+dr*w)*cos(a),-(r+dr*w)*sin(a),z+dz*w))
                         cols.append(col)
@@ -261,7 +275,7 @@ if __name__=='__main__':
         reset()
         frame(640,1280,'Jade')
         for i,(x,y,w,h) in enumerate(SLOTS):
-            with group(['青头菌 • 出战','青头菌 • 胜利'][i],x+w*.49,y+h-23,0,2.06,
+            with group(['青头菌 • 出战','青头菌 • 胜利'][i],x+w*.49,y+h-14,0,2.06,
                        yaw=17 if not i else -12,asset=('Jade'+str(i),x,y,w,h)):
                 sculpt(i+1)
         frame(320,320,'Jade • Combat')

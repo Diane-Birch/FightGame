@@ -2,7 +2,7 @@
 // No friend identifiers, names or raw data cross back to the main context.
 const canvas=wx.getSharedCanvas(),ctx=canvas.getContext('2d');
 let request=0;
-function text(x,y,value,size,color='#fff4ce'){
+function text(x,y,value,size,color='#ffe8be'){
  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
  ctx.font='bold '+size*2+'px sans-serif';ctx.fillText(String(value),x*2,y*2)
 }
@@ -29,11 +29,15 @@ function render(data,tab,me){
  const key=tab?'wins':'points';
  rows.sort((a,b)=>b[key]-a[key]||b.points-a.points||b.wins-a.wins||a.losses-b.losses||a.name.localeCompare(b.name));
  clear();
- const gold='#ffd264',ivory='#fff4ce';
+ const gold='#ffcc78',ivory='#ffe8be';
  function row(r,i,place){
   const y=32+i*67;
-  ctx.fillStyle=i===5?'#126768':'#052439';
-  ctx.fillRect(0,(y-28)*2,1976,112);
+  // Match the enamel and the recessed gold lip of the main board.
+  const top=(y-28)*2;
+  ctx.fillStyle='#170d17';ctx.fillRect(0,top+3,1976,116);
+  ctx.fillStyle=i===5?'#0c5b60':'#0b2534';ctx.fillRect(0,top,1976,108);
+  ctx.fillStyle=i===5?'#f6bd71':'#875839';ctx.fillRect(0,top,1976,3);
+  ctx.fillStyle=place<=3?gold:'#306474';ctx.fillRect(0,top,10,108);
   text(63,y,place,27,place<=3?gold:ivory);
   text(264,y,r===me?'我 · '+r.name:r.label,23);
   text(528,y,r.tier,25,gold);

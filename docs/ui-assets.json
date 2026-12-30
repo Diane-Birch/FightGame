@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "art_direction_brief": "按选定的四张《一拳下锅》横屏参考图绘制。保留苍山洱海、火锅擂台、红蓝蘑菇拳手与金边按钮。",
-  "source_note": "原图的来源记录保存在 reference 中，仅供比例、色彩和轮廓复核。游戏不读取这些图片；同名模型按原画板尺寸投影。见 docs/modeling.md。",
+  "art_direction_brief": "《一拳下锅》A3 立体美漫。保留苍山洱海、火锅擂台、三位蘑菇拳手与金边按钮。以暖光、冷色反光、墨边、曲面刻痕和分层阴影表现体积。",
+  "source_note": "reference 仅记录旧版参考图的来源，供构图对照。游戏不读取这些图片。没有参考图的部件直接使用 Blender 工程。见 docs/modeling.md。",
   "assets": [
     {
       "id": "Gym",
@@ -112,6 +112,51 @@
         "normalization": "Sharp 调整图集尺寸并转为带透明度的调色板 PNG"
       },
       "source": "models/Cabinet.blend"
+    },
+    {
+      "id": "Seals",
+      "role": "邮件、公告、设置",
+      "path": "mini/Cabinet.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "864x288",
+        "alpha": true,
+        "anchor": "center",
+        "collision": false,
+        "parts": 3,
+        "names": "Seal0…2"
+      },
+      "source": "models/Cabinet.blend"
+    },
+    {
+      "id": "Jade",
+      "role": "青头菌的出战与胜利姿势",
+      "path": "mini/Jade.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "640x1280",
+        "alpha": true,
+        "anchor": "bottom-center",
+        "collision": false,
+        "parts": 2,
+        "names": "Jade0…1"
+      },
+      "source": "models/Jade.blend"
+    },
+    {
+      "id": "Finery",
+      "role": "试穿、出战、头像和结算使用的头饰、短衣与通用拳套",
+      "path": "mini/Finery.bin",
+      "status": "实时模型",
+      "technical": {
+        "dimensions": "Hats 1080x930, Coats 1080x720, Cuffs 1200x300",
+        "alpha": true,
+        "anchor": "Cap, Torso, GloveL, GloveR",
+        "collision": false,
+        "parts": 23,
+        "names": "Hat{0…2}{3…5}, Coat{0…2}{3…5}, Cuff1…5"
+      },
+      "source": "models/Finery.blend"
     },
     {
       "id": "Dali",

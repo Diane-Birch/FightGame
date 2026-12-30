@@ -1,5 +1,6 @@
 """Miniature cloisonné objects for the nine original lobby buttons."""
 from studio_mesh import *
+from engrave import nib,flurry
 
 BROWN='491005';GOLDEN='ffb00d';LIGHT='ffda49';RED='ec211a';DARK='a40704'
 IVORY='fff1cf';TURQ='009d99'
@@ -94,6 +95,11 @@ def laurel():
                      [(24,6,39),(30,7,42),(38,6,40),(43,2,38)]]:
             p=bez(*line,8)
             tube(p,[1.53-.17*i for i in range(len(p))],'9b3905',MATTE,6)
+        def brass(u,v,dz):
+            q=((u+5)/61)**2+((v+8)/53)**2
+            return (u,v,4+53*sqrt(max(.02,1-q))+dz)
+        marks=flurry(-41,-1,3,11,-15,4)+flurry(-14,-29,3,12,-9)+flurry(-27,9,3,11,8)
+        put(mesh('Chased brass',*nib(brass,marks,'763307','f4a82d')),'ffffff',FLAT)
         glint(-30,-25,50,8,3,-58)
         with group(None,-6,57,47):
             loft([(-18,40,31),(-13,47,38),(8,46,38),(13,43,38)],GOLDEN,GOLD,24,'Boxing cuff')
@@ -278,8 +284,56 @@ def scroll():
         tube([(-24,3,42),(-44,7,42),(-36,-7,42)],[4,6,3],ink,MATTE,8,tips=True)
         block(54,4,45,9,13,7,ink,4,1)
 
+def envelope():
+    # Folded ivory stationery in a deep brass case under an embossed wax seal.
+    block(0,3,-8,249,177,39,BROWN,28,8,SILK)
+    block(0,0,8,237,165,38,'d67823',22,8,GOLD)
+    shield([(-107,-61),(107,-61),(107,58),(-107,58)],33,'ffbe55',16,4,0,CERAMIC)
+    shield([(-107,62),(0,-19),(107,62)],40,'ffe098',12,3,0,CERAMIC,3)
+    shield([(-107,-64),(107,-64),(12,21),(0,25),(-12,21)],51,IVORY,14,3,1,CERAMIC,4)
+    for s in (-1,1):
+        tube([(87*s,56,44),(62*s,37,44),(40*s,22,44)],[1,3,1],BROWN,MATTE,6)
+    ring(0,17,49,38,38,5,'6e1506',SILK,24)
+    orb(0,17,51,39,39,14,'be0d0d')
+    ring(0,17,59,32,32,5,RED,GLAZE,24)
+    star(0,17,70,22,False)
+
+def herald():
+    with group('Bell',-11,-17,0,turn=-18):
+        block(-36,65,0,49,102,47,BROWN,14,7,SILK,-12)
+        block(-36,63,10,41,95,51,TURQ,12,6,GLAZE,-12)
+        rod((-112,0,0),(-37,0,0),41,BROWN,GLAZE,20)
+        rod((-108,0,0),(-46,0,0),42,RED,GLAZE,20)
+        rod((-65,0,0),(-50,0,0),50,GOLDEN,GOLD,20)
+        # Trumpet profile: bright rolled outer lip and recessed inner bell.
+        with group(None,0,0,0,turn=-90):
+            loft([(-50,40,40),(-30,41,41),(3,53,53),(40,75,75),
+                  (64,92,92),(72,93,93),(76,88,88)],IVORY,CERAMIC,28,'Flared horn')
+            ring(0,68,0,92,92,13,RED,GLAZE,32,pitch=90)
+            ring(0,51,0,83,83,5,'f69a27',GOLD,32,pitch=90)
+    for a in [-.53,0,.53]:
+        p=[(78+t*cos(a)*1.03,-37+t*sin(a),51) for t in (21,37,53)]
+        tube(p,[6,9,4],LIGHT,GOLD,7,tips=True)
+
+def cog():
+    # Thick beveled teeth meet the boss and surround a dark inset.
+    for i in range(8):
+        with group(None,0,0,0,turn=i*45):
+            block(0,-90,-12,52,72,42,BROWN,8,6,SILK)
+            block(0,-90,4,49,67,47,'ffdd9e',7,5,CERAMIC)
+    rod((0,0,-24),(0,0,22),97,'c7732b',GOLD,40)
+    rod((0,0,18),(0,0,31),91,'ffe3a7',CERAMIC,40)
+    ring(0,0,32,81,81,7,'ffe1a1',CERAMIC,36)
+    ring(0,0,33,48,48,5,'f7c271',GOLD,36)
+    rod((0,0,33),(0,0,38),48,BROWN,MATTE,28)
+    rod((0,1,38),(0,1,39),41,'09232e',FLAT,28)
+
 def badges(rects):
     frame(864,864,'Medals')
     for i,fn in enumerate([laurel,friends,calendar,cup,gloves,canopy,barbell,coin,scroll]):
         with group('%02d • %s'%(i+1,fn.__name__.title()),asset=('Medal'+str(i),*[q*864/1254 for q in rects[i]])):
+            fn()
+    frame(864,288,'Seals')
+    for i,fn in enumerate([envelope,herald,cog]):
+        with group('Seal • '+fn.__name__,i*288+144,144,0,asset=('Seal'+str(i),i*288,0,288,288)):
             fn()

@@ -31,30 +31,32 @@ else:
         return tuple((int(h[i:i+2],16)/255)**2.2 for i in (0,2,4))+(1.,)
     def blade(label,height,palette):
         vs=[];indices=[];colors=[]
-        # Tapering diamond cross sections along four curved rails. The two long
+        # Tapered six-sided nibs with a dark lip and bright core. The two long
         # rails wrap around the cuff, leaving the centre of the glove clear.
         for length,tip,lift,tail,bow,width,depth in [
             (1.24,.13,.21,.04,.157,.048,.16),(.91,.07,-.2,-.19,-.083,.035,.21),
-            (.78,-.23,.36,.32,.065,.018,.095),(.56,-.45,-.11,.045,-.027,.019,.245)]:
-            n=24
+            (.78,-.23,.36,.32,.065,.018,.095),(.56,-.45,-.11,.045,-.027,.019,.245),
+            (.74,-.49,.14,.15,.028,.014,.155),(.32,-.85,-.02,-.114,.018,.017,.114),
+            (.51,-.71,.36,.285,.034,.012,.151),(.4,-.76,-.25,-.21,-.046,.014,.25)]:
+            n=16 if length>.55 else 8
             for j in range(n+1):
                 t=j/n
                 x=tip-length*(1-t)
                 z=tail+(lift-tail)*t+bow*sin(pi*t)
                 y=-depth-.094*sin(t*pi)
-                w=width*(.012+sin(pi*t)**.75*(.46+1.23*t))
+                w=width*(.019+sin(pi*t)**.72*(.73+1.34*t))
                 k=len(vs)
-                for h,(dy,dz) in enumerate([(0,1),(-.62,0),(0,-1),(.62,0)]):
+                for h,(dy,dz) in enumerate([(0,1.28),(-.42,.70),(-.84,.17),(-.52,-.67),(0,-1.19),(.62,0)]):
                     vs.append((x,y+dy*w,z+dz*w))
-                    bright=linear(palette[[1,2,0,1][h]])
-                    dark=linear(palette[0])
+                    dark=linear('1e0d1a')
+                    bright=dark if h in (0,4) else linear(palette[[0,1,2,0,0,1][h]])
                     colors.append(tuple(a+(b-a)*min(1,t*1.7) for a,b in zip(dark,bright)))
                 if j:
-                    for q in range(4):
-                        u=k+q;v=k+(q+1)%4
-                        indices.append((u-4,v-4,v,u))
-                if j==0:indices.append((k+3,k+2,k+1,k))
-                if j==n:indices.append(tuple(range(k,k+4)))
+                    for q in range(6):
+                        u=k+q;v=k+(q+1)%6
+                        indices.append((u-6,v-6,v,u))
+                if j==0:indices.append(tuple(reversed(range(k,k+6))))
+                if j==n:indices.append(tuple(range(k,k+6)))
         mesh=bpy.data.meshes.new(label)
         mesh.from_pydata(vs,[],indices)
         mesh.update()

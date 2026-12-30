@@ -4,7 +4,7 @@ const path=require('node:path');
 const src=path.resolve(__dirname,'../mini'),out=path.resolve(__dirname,'../wechat');
 const groups={
  scenes:['Terraces.bin','Cabinet.bin','Jade.bin'],
- fighters:['Bolete.glb','Morel.glb','Jade.glb','Drum.glb'],
+ fighters:['Bolete.glb','Morel.glb','Jade.glb','Drum.glb','Finery.bin'],
  ring:['Feast.bin','Hotpot.glb','Gallery.bin','Boiling.bin','Detail.bin']
 };
 const origin=process.env.WX_API_ORIGIN||'';

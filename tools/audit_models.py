@@ -7,10 +7,11 @@ import bpy
 root=Path(__file__).resolve().parents[1]
 files=sorted((root/'models').glob('*.blend'))
 expected={
-    'Cabinet':{'Fighters':(1254,1254),'Medals':(864,864)},
+    'Cabinet':{'Fighters':(1254,1254),'Medals':(864,864),'Seals':(864,288)},
+    'Finery':{'Hats':(1080,930),'Coats':(1080,720),'Cuffs':(1200,300)},
     'Terraces':{'Gym':(1440,720),'Inn':(1440,720),'Stage':(1440,720),'Dali':(1672,941)}
 }
-assert {'BoilingPot','Cabinet','Terraces','Drum','Feast','Hotpot-v3'}<={p.stem for p in files}
+assert {'BoilingPot','Cabinet','Finery','Terraces','Drum','Feast','Hotpot-v3'}<={p.stem for p in files}
 for path in files:
     bpy.ops.wm.open_mainfile(filepath=str(path),load_ui=False,use_scripts=False)
     # A rendered result or Blender's internal fallback is not an asset.
@@ -50,7 +51,8 @@ for path in files:
                 assert ob.parent.animation_data and ob.parent.animation_data.action,ob.name
                 controls.setdefault(k,ob)
             required={
-                'Fighters':{1,2,12},'Medals':set(),'Gym':{3,4,5,6,7,8,10,13,14,15,16,17,18},
+                'Hats':set(),'Coats':set(),'Cuffs':set(),
+                'Fighters':{1,2,12},'Medals':set(),'Seals':set(),'Gym':{3,4,5,6,7,8,10,13,14,15,16,17,18},
                 'Inn':{4,5,6,7,8,9,13,14},'Stage':{4,5,7,8,10,11,13},'Dali':{4,5,9,15,16,17,18}
             }[sc.name]
             assert set(controls)==required,(sc.name,set(controls))

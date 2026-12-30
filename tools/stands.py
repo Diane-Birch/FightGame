@@ -22,9 +22,17 @@ def fan(flag):
     group(tag)
     body=pivot(tag+'_Body')
     lathe([(.09,.015),(.12,.204),(.18,.282),(.33,.34),(.55,.358),(.73,.36),(.89,.333),(.985,.22),(1,.01)],
-          lambda x,y,z,a,j:b.gain('fff0c5',.73 if z>.87 or z<.2 else 1),b.skin,32,.95)
+          lambda x,y,z,a,j:b.gain('ffdeac',.47 if z>.87 or z<.2 else .84 if j==4 else 1),b.skin,32,.95)
     for s in [-1,1]:
-        oval((s*.158,-.04,.092),(.116,.162,.103),'884132')
+        oval((s*.158,-.04,.092),(.116,.162,.103),'6a321e')
+        # A lifted eyebrow and a pair of cheek flicks. Same body batch.
+        for side in [0,1]:
+            x,y=s*(.198+side*.032),-.301+side*.02
+            mesh('Dimple',[(x,y,.561),(x+s*.022,y+.01,.59),(x+s*.034,y+.02,.602)],
+                 [(0,1,2)],['632522']*3,b.skin)
+        brow=[(s*x,y,z) for x,y,z in [(.084,-.34,.802),(.149,-.317,.827),
+               (.227,-.275,.811),(.154,-.32,.801)]]
+        mesh('Brow',brow,[(0,1,2,3)],['30121a']*4,b.skin)
         oval((s*.224,-.266,.577),(.069,.014,.038),'ff9479',q(Z,s*.65))
     pivot(tag+'_Eyes',(0,-.33,.715),body)
     for s in [-1,1]:
@@ -38,20 +46,37 @@ def fan(flag):
     grid('laugh',13,1,grin,b.skin,False)
     oval((0,-.358,.519),(.067,.009,.029),'ff826c')
     pivot(tag+'_Trim',(0,0,.345),body)
-    lathe([(.274,.315),(.286,.349),(.35,.359),(.372,.342)],'ec4127',b.cloth,30,.96)
+    lathe([(.274,.315),(.286,.349),(.332,.361),(.35,.359),(.372,.342)],
+          lambda x,y,z,a,j:['4c1219','8e1514','ff3921','f7ae46','612317'][j],b.cloth,28,.96)
     # Two cap silhouettes and real domed white spots.
     hat=pivot(tag+'_Hat',(0,0,.96),body)
     rise=.105 if flag else 0
-    lathe([(.899,.015),(.88,.379),(.88,.47),(.91,.526),(.98,.535),(1.10,.507),(1.223+rise*.36,.439),
-           (1.34+rise*.75,.314),(1.404+rise,.173),(1.432+rise,.006)],
-           lambda x,y,z,a,j:'ffe3a4' if j<3 else 'db352b',b.skin,36,.97)
+    profile=[(.899,.015),(.88,.379),(.88,.47),(.91,.526),(.929,.535),(.98,.535),
+             (1.10,.507),(1.223+rise*.36,.439),(1.34+rise*.75,.314),(1.404+rise,.173),(1.432+rise,.006)]
+    lathe(profile,lambda x,y,z,a,j:['4d221f','714226','e6af72','2b101b','40141d'][j]
+          if j<5 else 'db352b',b.skin,32,.97)
+    # Follow the curvature instead of drawing floating lines on a plane.
+    def brim(a,z):
+        j=next(i for i,(h,r) in enumerate(profile) if h>=z)
+        h0,r0=profile[j-1];h1,r1=profile[j]
+        r=r0+(r1-r0)*(z-h0)/(h1-h0)+.005
+        return r*sin(a),-.97*r*cos(a),z
+    for a,z in [(-1.1,1.08),(-.42,1.024),(.55,1.215),(.88,1.028)]:
+        for j in range(3):
+            k=a+j*.043;y=z+j*.013
+            pts=[brim(k,y),brim(k+.023,y+.033),brim(k+.162-j*.017,y+.095-j*.013),brim(k+.073,y+.038)]
+            mesh('Etch',pts,[(0,1,2,3)],['451420']*4,b.skin)
     pivot(tag+'_Spots',(0,0,.96),hat)
     for j in range(5):
         a=(j-2)*.845
-        r=.468 if j%2==0 else .355
         h=1.18+.114*(j%2)+rise*(.25+.38*(j%2))
-        oval((r*sin(a),-r*cos(a)*.97,h),(.088,.021,.069), 'fff5d6',
-             q(Z,a)@q(X,-.55-.27*(j%2)),n=8,m=4)
+        # A dark inset, rolled lip and ivory dome in a single three-step cap.
+        center=V(brim(a,h))
+        rot=q(Z,a)@q(X,-.55-.27*(j%2))
+        def scale(i,k):
+            t=i*pi/5;r,d,c=[(1.13,.001,'39161a'),(1,.009,'673118'),(.84,.023,'fff1d5'),(.06,.03,'fff4dc')][k]
+            return center+rot@V((.085*r*cos(t),-d,.066*r*sin(t))),c
+        grid('Scale',10,3,scale,b.skin)
     for s in [-1,1]:
         arm=pivot(tag+('_ArmL' if s<0 else '_ArmR'),(s*.279,-.04,.434),body)
         tube([(s*.27,-.04,.434),(s*.4,-.126,.494),(s*.489,-.183,.608)],[.081,.076,.064],'ffe39e',b.skin,12)
@@ -77,6 +102,7 @@ def deck():
             r,h=[(radius,-1.75),(radius,height-.07),(radius-.016,height-.04),(radius,height),
                  (radius+depth,height),(radius+depth,-1.75)][j]
             c=['512737','7c3922','edac4b','ad4d27','74351d','3e1721'][j]
+            if j in (1,3,4):c=b.gain(c,.81+.15*sin(5*i)+.04*sin(i*j))
             return (r*sin(a),r*cos(a),h),c
         grid('oak',81,5,stair,b.cloth,False)
         for end in [0,80]:
@@ -180,7 +206,7 @@ sky=b.sc.world.node_tree.nodes.get('Background')
 sky.inputs[0].default_value=(.24,.16,.22,1)
 sky.inputs[1].default_value=.62
 for name,energy,loc,diam,color in [
-        ('Lanterns',2240,(0,.3,6),7,'ffeace'),('Sky',1800,(-6,-3,8),6,'c3e1ff'),
+        ('Lanterns',2240,(0,.3,6),7,'ffeace'),('Sky',1800,(6,-4,8),6,'ffe5c3'),
         ('Rim',2900,(2,10,6),6,'ffdfa1')]:
     ld=bpy.data.lights.new(name,'AREA')
     ld.energy=energy;ld.size=diam;ld.color=b.col(color);ld.shape='DISK'

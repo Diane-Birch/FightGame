@@ -47,8 +47,8 @@ def cumulus():
             row.append(len(vs))
             vs.append((R*cos(b),R*sin(b),cos(a)))
             k=max(0,sin(b)*R+.16)
-            color=mix('ffffff','a9c6ea',.72*k)
-            cols.append((*color[:3],round(255*abs(cos(a))**1.37*(.8 if i<=2 else .29))))
+            color=mix('fffcf7','8faacf',min(1.,max(0.,.83*k-.06*cos(3*b))))
+            cols.append((*color[:3],round(255*abs(cos(a))**.74*(.88 if i<=2 else .25))))
         if i:closed(fs,last,row)
         else:fs.append(row[::-1])
         last=row
@@ -69,7 +69,7 @@ def clouds(x,y,r,z,c,rng):
             col=mix(c,'ffffff',rng.uniform(.34,.92))
             k=rng.uniform(-3,3);sy*=cloud.uniform(.51,1.31)
             a=u*w+cloud.uniform(-5,5);b=4-sy*.41+tilt*u+cloud.uniform(-4,5)
-            halo(a,b+3,k,sy*1.96,sy*1.34,(*col[:3],131),n=10)
+            halo(a,b+3,k,sy*1.96,sy*1.34,(*col[:3],87),n=10)
             template('cloud',cumulus,'Cloud • Head',a,b,k+4,sy*1.54,sy,sy*.81,c=col)
             if j%3==1:
                 template('cloud',cumulus,'Cloud • Spray',a+14,b-3,k+13,sy*.7,sy*.62,sy*.42,c='ffffff')
@@ -99,10 +99,10 @@ def cirrus(kind):
 def sky(kind,W,Y,rng):
     with group('01 • 天光 / Sky'):
         rows={
-          'Gym':[(0,'068eff'),(73,'36acff'),(131,'78cdff'),(210,'c9ecfe'),(330,'768dd4')],
-          'Dali':[(0,'288af5'),(75,'5db5fd'),(161,'addfff'),(245,'edf7ff'),(350,'e5c6bf')],
-          'Inn':[(0,'051d59'),(72,'153c94'),(122,'6b5896'),(190,'f09295'),(259,'ce6a87')],
-          'Stage':[(0,'655daa'),(42,'be689d'),(91,'fa8586'),(143,'ffbe78'),(202,'ffde87'),(280,'fc9f7c')]
+          'Gym':[(0,'244682'),(73,'466da7'),(131,'7496bc'),(210,'bbcad4'),(330,'788397')],
+          'Dali':[(0,'203e78'),(75,'40669a'),(161,'789ec0'),(245,'f8e8d1'),(350,'c1bfc3')],
+          'Inn':[(0,'10152b'),(72,'1b3464'),(122,'474577'),(190,'c46958'),(259,'9b443a')],
+          'Stage':[(0,'393867'),(42,'984865'),(91,'d7544a'),(143,'ff9554'),(202,'ffde87'),(280,'c75f3c')]
         }[kind]
         band([[(-20,y,-720,c),(W+20,y,-720,c)] for y,c in rows],name='Dome • Horizon')
         if kind in ('Stage','Inn'):cirrus(kind)

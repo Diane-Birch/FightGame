@@ -85,7 +85,12 @@ def revolve(k,name,n,rows,material):
     for r,h in rows:
         now=len(v)
         for j in range(n):
-            a=j*T/n;v.append((r*cos(a),r*sin(a),h))
+            a=j*T/n
+            # Hand-blown facets on large soup bells; not mathematically
+            # perfect chrome spheres. Keep the base and the waterline fixed.
+            glass=k in (1,2,6)
+            wobble=(.036*cos(5*a+.67*h)+.027*sin(3*a))*r*r if glass else 0
+            v.append((r*(1+wobble)*cos(a),r*(1-wobble)*sin(a),h*(1+.31*wobble)))
         if prev is not None:
             for j in range(n):
                 l=(j+1)%n;f.append((prev+j,prev+l,now+l,now+j))
@@ -116,7 +121,9 @@ def mist(m):
                 k=len(v)-1;f.append((k-8,k-7,k,k-1))
     return geometry(5,'Curl • 水汽薄纱',v,f,m,w)
 def edge_height(a):
-    return .404+.51*(.5+.5*cos(a*7+.68*sin(3*a)))**2.8+.117*sin(4*a)+.086*cos(9*a)+.12*sin(a)
+    # Seven swept points, a short rest and a second knife-like spur.
+    turn=a*7+.68*sin(3*a)
+    return .334+.667*(.5+.5*cos(turn))**5+.109*sin(4*a)+.059*cos(9*a)+.113*sin(a)+.13*(.5+.5*cos(turn-1.45))**12
 def lip(a):
     return .25*edge_height(a)+.069*sin(6*a+2)
 def crown(m):
@@ -141,18 +148,18 @@ def rim(m):
         h=edge_height(a)
         r=1.02+lip(a)
         for j in range(6):
-            b=j*T/6;th=.015+.054*h**4
+            b=j*T/6;th=.014+.049*h**3
             v.append(((r+th*cos(b))*cos(a)+.12,(r+th*cos(b))*sin(a),h-.053+th*sin(b)))
             p=i*6+j;q=i*6+(j+1)%6;f.append((p,(p+6)%(n*6),(q+6)%(n*6),q))
     # Rounded knobs at the tips, plus narrow liquid bridges on the trailing side.
     for j in range(7):
         a=max([j*T/7+(k-30)*.009 for k in range(61)],key=edge_height)
-        h=edge_height(a);radius=1.02+lip(a);rad=.034+.035*h
+        h=edge_height(a);radius=1.02+lip(a);rad=.029+.032*h
         for l in range(7):
             v0=len(v);lat=pi*(l/6-.5)
             for i in range(10):
                 t=T*i/10
-                v.append((radius*cos(a)+.12+rad*cos(lat)*cos(t),radius*sin(a)+rad*cos(lat)*sin(t),h-.053+rad*1.21*sin(lat)))
+                v.append((radius*cos(a)+.12+rad*cos(lat)*cos(t),radius*sin(a)+rad*cos(lat)*sin(t),h-.053+rad*1.56*sin(lat)))
                 if l:
                     p=v0+i;z=v0+(i+1)%10;f.append((p-10,z-10,z,p))
     return geometry(10,'Liquid rim • 水花金边',v,f,m)
@@ -162,7 +169,7 @@ def templates():
     pearl=mat('04  •  Froth   /   碎沫','ffbd38',.24,.17,.44,.22)[0]
     capmat=amber('06  •  Membrane   /   薄泡膜',True)
     wave=amber('07  •  Red splash   /   涌起的红汤');next(n for n in wave.node_tree.nodes if n.type=='BSDF_PRINCIPLED').inputs['Alpha'].default_value=.82
-    return [sheet(oil),cap(1,'Bell • 大泡',20,8,gem),cap(2,'Pearl • 小泡',11,4,gem),
+    return [sheet(oil),cap(1,'Bell • 大泡',16,7,gem),cap(2,'Pearl • 小泡',10,4,gem),
         cap(3,'Foam • 泡沫',6,3,pearl,-.5),ripple(tiny),mist(vapor()),
         cap(6,'Pocket • 食材泡',40,14,capmat),crown(wave),cap(8,'Droplet • 飞沫',9,6,tiny,-pi/2),
         cap(9,'Simmer • 跳珠',7,5,tiny,-pi/2),rim(pearl)]

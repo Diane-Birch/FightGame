@@ -24,7 +24,7 @@ function viewer(files,createStudio){
  function buffer(data,target=gl.ARRAY_BUFFER){
   const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);return b
  }
- const studio=createStudio(gl,program,buffer,n=>Uint8Array.from(atob(files[n]),c=>c.charCodeAt(0)).buffer,['Cabinet','Terraces']);
+ const studio=createStudio(gl,program,buffer,n=>Uint8Array.from(atob(files[n]),c=>c.charCodeAt(0)).buffer,null,['Cabinet','Terraces']);
  const shade=program('attribute vec2 p;uniform vec4 T;varying vec2 uv;void main(){uv=p;gl_Position=vec4(T.xy+p*T.zw,0.,1.);}',
    'varying vec2 uv;void main(){gl_FragColor=vec4(.17,.05,.08,.77*(1.-smoothstep(.08,1.,length(uv))));}');
  const vb=buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1])),xy=gl.getAttribLocation(shade,'p'),T=gl.getUniformLocation(shade,'T');
@@ -137,7 +137,7 @@ button,nav button,select,#play{font-size:12px;padding:4px 6px}.panel{margin-top:
 <option value="tree">樱花特写</option><option value="pot">火锅特写</option></select>
 <button id="blink">定格眨眼</button><button id="slow">0.25×</button><button id="next">下一帧</button><button id="play">暂停</button></div>
 </div></main><script>const module={};
-const require=()=>{const module={};${read('gear.js')};return module.exports};
+const require=path=>{if(path!=='./ink.js')throw Error(path);const module={};${read('ink.js')}return module.exports};
 ${read('studio.js')}
 ;(${viewer})(${JSON.stringify(sources)},module.exports);</script></body></html>`;
 fs.mkdirSync(path.dirname(out),{recursive:true});

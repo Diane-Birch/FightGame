@@ -33,7 +33,7 @@ def deck(kind,edge):
             g=max(0,1-abs((x-635)/770)**2)
             if gym:
                 q=max(0,1-(y-480)/248)
-                tone=mix('724447','ee9b7b',.18+.52*g+.3*q)
+                tone=mix('583031','de8959',.18+.52*g+.3*q)
             elif night:
                 tone=mix('3c1c29','b96951',.29+.71*g-.79*max(0,(y-395)/344))
             else:tone=mix('401e2a','814341',.45*g+.24)
@@ -45,46 +45,73 @@ def deck(kind,edge):
             for x in cols:
                 a=point(x,u);b=point(x,u+gap)
                 co=plank(x,a)
-                for i,(delta,k) in enumerate([(0,.51),(.046,.81),(.078,1.24),(.36,1.05),(1,.96)]):
+                for i,(delta,k) in enumerate([(0,.21),(.062,.48),(.085,1.28),(.39,1.04),(1,.79)]):
                     y=a+(b-a)*delta
                     rows[i].append((x,y,92+.36*(y-base),dim(co,k)))
             band(rows,WOOD,name='Chestnut • %02d'%j)
+            # Irregular kerfs with a warm upper arris and a cool dark core.
+            # Each plank has its own perspective cuts. No repeated imprint.
+            if rows[0][0][1]<740 and rows[-1][-1][1]>base-30:
+                kerfs=Random(47*j)
+                for x0 in (215,635,1080):
+                    x=x0+kerfs.uniform(-163,165)
+                    y0,y1=point(x,u),point(x,u+gap)
+                    if y1-y0<4:continue
+                    pts=[]
+                    for t in (0,.48,1):
+                        y=y0+t*(y1-y0)
+                        pts.append((x+(y-y0)*.00094*(x-635),y,92.8+.36*(y-base)))
+                    tube(pts,[.48,1.2,.42],'27131b',FLAT,4,name='Join • Mortise')
+                    for a in (-6,6):
+                        xx,yy,zz=pts[1]
+                        oval(xx+a,yy,zz+1,1.96,1.17,.8,'402028',MATTE,7,name='Iron nail')
             u+=gap
-        for i in range(242):
+        for i in range(314):
             x=rng.uniform(-50,1470);y=rng.uniform(base+10,725)
             if y<profile(edge,x):continue
             angle=.115 if gym else .007
             z=94+.36*(y-base)
-            w=rng.uniform(9,69);h=rng.uniform(.2,.63)
+            w=rng.uniform(9,69);h=rng.uniform(.29,1.13)
             dx=angle*w
-            diamond([(x-w,y-dx,z-.36*dx),(x,y-h,z),(x+w,y+dx,z+.36*dx),(x,y+h,z)],rng.choice(['773b2e9e','ffc58b73']))
+            diamond([(x-w,y-dx,z-.36*dx),(x,y-h,z),(x+w,y+dx,z+.36*dx),(x,y+h,z)],rng.choice(['2e1311bc','fcd29c7a']))
         if gym:
             # Dappled cast shadows on either side of the sunlit training spot.
             for s in (-1,1):
                 for i in range(18):
                     x=720+s*rng.uniform(336,819);y=rng.uniform(517,780)
-                    halo(x,y,193,rng.uniform(114,308),rng.uniform(37,121),'24193761',rng.uniform(-20,22))
+                    halo(x,y,193,rng.uniform(114,308),rng.uniform(37,121),'100f2268',rng.uniform(-20,22))
                 for i in range(58):
                     x=720+s*rng.uniform(355,781);y=rng.uniform(535,737)
                     halo(x,y,195,rng.uniform(12,65),rng.uniform(6,22),'ffb77b6b',rng.uniform(-24,12),n=9)
+            for x,y,w,h,rot in [(48,563,290,39,-8),(147,507,85,16,-5),(721,499,135,26,0),
+                                (794,510,72,14,-6),(301,481,61,11,-4)]:
+                halo(x,y,195,w,h,'1b1122c2',rot)
             chalk=Random(310)
             with group(None,724,594,202,1,.52,1):
                 rim=[(145*cos(tau*j/216),101*sin(tau*j/216),0) for j in range(216)]
-                tube(rim,[chalk.uniform(13.6,16.3) for q in rim],'ffdfb7',FLAT,8,loop=True,name='Flour • Crest')
+                tube(rim,[chalk.uniform(13.6,16.3) for q in rim],'dfa471',FLAT,8,loop=True,name='Flour • Crest')
             flecks=Patch()
             for j in range(387):
                 a=chalk.uniform(0,tau);w=chalk.uniform(.45,2.1);r=chalk.uniform(-13,13)
                 x=724+(145+r*1.38)*cos(a);y=594+(52+r*.74)*sin(a)
                 flecks.jewel(x,y,214,w,w*.63,.8,chalk.choice(['d99670','f8ca9b','fff5c6']),4,a)
             put(flecks.finish('Inlaid • Chalk chips'),'ffffff',FLAT)
-            with group(None,724,590,214,turn=-5):stamp(0,0,0,1.04,.51,'ffdfb7')
+            with group(None,724,590,214,turn=-5):stamp(0,0,0,1.04,.51,'dfa471')
         elif night:
             for u in (72,152,623,831,1267,1377):
                 halo(u,415,249,79,193,'ff762686')
                 for i in range(9):
                     halo(u+rng.uniform(-18,18),422+i*16,250,41,6,'ffb9465b',n=9)
-            with group(None,720,489,256,1,.55,1):ring(0,0,0,590,178,15,'ffca8b',FLAT,100,seg=6)
-            stamp(719,534,266,1.34,.625,'ffcf95')
+            # The night terrace uses hammered brass inlays rather than the
+            # daylight chalk. A dark rebate and bevels catch the lanterns.
+            with group('客栈 • Inlaid practice circle',720,489,256,1,.55,1):
+                ring(0,2,-7,590,178,15,'461f25',FLAT,100,seg=6)
+                ring(0,0,0,590,178,10,'e59846',GOLD,100,seg=8)
+                ring(0,0,6,575,163,2.4,'ffd692',GOLD,96,seg=5)
+                for j in range(28):
+                    a=tau*j/28
+                    oval(590*cos(a),178*sin(a),11,5.8,6.9,2,'ffd891',GOLD,7,name='Brass • Tack')
+            stamp(719,530,270,1.34,.625,'ffc46b',True)
         else:
             halo(721,572,226,963,145,'1e090beb')
 
@@ -175,7 +202,7 @@ def bench(x,y,z,w,night):
                     a=terry.uniform(-1.5,1.5);u=terry.uniform(-40,44)
                     col='fd6052' if 18<u<25 or 32<u<39 else 'f3ded2'
                     loops.jewel(u,25*sin(a),26*cos(a),terry.uniform(.6,1.6),1,.8,col,5)
-                put(loops.finish('毛圈 • Cotton stitches'),'ffffff',MATTE)
+                put(loops.finish('毛圈 • Cotton stitches'),'ffffff',FLAT)
                 oval(-42,0,10,17,25,19,'e9d7cc',MATTE,18)
                 p=[]
                 for i in range(49):

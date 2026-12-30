@@ -5,6 +5,7 @@ import sys,struct,bpy
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import build as b
 from build import V,grid,group,ball,tube,pivot,path,bend,flush,leather
+from engrave import nib,flurry
 # The local strike direction is -Y in Blender, +Z in the game.
 def signed(a,p=.8):return copysign(abs(a)**p,a)
 def loft(rows,n=24,p=.78):
@@ -28,11 +29,20 @@ def mitten():
           (-.24,.494,.48,.055,'fb2513'),(.005,.517,.503,.056,'ff4117'),(.212,.495,.478,.05,'fd3316'),
           (.36,.43,.403,.038,'fd260c'),(.465,.303,.263,.022,'ff681b'),(.51,.106,.094,.01,'ff9426'),
           (.514,.002,.002,.01,'ffb432')],32,.79)
-    cuff(-.75,.36,.34,.36,'6d0a25','ca1822')
+    # The curved knuckle carries three brush clusters, deep umber in
+    # shadow and a gilded turn at the ridgeline. Joined to the same prop.
+    def knuckle(u,v,h):
+        a=u/100;d=v/110
+        r=.517-.09*abs(d)-.11*d*d
+        return ((r+.013+h*.012)*signed(cos(a)),-d,.055+(r+h*.015)*signed(sin(a)))
+    marks=flurry(-21,-15,4,23,20,5.5)+flurry(80,-12,3,18,17,6)+flurry(295,-7,5,21,20,6)
+    b.mesh('Knuckle cuts',*nib(knuckle,marks,'3b0d1e','ffae37'),leather)
+    cuff(-.75,.36,.34,.36,'531123','bd131e')
     for d in (-.941,-.56):cuff(d,.373,.355,.073,'ed6c16','ffe890')
     cuff(-.424,.389,.375,.04,'97311c','ffae32')
     ball((.354,-.045,-.235),(.219,.316,.212),'fd3a18',b.leather,b.q(b.Z,-.36),n=32,m=20,power=.86)
     # Stitched piping along the palm, side emblems and flame inlays.
+    line([(.519*signed(cos(a)),.225,.056+.497*signed(sin(a))) for a in [j*pi/24 for j in range(49)]],.022,'421225')
     line([(.517*signed(cos(a)),.21,.056+.491*signed(sin(a))) for a in [j*pi/24 for j in range(49)]],.013,'ffc142')
     for s in [-1,1]:
         ball((s*.358,.746,0),(.033,.149,.151),'ffbd37',b.leather,n=24,m=18)
@@ -51,7 +61,9 @@ def greave():
           (-.98,.336,.333,.01,'109cbd'),(-.67,.292,.275,0,'1153a1'),(-.41,.25,.236,0,'092865'),
           (-.26,.271,.256,0,'087797'),(-.12,.305,.346,.034,'0fbaba'),(.08,.31,.55,.215,'079eb7'),
           (.236,.336,.665,.301,'0e82ad'),(.348,.327,.658,.313,'10458b'),(.36,.01,.01,.28,'183560')],28,.75)
-    cuff(-1.255,.355,.353,.18,'10315e','1475aa')
+    cuff(-1.255,.355,.353,.18,'112044','107ab1')
+    for z,r in [(-1.154,.35),(-.50,.278)]:
+        cuff(z,r,r,.028,'100e23','11162c')
     for z,x in [(-1.365,.357),(-1.152,.367),(-.486,.282)]:
         cuff(z,x,x,.069,'197195','98fff2')
     for z in (-.85,-.726,-.602):cuff(z,.319-(z+.85)*.21,.305-(z+.85)*.21,.04,'0d4674','36e3e1')
@@ -60,6 +72,9 @@ def greave():
     loft([(.302,.315,.648,.301,'182250'),(.359,.34,.699,.312,'22bad1'),(.392,.347,.704,.312,'d9fff1'),
           (.429,.344,.7,.312,'6fffff'),(.448,.316,.684,.312,'0f89c4'),(.476,.308,.669,.311,'18256b'),
           (.479,.004,.004,.311,'15478e')],32,.752)
+    def sole(u,v,h):
+        return (u*.006,-.48-h*.014,.32+v*.007)
+    b.mesh('Tread cuts',*nib(sole,flurry(-38,-37,4,13,21)+flurry(12,39,3,13,18),'0b1528','137b97'),leather)
     for i in range(10):
         h=-.22+i*.121
         w=.27-.09*((h-.31)/.57)**2
@@ -112,4 +127,4 @@ scene.render.engine='CYCLES';scene.cycles.samples=8;scene.cycles.use_denoising=T
 scene.render.resolution_x=1280;scene.render.resolution_y=720;scene.render.resolution_percentage=100
 scene.render.filepath='//../art/Phantoms.png'
 bpy.ops.wm.save_as_mainfile(filepath=str(b.base/'models'/'Phantoms.blend'),relative_remap=False)
-bpy.ops.render.render(write_still=True)
+if '--save-only' not in sys.argv:bpy.ops.render.render(write_still=True)

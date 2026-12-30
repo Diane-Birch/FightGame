@@ -102,7 +102,7 @@ def frame(w,h,name):
     target=V((w*UNIT*.5,-h*UNIT*.5,1))
     sc.camera.location=target+V((0,0,39))
     for label,loc,watt,rgb,size in [
-        ('Softbox',(-6,8,13),2850,(1,.9,.79),6),('Lake bounce',(7,3,9),1110,(.78,.87,1),6),
+        ('Softbox',(8,8,10),2490,(1,.87,.75),5),('Lake bounce',(-7,3,9),990,(.7,.82,1),6),
         ('Upper rim',(0,9,2),1500,(1,.71,.43),4)]:
         light=bpy.data.lights.new(label,'AREA');light.energy=watt;light.size=size;light.color=rgb
         o=bpy.data.objects.new(label,light);parent.objects.link(o)
@@ -461,7 +461,7 @@ def export(name,verify=False):
         sc.frame_set(1);sc.view_layers[0].update()
     sealed.cache_clear();corners.cache_clear()
     parts=sorted((g for g in bpy.data.collections if 'key' in g),key=lambda g:g['key'])
-    lut={};templates=[];instances=[];total=0
+    lut={};payloads={};templates=[];instances=[];total=0
     for g in parts:
         objects=[o for o in g.all_objects if o.type=='MESH' and not o.hide_render]
         if name=='Terraces':objects=[o for o in objects if in_frame(o,g['frame'])]
@@ -483,12 +483,21 @@ def export(name,verify=False):
             # A fixed orthographic shot has a constant line of sight even
             # under a planar flip, translation or swing. Keep all triangles
             # for tilted, translucent or heavily deforming pieces.
-            front=(f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT)
+            # Wearable sculptures turn through 360 degrees on a live rig.
+            front=(name!='Finery' and f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT)
                    and abs(mat[0][2])+abs(mat[1][2])<1e-6*mat[2][2]
                    and sealed(m))
             key=(m,front)
             if key not in lut:
-                lut[key]=len(templates);templates.append(encoded(m,front))
+                # Poses in the .blend stay independently editable. Only fold
+                # byte-identical camera meshes, including normals and colour;
+                # each instance keeps its own finish, rig, transform and tint.
+                template=encoded(m,front)
+                signature=bytes(template[0])
+                if signature not in payloads:
+                    payloads[signature]=len(templates)
+                    templates.append(template)
+                lut[key]=payloads[signature]
             t=lut[key];vert+=templates[t][1];tri+=templates[t][2]
             records.extend(pack('<HBB4B12f2f',t,f,int(kind),*rgba,*(v for row in list(mat)[:3] for v in row),x,y))
         instances.append(records)

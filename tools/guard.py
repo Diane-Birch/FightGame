@@ -52,7 +52,7 @@ for act in list(bpy.data.actions):
 # exactly on a pristine shield, even after vertex quantization.
 outer=[(0,.77),(.38,.63),(.65,.49),(.62,.035),(.50,-.34),(.29,-.58),(0,-.78),(-.29,-.58),(-.5,-.34),(-.62,.035),(-.65,.49),(-.38,.63)]
 rings=[(0,.163,0),(.26,.152,.025),(.42,.134,-.035),(.55,.119,.042),(.68,.098,-.03),(.79,.079,.021),(.835,.071,0),(.866,.096,0),(.948,.077,0),(1,.018,0),(1,-.055,0)]
-colours=['0D6771','188D88','116F78','0C5861','063E51','75DED0','8B461C','FFE197','E39A36','773816']
+colours=['074657','158583','0C666E','074855','052A40','77E5D6','451823','FFE8A2','CB731D','32111A']
 def point(i,j):
     x,y=outer[i%12];r,z,w=rings[j];w*=1 if i%2 else -1
     return Vector((x*r+y*w,y*r-x*w,z))
@@ -62,13 +62,14 @@ def tri(a,b,c,color):
 def quad(a,b,c,d,color):
     tri(a,b,c,color);tri(a,c,d,color)
 def plate(profile,z,colour):
-    # Face with a raised edge around the mushroom badge.
+    # Raised ivory enamel and a shadow flange inside the badge.
     mx=sum(p[0] for p in profile)/len(profile)
     my=sum(p[1] for p in profile)/len(profile)
     for i,(x,y) in enumerate(profile):
         u,v=profile[i-1]
         a,b=Vector((u,v,z)),Vector((x,y,z))
         tri(Vector((mx,my,z+.026)),a,b,colour)
+        seam(a,b,.009,'39121A',.005)
         quad(a,b,Vector((x,y,z-.043)),Vector((u,v,z-.043)),'985129')
 def seam(a,b,w,col,rise):
     tangent=b-a;d=Vector((-tangent.y,tangent.x,0)).normalized()*w
@@ -80,6 +81,18 @@ for i in range(12):
     for j,col in enumerate(colours):
         if j<5 and i%3==1:col=['138184','189490','0F8083','096974','064758'][j]
         quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),col)
+    # Engraved double key line, attached to each breakaway segment.
+    # Opening a seam removes the correct portion of the chasing as well.
+    for j,w,col in [(6,.012,'2E0F1A'),(8,.014,'581D1B'),(9,.013,'240F1D')]:
+        seam(point(i,j),point(i+1,j),w,col,.012)
+    if i%3!=1:
+        for k in range(3):
+            p=point(i,3).lerp(point(i+1,3),.11+.13*k)
+            q=point(i,4).lerp(point(i+1,4),.34+.16*k)
+            delta=q-p
+            mid=p.lerp(q,.54)+Vector((-delta.y,delta.x,0))*.11
+            off=Vector((0,0,.008))
+            tri(p+off,q+off,mid+off,'08203A')
     # Bronze interior at the open rim of a missing shard.
     for h in (i,i+1):
         for j in range(9):

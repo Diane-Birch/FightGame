@@ -60,13 +60,25 @@ def punchbag():
                   (245,47,44),(268,46,43),(286,42,39),(295,34,34),(300,19,17)],
                  '4e2219',SILK,28,'Hide • End caps')
             loft([(79,40,42),(82,45,44),(102,47,46),(119,48,47),(241,48,47),
-                  (266,47,45),(271,44,42)],'d4221e',SILK,30,'Hide • Scarlet')
+                  (266,47,45),(271,44,42)],'bf2124',SILK,30,'Hide • Scarlet')
+            from engrave import nib, flurry
+            # Scored hide follows the cylinder, including its pendulum hinge.
+            def leather(u,y,dz):
+                return (u,y,47*sqrt(max(.01,1-(u/48)**2))+.55+dz)
+            scars=flurry(-37,235,5,13,-16)+flurry(12,124,4,11,-9)
+            scars+=flurry(-36,147,3,11,9)+[(13,243,16,-23,1.14,1),(19,238,11,-11,.66,.3),
+                  (-33,181,9,-21,.72,.7),(2,210,12,6,.58,.9),(-22,117,29,-4,.56,1)]
+            vs,fs,cs=nib(leather,scars,'38111a','93402d')
+            put(mesh('Hide • Bag cuts',vs,fs,cs),'ffffff',FLAT)
             for y in [101,267]:
                 ring(0,y,0,47.8,46,1.8,'8d1510',SILK,30,pitch=87,seg=6)
                 for j in range(17):
                     a=.11+j*.175
                     rod((48*cos(a),y+1,48*sin(a)),(48*cos(a+.094),y+1,48*sin(a+.094)),
                         .81,'ffd189',MATTE,5)
+            for x in (-33,33):
+                oval(x,108,35,2.25,2.2,1.4,'eba150',GOLD,8)
+                oval(x,257,35,2.25,2.2,1.4,'eba150',GOLD,8)
             for x in (-20,21):
                 block(x,91,44,12,29,11,'783314',r=3,b=2,f=WOOD)
                 oval(x,99,50,2.2,2.2,1.3,'ffb058',GOLD,7)

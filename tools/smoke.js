@@ -1,4 +1,4 @@
-// Create offline QA fixtures. This emulates wx input and file APIs only.
+// Create offline QA fixtures. Simulate wx and tt input and file APIs, not GL.
 const fs=require('node:fs');
 const html=fs.readFileSync('Play.html','utf8');
 fs.mkdirSync('work',{recursive:true});
@@ -351,6 +351,10 @@ const audio=`
 `;
 const gestures=`
  pref.audio=false;
+ // The TT menu debounces duplicate deliveries for 250 ms of real time.
+ // Advance its clock with the test instead of the CPU's render speed.
+ const wallTime=Date.now,epoch=wallTime();
+ if(douyin)Date.now=()=>epoch+Math.round(now*1000);
  const point=(identifier,x,y)=>({identifier,clientX:fit[0]+fit[2]*x,clientY:fit[1]+fit[2]*y});
  const send=(kind,id,x,y)=>on[kind]({changedTouches:[point(id,x,y)]});
  const tap=(id,x,y)=>{send('down',id,x,y);send('up',id,x,y)};
@@ -383,7 +387,31 @@ const gestures=`
  on.down({changedTouches:[point(6,W-101,592)],touches:[point(5,199,567),point(6,W-101,592)]});
  send('up',5,199,567);send('up',6,W-101,592);tick(.15);render(0);
  check(duel.p[1].hp===MAX_HP-7&&sin(duel.p[0].dir)>.99,'jab faces the opponent with forward input');
- for(const stop of ['hold','up','cancel','back','pause']){
+ // WX uses guard swipes for the timed lift. TT still breaks a guard
+ // with the same gesture. Run the shared suite on both platforms.
+ if(wechat){
+  setup();duel.setPractice(1);send('down',81,W-343,585);tick(.105);
+  send('move',81,W-343,504);send('up',81,W-343,504);tick(.36);render(0);
+  check(own().liftCD>0&&!own().atk&&duel.p[1].hp===MAX_HP,'missed lift cannot turn into a guard break');
+  for(const sign of [1,-1]){
+   start();change('play');duel.cpu=false;duel.focusEnabled=false;
+   const [a,b]=duel.p;a.x=-sign*.96;b.x=sign*.96;a.z=b.z=0;
+   duel.input('jab',1);tick(.16);duel.input('jab',1);tick(.27);duel.input('heavy',1);
+   for(let j=0;j<120;j++){
+    if(b.atk?.id==='fin'&&b.atk.m[0]-b.atk.age<=.06)break;
+    tick(1/120)
+   }
+   check(a.hp===MAX_HP-15&&b.atk?.id==='fin'&&!b.atk.fired,'third hit window');
+   send('down',82,W-343,585);send('move',82,W-343,503);send('up',82,W-343,503);
+   tick(.11);render(0);
+   check(b.knee===1&&hudArt.get('guard').key.includes('处决')&&fx.some(e=>e.type==='deflect'),'deflection and execution prompt');
+   tick(.25);tap(83,W-343,585);tick(.33);render(0);
+   check(a.atk?.id==='execute'&&!hudArt.get('guard').key.includes('处决'),'rotating boot');
+   tick(.09);render(0);
+   check(a.hp===MAX_HP-15&&b.hp===MAX_HP-18&&fx.filter(e=>e.type==='impact'&&e.id==='execute').length===1,'one kick impact');
+   tick(.92);render(0);check(!a.atk&&!b.knee,'recover from lift')
+  }
+ }else for(const stop of ['hold','up','cancel','back','pause']){
   setup();duel.setPractice(1);send('down',81,W-343,585);tick(.105);
   send('move',81,W-343,504);check(!duel.p[0].atk,'no premature guard break');
   if(stop==='back')send('move',81,W-343,574);
@@ -398,15 +426,19 @@ const gestures=`
  check(duel.p[1].hp===MAX_HP-7,'two fingers on same button produce one strike');
  setup();send('down',7,W-343,585);send('down',8,W-343,585);send('cancel',7,W-343,585);
  tick(.2);check(duel.p[0].guard>=.14,'cancel one finger preserves second guard');
- send('move',8,W-343,519);send('move',8,W-343,485);send('up',8,W-343,485);
- tick(.08);check(duel.p[0].atk.id==='crush'&&!duel.p[0].buffer,'one swipe one break');
+ if(wechat)tap(32,W-101,592);
+ else{send('move',8,W-343,519);send('move',8,W-343,485)}
+ send('up',8,W-343,wechat?585:485);
+ tick(.08);check(duel.p[0].atk?.id==='crush'&&!duel.p[0].buffer,'one gesture one break');
  setup();duel.setPractice(1);send('down',9,W-343,585);tick(.22);
  send('move',9,W-350,571);tick(.03);check(!duel.p[0].atk,'small guard jitter ignored');
- send('move',9,W-343,514);send('up',9,W-343,514);tick(.36);
- check(duel.p[1].hp===MAX_HP-11,'swipe breaks guard');
+ if(wechat)tap(33,W-101,592);else send('move',9,W-343,514);
+ send('up',9,W-343,wechat?571:514);tick(.36);
+ check(duel.p[1].hp===MAX_HP-11,'gesture breaks guard');
  setup();duel.setPractice(2);tick(1.4+moves.heavy[0]-.095);send('down',9,W-343,585);tick(.18);
- send('move',9,W-345,503);send('up',9,W-345,503);tick(.44);
- check(duel.report.converts===1&&duel.lesson.phase==='success','single thumb counter');
+ if(wechat)tap(34,W-101,592);else send('move',9,W-345,503);
+ send('up',9,W-345,wechat?585:503);tick(.44);
+ check(duel.report.converts===1&&duel.lesson.phase==='success','touch counter');
  setup();duel.input('jab',1);duel.input('dash',0,[1,0]);tick(.126);render(0);
  check(own().perfect&&hudArt.get('heavy').key.includes('反')&&!hudArt.get('jab').key.includes('反'),'only heavy shows dodge counter');
  tap(11,W-101,592);tap(12,W-101,592);tap(13,W-149,465);tick(1.5);render(0);
@@ -476,8 +508,10 @@ const gestures=`
  duel.input('jab');tick(1.4);render(0);const stamp=cut.t;
  resizeTo(390,844);tick(1);resizeTo(844,390);render(0);
  check(mode==='pause'&&cut.t===stamp,'rotation freezes finish');
- tap(55,C,387);tick(CUT_END-stamp-.05);check(lockedFinish(),'full duration after rotation');
+ tap(55,C,387);check(mode==='cinema','resume the rotated close-up');
+ tick(CUT_END-stamp-.05);check(lockedFinish(),'full duration after rotation');
  tick(.1);check(mode==='result'&&scores[0]===1,'single result after rotation');
+ if(douyin)Date.now=wallTime;
 `;
 const timing=`
  pref.audio=false;
@@ -866,6 +900,7 @@ const wardrobe=`
  front.handle('shop');front.handle('tab/1');front.handle('item/5');render(.4);render(0)
 `;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
+const inkQA='('+require('./inkqa.js').toString()+')();';
 const daily=`
  start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.input('jab');tick(.3);
  check(front.wallet().journal.hits===1,'real training punch');
@@ -887,7 +922,7 @@ const social=`
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,arena,victory,feast,online,sculpt})){
+for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -895,7 +930,8 @@ for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const fixture=html.replace('const module={exports:{}};',reset+(['touch','gestures','social'].includes(name)?shim:'')+'const module={exports:{}};')
+ const input=name==='ttgestures'?shim+'const tt=wx;':['touch','gestures','social'].includes(name)?shim:'';
+ const fixture=html.replace('const module={exports:{}};',reset+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');
  fs.writeFileSync('work/'+name+'QA.html',fixture

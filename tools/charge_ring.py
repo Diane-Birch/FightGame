@@ -58,9 +58,12 @@ def xyz(a,r,h):return (r*sin(a),-r*cos(a),h)
 def tiles(mat):
     verts=[];faces=[];sweep=[];coat=[];tile=[]
     # Angular tangents keep the seams radial instead of boxing in each sector.
-    rows=[(.021,.007,.024,.11),(.006,.014,.032,.26),(0,.027,.035,.41),
-          (.002,.048,.036,.64),(.008,.060,.033,1.0),(.019,.067,.030,.79),
-          (.036,.070,.026,.34),(.063,.071,.019,.07),(.094,.0715,.011,0)]
+    # Deep ink wall, one gilt lip and a cut-in return before the centre.
+    # Do not alter the sweep axis or the mirrored sector boundaries.
+    rows=[(.021,.007,.024,.06),(.006,.014,.032,.18),(0,.027,.035,.26),
+          (.002,.048,.036,.51),(.008,.060,.033,1.0),(.017,.069,.030,.82),
+          (.027,.066,.027,.36),(.033,.061,.024,0),(.042,.070,.023,.30),
+          (.063,.071,.019,.07),(.094,.0715,.011,0)]
     for i in range(N):
         sector=i if i<=10 else i-N
         prev=None;radius=.911
@@ -103,7 +106,7 @@ def stars(mat):
         size=.068 if i%4==0 else .029+.013*sin(i*6.1)
         for j in range(-1,8):
             a=j*pi/4
-            r=0 if j<0 else size*(.26 if j%2 else 1)
+            r=0 if j<0 else size*(.18 if j%2 else 1.12 if j%4 else .91)
             v.append((x+r*cos(a),y,h+r*sin(a)*1.23))
             q.append(1 if j<0 else .06);s.append(phase);d.append(i)
             if j>=0:f.append((k,k+j+1,k+(j+1)%8+1))
