@@ -70,9 +70,9 @@ function place(part,pos,bytes,ix,base,io,bounds){
   const inv=flip/(Math.sqrt(X*X+Y*Y+Z*Z)||1);
   bytes[q+12]=Math.round(X*inv);bytes[q+13]=Math.round(Y*inv);bytes[q+14]=Math.round(Z*inv);
   bytes[q+15]=finish&127;
-  if(motion){
+  if(motion||part.bone){
    const hinge=bounds[2],h=at*2+10;hinge[h]=Math.round((pos[at]-px)*16);hinge[h+1]=Math.round((pos[at+1]-py)*16);
-   hinge[h+2]=motion;hinge[h+3]=phase
+   hinge[h+2]=motion+32*(part.bone||0);hinge[h+3]=phase
   }
  }
  for(let i=0;i<mesh.count;i++){
@@ -120,6 +120,90 @@ function finery(assetBytes){
  }
 }
 
+// The live GLB already contains the shoulders, wrists, cap socket and boots.
+// Keep its rest-space engraving and the existing single packed vertex stream.
+// Socket transforms also drive every equipped piece. Two short leg links
+// unfold from behind the belt on the three-point landing.
+const joints=['Torso','Cap','ArmL','ArmR','GloveL','GloveR','FootL','FootR'];
+function turntable(slots,role,mat,mul){
+ const {sin,cos,asin,atan2,hypot,min,max,PI}=Math;
+ const buffer=new Float32Array((joints.length+2)*16);
+ const pitch=asin(.14),tilt=mat(0,0,0,0,0,pitch);
+ const screen=mul(mat(160,309,0,0,0,0,100,-100,100),mul(tilt,mat(0,0,0,.39)));
+ const bind=mul(mat(0,0,0,-.39),mul(mat(0,0,0,0,0,-pitch),mat(-1.6,3.09,0,0,0,0,.01,-.01,.01)));
+ const tmp=new Float32Array(16),out=new Float32Array(16);
+ const set=(n,m)=>buffer.set(mul(mul(screen,m,tmp),bind,out),n*16);
+ const point=(m,[x,y,z],j)=>m[j]*x+m[j+4]*y+m[j+8]*z+m[j+12];
+ function pin(m,p,x=p[0],y=p[1],z=p[2]){
+  m[12]=x-point(m,p,0);m[13]=y-point(m,p,1);m[14]=z-point(m,p,2);return m
+ }
+ const rest=['L','R'].map(side=>{
+  const arm=slots['Arm'+side],mitt=slots['Glove'+side];
+  const [x,y,z]=mitt.map((v,i)=>v-arm[i]),length=hypot(x,y,z);
+  return {arm,mitt,length,inv:mul(mat(0,0,0,0,0,asin(y/length)),mat(0,0,0,-atan2(x,z)))}
+ });
+ const ease=t=>{const u=max(0,min(1,t));return u*u*(3-2*u)};
+ const beat=(u,rise,hold,fall)=>ease(u/rise)*(1-ease((u-rise-hold)/fall));
+ function bridge(n,rest,base,from,to){
+  const x=to[0]-from[0],y=to[1]-from[1],z=to[2]-from[2],span=hypot(x,y,z);
+  const link=mul(mat(0,0,0,atan2(x,z),0,-asin(y/span),1,1,span/rest.length),rest.inv);
+  set(n,mul(base,pin(link,rest.arm,...from)))
+ }
+ // A planted forearm must follow BOTH the moving shoulder and the floor
+ // contact, not rotate around the middle of the sprite or detach at the cuff.
+ return function pose(time,yaw,idle,land,lookUp=0){
+  const t=(time+.19*role)%12.8;
+  const brace=idle*beat(t-2.08,.24,.02,.16);
+  const jab=idle*beat(t-2.3,.125,.034,.202),cross=idle*beat(t-2.58,.159,.054,.279);
+  const pose=idle*beat(t-6.65,.45,.61,.49),nod=idle*beat(t-7.19,.127,.025,.204);
+  const rock=idle*beat(t-10.22,.41,.03,.51);
+  if(!(land||brace||jab||cross||pose||nod||rock)){
+   if(!yaw)return null;
+   // A drag turns the entire rest rig. No need to solve eight joints
+   // separately, or create per-limb arrays, for every touch sample.
+   set(0,mat(0,0,0,yaw));
+   for(let j=1;j<joints.length;j++)buffer.copyWithin(j*16,0,16);
+   return buffer
+  }
+  const base=mat(0,0,0,yaw);
+  const punch=cross-jab;
+  const lean=pin(mat(0,0,0,.65*cross+.065*jab-.14*brace+[-.23,.085,-.13][role]*pose+.24*land,
+   .108*punch-.068*pose+.225*land,.078*(jab+cross)+(role===2?.09:-.073)*pose+.35*land,1,1-.135*land,1),
+   slots.Torso,.104*(jab+cross)-.12*land,.56-.045*brace+.043*pose-.105*land,.12*(jab+cross)+.053*land);
+  const chest=mul(base,lean);
+  set(0,chest);
+  set(1,mul(chest,pin(mat(0,0,0,.16*rock-.064*punch,.115*rock+.067*pose,.133*nod+.081*land-.305*lookUp),slots.Cap)));
+  for(let j=0;j<2;j++){
+   const {arm,mitt}=rest[j],s=j?-1:1;
+   const hit=j?cross:jab,guard=j?jab:cross;
+   const lift=role===2?0:(role===1?!j:j)?pose:0,drop=pose-lift,bow=role===2?pose:0;
+   const wrist=[
+    mitt[0]+s*((j?-.23:.09)*hit-.146*guard+(role?.514:.648)*lift+.11*drop-.565*bow+.098*rock),
+    mitt[1]+.28*hit+.185*guard+.105*brace+.866*lift-.117*drop-.076*bow+.051*rock,
+    mitt[2]+.71*hit-.045*guard-.089*brace-.33*lift-.061*drop+.388*bow+.079*rock
+   ];
+   const elbow=[point(lean,arm,0),point(lean,arm,1),point(lean,arm,2)];
+   // Near fist bears weight, far arm trails behind the shoulder.
+   const floor=j?[-.88,role===2?.274:.30,.955]:[1.14,1.03,-.15];
+   const to=wrist.map((_,i)=>point(lean,wrist,i)*(1-land)+floor[i]*land);
+   bridge(2+j,rest[j],base,elbow,to);
+   const fist=mat(0,0,0,.18*punch-.28*s*lift-.39*s*bow,.43*s*hit-.27*s*lift,(j?.91:-.42)*land-1.25*lift-.13*hit);
+   set(4+j,mul(base,pin(fist,mitt,...to)));
+   const p=slots[j?'FootR':'FootL'];
+   const boot=mat(0,0,0,s*(.31*land+.088*rock),j?.04*land:0,j?1.12*land:-.075*land);
+   const ankle=[p[0]+s*(j?.245:.121)*land,p[1]+(j?.099:.013)*land,(j?-.491:.6)*land];
+   set(6+j,mul(base,pin(boot,p,...ankle)));
+   if(land){
+    const knee=j?[-.229,.136,.184]:[.455,.535,.562];
+    const hip=j?ankle:[.179,.414,.148];
+    const tip=knee.map((v,i)=>v*land+[0,.49,0][i]*(1-land));
+    bridge(8+j,rest[j],base,hip,tip)
+   }
+  }
+  return buffer
+ }
+}
+
 module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=['Cabinet','Terraces','Views','Jade']){
  const ink=require('./ink.js');
  const catalog=new Map(),cameras=new Map(),scratch={};
@@ -138,7 +222,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  // Project the same battle geometry and joint-local accessories into a
  // single depth interval. Share base, hat and glove batches across outfits.
  const rigs=[];
- function fitting(role,j,get,lite){
+ function fitting(role,j,get,lite,mat,mul){
   const slots={},body=[];
   function collect(i,x,y,z){
    const node=j.nodes[i],id=node.name.split('_')[1];
@@ -157,7 +241,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    for(const k of node.children||[])collect(k,x,y,z)
   }
   collect(j.scenes[0].nodes[0],0,0,0);
-  rigs[role]={slots,body,cache:new Map(),combinations:new Map()}
+  rigs[role]={slots,body,pose:turntable(slots,role,mat,mul),cache:new Map(),combinations:new Map()}
  }
  function dressed(kit,mitt,victory,warming=false){
   const {role,look,hand}=kit,{slots,body,cache,combinations}=rigs[role];
@@ -168,7 +252,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   const group=(key,load)=>{
    const id=(mitt?'m':victory?'v':'b')+key;
    if(!cache.has(id)){
-    const asset={load:()=>load().map(({mesh,id,finish})=>{
+    const asset={load:()=>load().map(({mesh,id,finish,knee})=>{
      let [x,y,z]=slots[id];
      if(mitt){x=y=z=0}
      // Rotate the entire forearm about its shoulder when saluting.
@@ -185,7 +269,8 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
       const y=m[j+1],z=m[j+2];m[j+1]=.6*y-.8*z;m[j+2]=.8*y+.6*z
      }
      const motion=id.startsWith('Lid')?2:id.startsWith('Scarf')?1:0;
-     return {mesh,finish,m,motion,px:m[3],py:m[7]}
+     const bone=mitt||victory?0:knee||1+Math.max(0,joints.indexOf(id.split(' ')[0]));
+     return {mesh,finish,m,motion,bone,px:m[3],py:m[7]}
     })};
     cache.set(id,asset)
    }
@@ -196,7 +281,10 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    }
    pieces.push(piece)
   };
-  group('body',()=>mitt?body.filter(p=>p.id==='GloveL Matte'):body);
+  // Reuse the Blender limb solids, including their vertex paint. No extra
+  // asset, buffer upload or draw call is needed when the knee comes down.
+  group('body',()=>mitt?body.filter(p=>p.id==='GloveL Matte'):victory?body:
+   body.concat(body.filter(p=>p.id.startsWith('Arm')).map(p=>({...p,knee:p.id[3]==='L'?9:10}))));
   if(!mitt&&look>=3)group('cap'+look,()=>[
    {mesh:ornament(role,look),id:'Cap',finish:17},
    {mesh:ornament(role,look,0,true),id:'Torso',finish:17}
@@ -206,7 +294,8 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   // Fixed per fighter, anchored at the boots. Tallest projected tips sit
   // at y=21, -22 and -11 respectively, before the idle animation.
   const size=mitt?320:[320,348,338][role];
-  const art={frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000};
+  const art={frame:[160-size/2,320-size,size,size],batches:pieces.flatMap(p=>p.batches),far:-500,depth:1000,
+   pose:!mitt&&!victory&&rigs[role].pose};
   combinations.set(combo,art);return art
  }
  function portrait(name,j,get,lite){
@@ -275,7 +364,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
     const {mesh}=parts[k];
     // The foil has dark bevels on both sides; a fixed screen-space hull
     // would turn inside out when the reverse of a curl faces the camera.
-    if(!parts[k].motion||parts[k].motion<19)pen.trace(parts[k],pos,ix,base,io-mesh.count);
+    if(!parts[k].bone&&(!parts[k].motion||parts[k].motion<19))pen.trace(parts[k],pos,ix,base,io-mesh.count);
     base+=mesh.vertices;slice+=mesh.vertices;
     if(slice>=limit){slice=0;yield}
    }
@@ -296,6 +385,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  attribute float finish;
  attribute vec4 joint;
  uniform vec4 wind,vault,pivot;
+ uniform mat4 bones[10];
  uniform vec4 X,Y,depth,dye,style,capPaint,mittPaint;
  varying vec4 tint;
  varying vec3 N,coord;
@@ -305,7 +395,9 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  void main(){
   vec3 v=point,facing=normal;
   tint=paint;
-  float t=wind.x,k=joint.z,s=joint.w/1024.;
+  float bone=floor(joint.z/32.);
+  if(bone>8.5&&(pivot.w!=0.||pivot.x<.001)){gl_Position=vec4(-3.,0.,0.,1.);return;}
+  float t=wind.x,k=joint.z-32.*bone,s=joint.w/1024.;
   vec2 d=joint.xy/16.;
   float spin=0.;
   if(abs(k-12.)<.5||abs(k-2.)<.5){
@@ -423,10 +515,13 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    }
    if(abs(spin)>.00001)v.xy+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*d-d;
   }
+  if(bone>.5&&abs(depth.w)>.5){
+   mat4 skin=bones[int(bone)-1];
+   v=(skin*vec4(v,1.)).xyz;
+   facing=normalize(mat3(skin)*facing+vec3(.00001));
+  }
   if(wind.z>0.)v.y+=(v.y-wind.z)*wind.w;
-  // The wardrobe and the original cabinet use different camera units.
-  // Rotate their actual relief, including the ink hull and the scarf, in
-  // camera space. Keep the rest-position coordinates for the hatching.
+  // Somersault in camera space after local bone poses.
   if(pivot.w!=0.){
    vec3 r=v-vec3(pivot.xy,0.);
    float knee=smoothstep(.06,.45,r.y/pivot.z);
@@ -467,6 +562,15 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
     tint.rgb*=1.+(finish>17.5?mittPaint.w:capPaint.w)*pulse*.096;
     kind=paint.r>.8&&paint.b<.55?4.:3.;
    }
+  }
+  if(depth.w<0.){
+   // Inverted ink hull in the live pose. A pretraced front outline would
+   // otherwise become a dark stripe across the back during a full turn.
+   float nib=finish<13.5?0.:finish<14.5?2.4:finish<15.5?1.93:1.64;
+   vec2 edge=facing.xy*nib*(1.-smoothstep(.04,.39,facing.z));
+   pixel+=vec2(dot(edge,X.xy),dot(edge,Y.xy));
+   v.z-=5.;
+   kind=19.;tint.rgb=vec3(.079,.033,.066);
   }
   N=facing*vec3(1.,-1.,1.);
   vec2 pos=vec2(pixel.x*X.w-1.,1.-pixel.y*Y.w)*(1.+style.w*.47);
@@ -591,6 +695,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  }`);
  const attr=['point','normal','finish','paint','joint'].map(s=>gl.getAttribLocation(shader,s));
  const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press','pivot','vault'])loc[s]=gl.getUniformLocation(shader,s);
+ loc.bones=gl.getUniformLocation(shader,'bones[0]');
  function prepare(name,dye){
   if((name==='Foil'||name==='Curl')&&!catalog.has(name))read('Jubilee',assetBytes('Jubilee.bin'),catalog);
   const kit=dye?.style?dye:null;
@@ -612,11 +717,15 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   gl.uniform4f(loc.Y,b*sx*scale,d*sy*scale,(b*dx+d*dy+f)*scale+ty,2/720);
   // Give each separate camera its own depth interval; no per-icon clears.
   // Leave room for the boots and cap to swing through the depth axis.
+  const land=animate&&track?.land||0;
   if(jump){
    gl.uniform4f(loc.pivot,u+sw*.5,v+sh*.5,sh,a<0?-1:1);
    gl.uniform4f(loc.vault,Math.cos(jump.turn),Math.sin(jump.turn),jump.tuck,jump.press)
-  }else gl.uniform4f(loc.pivot,0,0,1,0);
-  gl.uniform4f(loc.depth,order?.01-order*.012:.99,jump?-sh:entry.far,(order?.0119:.98)/(jump?2*sh:entry.depth),0);
+  }else gl.uniform4f(loc.pivot,land,0,1,0);
+  const skin=entry.pose&&call.breathe&&entry.pose(time,(track?.yaw||0)*(a<0?-1:1),animate&&track?.idle||0,land,land*(track?.lift||0));
+  const z0=order?.01-order*.012:.99,far=jump?-sh:entry.far,range=(order?.0119:.98)/(jump?2*sh:entry.depth);
+  if(skin)gl.uniformMatrix4fv(loc.bones,false,skin);
+  gl.uniform4f(loc.depth,z0,far,range,skin?1:0);
   if(kit){
    const s=kit.style;
    gl.uniform4f(loc.dye,s[1]||0,s[2]||0,s[3]||0,kit.look?(kit.role?-1:1):0);
@@ -627,7 +736,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   const set=name==='Gym'?1:name==='Inn'?2:name==='Stage'?3:name==='Dali'?4:!kit&&name==='Hero0'?5:0;
   gl.uniform4f(loc.press,a<0?-1:1,set,name.startsWith('Hero')||name.startsWith('Jade')?1:0,0);
   gl.uniform4f(loc.style,clip?clip[4]*scale:0,opacity*(track?track.a:1),style,focus);
-  const breathe=call.breathe&&animate;
+  const breathe=call.breathe&&animate&&!land;
   gl.uniform4f(loc.wind,call.right?time+.87:time,animate?1:0,breathe?v+sh-34:0,breathe?.011*Math.sin(time*2.6+(call.right?2:0)):0);
   for(const slot of attr)gl.enableVertexAttribArray(slot);
   for(const batch of entry.batches){
@@ -642,6 +751,11 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    gl.vertexAttribPointer(attr[4],4,gl.SHORT,false,28,20);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.ib);
    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
+   if(entry.pose){
+    gl.uniform4f(loc.depth,z0,far,range,skin?-1:-.25);
+    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);
+    gl.uniform4f(loc.depth,z0,far,range,skin?1:0)
+   }
   }
   gl.depthMask(true);
   for(const slot of attr)gl.disableVertexAttribArray(slot)
@@ -649,3 +763,4 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  return {pantry,portrait,fitting,prepare,warmSet,draw}
 };
 module.exports.finery=finery;
+module.exports.turntable=turntable;

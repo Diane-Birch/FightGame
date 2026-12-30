@@ -20,7 +20,7 @@ module.exports=function pickerQA(){
   const g=call.track,s=g?g.s:1;
   const x=call.t[4]*s+(g?g.x:0),y=call.t[5]*s+(g?g.y:0);
   if(call.breathe)artists.push({name:call.name,x,y,h:call.h*s,wear:call.dye?.look,glove:call.dye?.hand,
-   angle:g?.jump?.turn,lift:g?.jump?.rise,press:g?.jump?.press});
+   angle:g?.jump?.turn,lift:g?.jump?.rise,press:g?.jump?.press,yaw:g?.yaw});
   if(g)frames.push({name:call.name,x:g.x,y:g.y});
   return original(call,...args)
  };
@@ -73,8 +73,18 @@ module.exports=function pickerQA(){
  checkPose(shot(.3),'Hero1',C,550,530);
  tap(C+224,636);checkPose(shot(.3),'Jade0',C,550,530);
  tap(C+376,640);checkPose(shot(.3),'Hero0',C,550,530);
+ // Inspect the back, then the full circle without rebinding the carousel.
+ send('down',3,C-206,282);send('move',3,C+69,288);
+ check(close(shot().yaw,Math.PI)&&front.previewKey()==='role:0','half turn on the same fighter');
+ tap(confirm,443,4);send('move',3,C+344,290);
+ check(close(shot().yaw,2*Math.PI),'complete turn, no second finger confirmation');
+ send('cancel',3,0,0);check(close(shot().yaw,0),'cancel restores the initial angle');
  send('down',3,C,282);send('move',3,C+170,288);send('up',3,C+188,294);
+ const side=shot(.3);
+ checkPose(side,'Hero0',C,550,530);check(side.yaw>2&&side.yaw<3,'hold the inspected angle');
+ send('down',3,C,632);send('move',3,C+170,633);send('up',3,C+188,638);
  checkPose(shot(.3),'Jade0',C,550,530);
+ check(close(artists[0].yaw,0),'new fighter starts facing forward');
  check(layouts===first&&uploads===warm,'no layout or new static GPU buffers during the shot');
  check(pref.skin===0&&front.coins()===balance,'preview does not commit');
  tap(confirm,443);check(pref.skin===2&&front.travelling(),'confirm');
@@ -98,6 +108,8 @@ module.exports=function pickerQA(){
  tap(x,350);shot();tap(C-224,640);
  const worn=shot(.02);checkPose(worn,'Hero1',C,550,530);
  check(worn.wear===5&&worn.glove===1&&!front.travelling()&&worn.angle===undefined,'reduced mode preserves outfit without flipping');
+ send('down',6,C+170,350);send('up',6,C-105,350);
+ check(close(shot().yaw,-Math.PI)&&!front.travelling(),'manual rotation remains with motion disabled');
  send('down',7,C,640);send('move',7,C-162,640);clear();
  send('up',7,C-162,640);checkPose(shot(),'Hero1',C,550,530);
  tap(confirm,443);checkPose(shot(),'Hero1',x,541,406);

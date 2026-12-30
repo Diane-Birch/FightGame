@@ -22,12 +22,12 @@ function copyPlayer(f){
 }
 class Preview extends Arena{
  constructor(game,seat){
-  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird,game.parryRules);
+  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird,game.parryRules,game.wideRing);
   this.seat=seat
  }
  reset(game){
   this.time=game.time;this.fxTime=game.fxTime;this.duration=game.duration;
-  this.comboRules=game.comboRules;
+  this.comboRules=game.comboRules;this.radius=game.radius;
   this.biteCancel=game.biteCancel;
   this.freeze=game.freeze;this.seed=game.seed;this.nextBoil=game.nextBoil;
   this.events.length=0;this.winner=null;this.finishShot=null;this.after=0;
@@ -52,7 +52,7 @@ function sameMove(a,b){
 function motion(f,out={}){
  out.x=f.x;out.y=f.y;out.z=f.z;out.dir=f.dir;out.speed=f.speed;out.walk=f.walk;
  out.mx=f.mx;out.mz=f.mz;out.dash=f.dash;out.dodgeStyle=f.dodgeStyle;
- out.dx=f.dx;out.dz=f.dz;out.atk=f.atk&&{...f.atk};
+ out.dx=f.dx;out.dz=f.dz;out.retreat=f.retreat;out.atk=f.atk&&{...f.atk};
  out.guard=f.guard;out.braceHit=f.braceHit;out.cd=f.cd;out.dashCooldown=f.dashCooldown;
  out.dashWindow=f.dashWindow;out.secondDash=f.secondDash;
  out.liftLock=f.liftLock;out.liftWin=f.liftWin;out.knee=f.knee;

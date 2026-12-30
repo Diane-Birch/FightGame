@@ -78,8 +78,8 @@ module.exports=function inkQA(){
  // Draw the real arena, then compare covered and full index ranges
  // at the same instant. Only secondary blossom contours may be dropped.
  gl.viewport(0,0,w,h);
- Object.assign(camera,{x:.04,z:-.09,y:1.12,s:.466,c:Math.sqrt(1-.466**2),zoom:114,dist:18,sx:-3,sy:2});
- check(engraving.covered(camera,W,R),'deck projection covers the central background');
+ Object.assign(camera,{unit:.5,x:.08,z:-.18,y:2.24,s:.466,c:Math.sqrt(1-.466**2),zoom:57,dist:36,sx:-3,sy:2});
+ check(engraving.covered(stageView(),W,BASE_R),'deck projection covers the central background');
  function backdrop(omit){
   let faces=0;
   gl.drawElements=function(...args){faces+=args[1]/3;return draw.apply(gl,args)};

@@ -294,18 +294,57 @@ def backdrops():
     ko.stripes(750,209,68,2)
     return [art,ice,meal,ko]
 
-def supporting(lines,ch):
+def impact_numbers():
+    # Original lettering on a 100 point grid. Cut the outside of each turn
+    # like a fist-shaped slab; leave counters big enough for phone screens.
+    return {
+        '0':[poly(2,23,26,4,81,1,98,19,95,47,89,53,95,51,93,77,71,98,14,101,0,82),
+             poly(34,30,44,24,66,23,63,70,54,77,30,78)],
+        '1':[poly(1,23,43,5,85,0,77,70,97,68,95,93,4,102,7,79,38,75,43,35,4,47,17,32)],
+        '2':[poly(1,37,6,18,30,2,84,1,99,19,94,48,38,76,99,68,86,80,91,79,
+                  88,95,-2,102,2,67,63,36,65,22,40,24,33,33)],
+        '3':[poly(-3,8,85,0,98,17,94,37,73,48,96,55,91,81,69,98,8,102,-2,78,
+                  52,75,62,68,62,60,21,63,33,42,61,37,67,24,6,31,17,20)],
+        '4':[poly(44,3,9,45,1,44,0,76,53,73,50,102,84,94,85,70,98,69,101,45,
+                  88,47,92,-2),poly(32,51,60,19,56,50)],
+        '5':[poly(10,7,103,-1,88,13,95,12,91,26,41,29,37,41,80,35,98,50,93,78,
+                  70,98,11,102,-3,79,55,74,63,68,63,59,0,66)],
+        '6':[poly(1,25,27,5,84,-1,99,20,43,27,34,33,33,43,78,35,97,49,93,80,71,98,
+                  17,102,0,84,2,58,12,49,1,52),poly(32,63,65,58,62,74,53,79,30,80)],
+        '7':[poly(-4,8,101,-1,97,23,48,93,7,104,26,74,19,77,59,26,21,31,3,47)],
+        '8':[poly(5,19,26,4,80,0,98,15,95,37,78,48,97,57,93,82,73,98,15,102,
+                  -2,87,1,62,19,51,3,41),poly(36,25,65,22,63,38,34,41),
+             poly(32,62,65,58,62,76,30,79)],
+        '9':[poly(5,23,28,5,84,0,99,18,96,43,87,48,96,47,90,81,69,98,11,102,
+                  -2,81,51,75,60,68,61,58,17,65,1,51),poly(36,30,44,25,67,23,65,40,34,44)],
+        '−':[poly(-4,45,105,32,91,47,98,45,84,61,1,69,12,56)]
+    }
+
+def impact_flash():
+    # Small torn slashes framing the amount, not a full speech balloon.
+    stamp=Stamp(8)
+    front=poly(-26,91,7,60,-14,61,16,40,6,31,46,34,79,15,72,28,
+               127,-5,102,32,124,25,106,50,117,51,80,76,101,74,60,95,23,87,-1,107,10,81)
+    stamp.layer(8,offset([wind(ring(front))],3))
+    stamp.shapes(11,front)
+    stamp.shapes(12,poly(-21,88,22,50,0,59,23,41,60,42),poly(83,30,118,4,97,37),
+                 poly(108,56,68,86,95,60))
+    stamp.shapes(16,poly(-10,51,18,16,11,37),poly(106,57,138,41,115,64),
+                 poly(-6,97,21,76,9,93))
+    stamp.shapes(17,poly(114,31,122,13,127,24,142,17,130,31,130,39,124,32))
+    return stamp
+
+def supporting(lines):
     # Pull only the exposed corners, not the counters. A tight wedge on
     # the right side of a horizontal bar and a cut tail on downstrokes.
     glyph=[]
-    number=ch.isdigit()
     for line in lines:
         outer=pc.Orientation(line)
         contour=[]
         for i,(x,y) in enumerate(line):
             a,b=line[i-1];u,v=line[(i+1)%len(line)]
-            X=x*(.163 if number else .1)
-            Y=(y-8)*.12+50 if number else y*.1+50
+            X=x*.1
+            Y=y*.1+50
             if outer:
                 turn=(x-a)*(v-y)-(y-b)*(u-x)
                 if turn>4700:
@@ -319,7 +358,7 @@ def supporting(lines,ch):
                 if X>83 and Y<27:X+=.43*(X-83);Y-=.28*(27-Y)
             contour.append((X,Y))
         glyph.append(ring(contour))
-    return offset(operate(glyph),.84 if number else -.27)
+    return offset(operate(glyph),-.27)
 
 def load_type():
     raw=(ROOT/'mini'/'Type.bin').read_bytes()
@@ -350,6 +389,8 @@ def build():
                          poly(658,74,673,64,698,71,680,83),poly(536,206,629,163,583,192))
         if i==2:chunk.shapes(17,poly(-17,-3,-10,-12,2,-15,11,-13,-7,-9))
         art.append(chunk)
+    art.append(impact_flash())
+    digits=impact_numbers()
     master=letters()
     chars=('赤焰幻影拳苍岚无影腿翠旋破风拳烈焰崩拳苍风回旋踢翠叶旋风爆炎寸劲迅雷穿心翠岚回旋'
            '辣椒胡萝卜牛肉白菜玉米土豆金色松茸出锅啦！掉出来了，快抢！'
@@ -358,11 +399,11 @@ def build():
     types=load_type()
     for ch in sorted(set(chars)):
         stamp=Stamp(ord(ch))
-        if ch=='−':p=[ring(h(9,52,86,18,4))]
+        if ch in digits:p=[wind(ring(line),i==0) for i,line in enumerate(digits[ch])]
         elif ch=='，':p=[ring(poly(45,66,69,62,56,90,28,105,41,86))]
         elif ch in master:p=operate([wind(ring(line)) for line in master[ch]])
-        else:p=supporting(types[ch],ch)
-        stamp.metal(p)
+        else:p=supporting(types[ch])
+        stamp.metal(p,1.21 if ch in digits else 1)
         assert len(stamp.parts)==5,ch
         art.append(stamp)
     blob=b'SPL1'+b''.join(m.bytes() for m in art)

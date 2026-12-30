@@ -2,7 +2,30 @@
    No rendering or wall-clock calls. All input is resolved at 120 Hz. */
 'use strict';
 const {sin,cos,abs,min,max,hypot,atan2,exp,PI}=Math;
-const clip=(n,l,h)=>min(h,max(l,n)),R=4.42,MAX_HP=140,DASH=.285,STEP=1/120;
+// Combat metres keep the same glove reach, body radius and movement cadence.
+// The new ring has twice the diameter; mixed-version games use the old metre.
+const clip=(n,l,h)=>min(h,max(l,n)),BASE_R=4.42,R=BASE_R*2,MAX_HP=140,DASH=.285,STEP=1/120;
+const ROLL=1.86,travel=t=>t*t*(3-2*t);
+const tuck=(t,span)=>t>0?min(1,(span-t)/.06,t/.09):0;
+// A neutral backstep should not roll in place against the lip. Keep the
+// nearest heading whose landing is inside the walking circle. An explicit
+// direction is never turned, even when it would run straight into the rim.
+function clearLip(f,radius){
+ const r=hypot(f.x,f.z),goal=radius-.14;
+ if(r+ROLL<=goal)return;
+ const nx=f.x/r,nz=f.z/r,limit=(goal*goal-r*r-ROLL*ROLL)/(2*r*ROLL);
+ if(f.dx*nx+f.dz*nz<=limit)return;
+ const side=nx*f.dz-nz*f.dx<-.03?-1:1,along=side*Math.sqrt(max(0,1-limit*limit));
+ f.dx=nx*limit-nz*along;f.dz=nz*limit+nx*along
+}
+// Equal opposing speeds cancel exactly on contact. Give a walking fighter
+// a way back in from the outer metre, not an impulse or a free shove.
+function clearance(f,x,z,radius,half){
+ const r=hypot(x,z);
+ if(r<=radius-1)return 0;
+ const step=((x-f.x)*x+(z-f.z)*z)/r;
+ return step>.0001?max(0,half-step*.35)*min(1,(r-radius+1)/.65):0
+}
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
 const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
 const PARRY_RULES=5,HOOK_STUN=.50;
@@ -43,8 +66,8 @@ function interruptsBite(f,id){
  return !!f.eat&&!f.hit&&(id==='jab'||id==='heavy'||id==='dash'&&(f.dashWindow>0||f.cd<=.095))
 }
 function canEat(f){return !f.eat&&!f.hit&&!f.atk&&!f.dash&&!f.guardHeld&&!f.iframes&&!f.liftLock&&f.y<.06&&f.hp>0}
-function looseDish(k,sx,sy,sz,x,z,toss=false){
- const r=max(1,hypot(x,z)/(R-.79));
+function looseDish(k,sx,sy,sz,x,z,radius,toss=false){
+ const r=max(1,hypot(x,z)/(radius-.79));
  return {k,sx,sy,sz,x:x/r,z:z/r,age:0,air:toss?.46:.72,toss}
 }
 const marks={bruise:70,tooth:45,nose:20};
@@ -99,7 +122,7 @@ function bearing(f,e){
 }
 class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
-  this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
+  this.radius=R;this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
   this.longThird=true;this.wideLift=true;this.longKneel=true;this.parryRules=PARRY_RULES;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
@@ -108,6 +131,7 @@ class Duel{
   this.lastContact=[null,null];this.finishShot=null;
   this.cpu=true;this.training=level===-1;this.practice=0;this.duration=60;this.fxTime=0;this.facePair();
  }
+ get wideRing(){return this.radius===R}
  get liftWindow(){return this.wideLift?LIFT:.11}
  get kneelDuration(){return this.longKneel?KNEEL:.82}
  event(type,f,data={}){this.events.push({type,i:f.i,x:f.x,z:f.z,...data})}
@@ -305,7 +329,8 @@ class Duel{
  // Keep a dish reserved through the bite. A hit returns the same slot to play.
  popFood(k,x,z,angle){
   if(this.winner!==null||this.slots()>=2)return;
-  const d=looseDish(k,5.11*sin(angle),-.29,5.11*cos(angle),x,z);
+  const unit=this.radius/BASE_R;
+  const d=looseDish(k,5.11*unit*sin(angle),-.29*unit,5.11*unit*cos(angle),x,z,this.radius);
   this.food.push(d);this.event('boil',this.p[0],{k,x:d.sx,z:d.sz});return d
  }
  slots(){return this.food.length+Number(!!this.p[0].eat)+Number(!!this.p[1].eat)}
@@ -315,7 +340,7 @@ class Duel{
   // Pop toward the attacker with a lateral offset, clear of the hurt fighter.
   const side=f.x*rz-f.z*rx>0?-1:1;
   this.food.push(looseDish(d.k,f.x+sin(f.dir)*.56,1.18,f.z+cos(f.dir)*.56,
-   f.x-rx*1.5+rz*side*.93,f.z-rz*1.5-rx*side*.93,true));
+   f.x-rx*1.5+rz*side*.93,f.z-rz*1.5-rx*side*.93,this.radius,true));
   this.event('spit',f,{k:d.k})
  }
  swallow(f,k){
@@ -342,7 +367,7 @@ class Duel{
   if(!this.training&&this.time+1e-8>=this.nextBoil){
    this.nextBoil=this.time+4+this.foodRandom()*3;
    if(this.slots()<2&&this.foodRandom()<.7){
-    const a=this.foodRandom()*2*PI,r=1.28+this.foodRandom()*1.96;
+    const a=this.foodRandom()*2*PI,r=(1.28+this.foodRandom()*1.96)*(this.radius/BASE_R);
     this.popFood(flavour(this.foodRandom()),sin(a)*r,cos(a)*r,a+(this.foodRandom()-.5)*.73)
    }
   }
@@ -382,7 +407,7 @@ class Duel{
  intent(f,e,dt){
   if(!this.cpu||this.training||f.eat)return [0,0];
   const level=this.level,rx=e.x-f.x,rz=e.z-f.z,d=max(.01,hypot(rx,rz)),u=rx/d,v=rz/d;
-  const r=hypot(f.x,f.z),danger=r>R-1.30,rate=[.59,.79,.95][level];
+  const r=hypot(f.x,f.z),danger=r>this.radius-1.30,rate=[.59,.79,.95][level];
   const strike=id=>this.input(id,1);
   const target=this.pursue(f,e,d,rate);
   if(target)return target;
@@ -398,7 +423,7 @@ class Duel{
   const attack=e.atk,free=!f.hit&&!f.atk&&!f.dash&&!f.liftLock;
   const liftOnly=f.atk?.evaded&&attack?.dodgeCounter&&this.canLift(f.i);
   if(this.shieldLift&&e.knee===1&&!f.atk&&!f.buffer&&e.hit<this.kneelDuration-.27){
-   strike(f.chi===100&&hypot(e.x,e.z)>R-1.45?'super':'parry');return [0,0]
+   strike(f.chi===100&&hypot(e.x,e.z)>this.radius-1.45?'super':'parry');return [0,0]
   }
   f.feints=max(0,f.feints-dt*.23);
   f.habits=max(0,f.habits-dt*.42);
@@ -452,7 +477,7 @@ class Duel{
    return [u*rate*.9,v*rate*.9]
   }
   let x=u*forward-v*side,z=v*forward+u*side;
-  if(danger){x-=f.x*.17;z-=f.z*.17}
+  if(danger){const k=.17*(BASE_R/this.radius);x-=f.x*k;z-=f.z*k}
   const k=rate/max(1,hypot(x,z));return [x*k,z*k];
  }
  act(f,e,mx,mz,defend){
@@ -487,9 +512,21 @@ class Duel{
    if(f.impact?.third)f.impact=null;
    const second=f.dashWindow>0;
    if(b.axis)[mx,mz]=b.axis;
-   const l=hypot(mx,mz);
+   let l=hypot(mx,mz);
+   if(this.wideRing){
+    // A committed roll replaces the tail of a previous hit, never adds to it.
+    f.vx=f.vz=0;
+    // Settle a launch or steam rescue through the tuck, not in mid-roll.
+    // Keep the current height on takeoff instead of snapping to the floor.
+    if(f.y>0)f.vy=min(f.vy,-f.y/.105);
+    if(l<.14)l=0
+   }
    // Without a direction, step straight away from the opponent.
    f.dx=l?mx/l:-sin(dir);f.dz=l?mz/l:-cos(dir);
+   if(this.wideRing){
+    if(!l)clearLip(f,this.radius);
+    f.retreat=sin(dir)*f.dx+cos(dir)*f.dz<-.12
+   }
    f.dashX=f.x;f.dashZ=f.z;f.dash=this.dashSpan;
    f.secondDash=second;f.dashWindow=this.doubleDash&&!second?DASH_WINDOW:0;
    f.cd=f.dashCooldown=dashDelay(second,f.buff[1],this.paced&&!this.doubleDash);
@@ -572,7 +609,11 @@ class Duel{
   if(f.rest>.6&&f.shield<100)f.shield=min(100,f.shield+dt*36*(this.localGlove(f)===2?1.03:1));
   let x=0,z=0;
   if(f.dash){
-   const rush=1.24*(4.9+4.1*sin(f.dash/this.dashSpan*PI))*(this.paced?classicDash/DASH:1);
+   // Integrate the distance curve, not a sampled speed. Both ends have zero
+   // velocity, including the last fractional tick. No carry into walking.
+   const u=1-f.dash/this.dashSpan;
+   const rush=this.wideRing?ROLL*(travel(min(1,u+dt/this.dashSpan))-travel(u))/dt:
+    1.24*(4.9+4.1*sin(f.dash/this.dashSpan*PI))*(this.paced?classicDash/DASH:1);
    x=f.dx*rush;z=f.dz*rush;
   }else if(f.atk){
    const a=f.atk; a.age+=dt;
@@ -585,11 +626,13 @@ class Duel{
   }else if(!f.hit&&!f.liftLock&&!awaitingThird(f,e)){
    const k=(f.skin===1?3.99:3.72)*(f.eat?.23:f.guard?(this.comboRules?.5:.34):1)*(this.localGlove(f)===3?1.02:1)*(1+(f.buff[1]?.25:0)+(f.buff[6]?.15:0));x=mx*k;z=mz*k;
   }
-  if(x*x+z*z>.01){f.mx=x;f.mz=z}
-  f.speed+=(min(1,hypot(x,z)/3.3)-f.speed)*min(1,dt*23);f.walk+=dt*f.speed*16;
+  if(!this.wideRing){
+   if(x*x+z*z>.01){f.mx=x;f.mz=z}
+   f.speed+=(min(1,hypot(x,z)/3.3)-f.speed)*min(1,dt*23);f.walk+=dt*f.speed*16
+  }
   // Walking and lunging stop at the lip. Knockback may push through it.
   let px=f.x+x*dt,pz=f.z+z*dt,r=hypot(px,pz);
-  const edge=f.dash?R-.055:R-.14;
+  const edge=this.radius-(f.dash?.055:.14);
   if(r>edge){
    // A dash or shove can leave us outside the walking radius. Only clip outward travel.
    const cap=max(edge,hypot(f.x,f.z));
@@ -601,6 +644,16 @@ class Duel{
   f.vx*=exp(-5.7*dt);f.vz*=exp(-5.7*dt);
   f.vy-=24*dt;f.y=max(0,f.y+f.vy*dt);if(!f.y)f.vy=0;
   if(!f.flash)f.trail=max(f.hp,f.trail-dt*59);
+ }
+ // Animate only progress along the requested direction, not collision,
+ // recoil or a blocked push. The walk phase now stops with the feet.
+ stride(f,mx,mz,x,z,dt){
+  const dx=f.x-x,dz=f.z-z,l=hypot(mx,mz);
+  const moving=l>.01&&!f.dash&&!f.hit&&!f.atk&&!f.liftLock&&(dx*mx+dz*mz)>0;
+  const dist=moving?min(hypot(dx,dz),dt*5.8):0;
+  if(dist>.0001){f.mx=dx/dt;f.mz=dz/dt}
+  f.speed+=(min(1,dist/(dt*3.3))-f.speed)*min(1,dt*(dist?28:46));
+  f.walk+=dist*PI/(.626*max(.53,Math.sqrt(f.speed)))
  }
  contact(f,e,a,blocked){
   // Keep both directions. A same-tick counter may be resolved after this strike.
@@ -770,14 +823,21 @@ class Duel{
   }
   this.time+=dt;
   if(this.practice)this.train(dt);
-  const [a,b]=this.p;
+  const [a,b]=this.p,radius=this.radius,ax=a.x,az=a.z,bx=b.x,bz=b.z;
   const cpu=this.online?input[3]:this.intent(b,a,dt);
   this.motion(a,b,input[0],input[1],dt,input[2]);this.motion(b,a,cpu[0],cpu[1],dt,cpu[2]);
   // Separate in the ground plane. During a dodge characters can slip past each other.
-  const dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz),limit=a.dash||b.dash?1.08:1.68;
+  const dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz);
+  const limit=this.wideRing?1.68-.6*max(tuck(a.dash,this.dashSpan),tuck(b.dash,this.dashSpan)):
+   a.dash||b.dash?1.08:1.68;
   if(d<limit){
-   const k=(limit-d)/2,x=d?k*dx/d:k,z=d?k*dz/d:0;
-   a.x-=x;b.x+=x;a.z-=z;b.z+=z;
+   const k=(limit-d)/2;
+   const walking=this.wideRing&&!a.dash&&!b.dash&&!a.atk&&!b.atk&&!a.hit&&!b.hit&&
+    !a.liftLock&&!b.liftLock&&hypot(a.vx,a.vz,b.vx,b.vz)<.1;
+   const shift=walking?clearance(a,ax,az,radius,k)-clearance(b,bx,bz,radius,k):0;
+   const ka=k-shift,kb=k+shift;
+   a.x-=d?ka*dx/d:ka;b.x+=d?kb*dx/d:kb;
+   a.z-=d?ka*dz/d:0;b.z+=d?kb*dz/d:0;
    for(let f of this.p){
     const r=hypot(f.x,f.z);
     // A nearby dodge can end as steam is lifting the rescued fighter.
@@ -786,8 +846,23 @@ class Duel{
     // next contact, the residual inward velocity is not enemy knockback.
     const rescuing=this.comboRules&&!f.lifeline&&(
      f.iframes>0&&!f.dash||this.comboV2&&!this.lastContact[f.i]&&f.x*f.vx+f.z*f.vz<0);
-    if(r>R-.03&&(rescuing||hypot(f.vx,f.vz)<.1)){f.x*=(R-.03)/r;f.z*=(R-.03)/r}
+    if(r>radius-.03&&(rescuing||hypot(f.vx,f.vz)<.1)){
+     const nx=f.x/r,nz=f.z/r,over=r-(radius-.03);
+     f.x*=(radius-.03)/r;f.z*=(radius-.03)/r;
+     // Transfer the blocked share of separation to the inside fighter.
+     // Otherwise a pair can ratchet into each other against the rim.
+     if(this.wideRing){
+      const other=f===a?b:a;
+      if(other.x*nx+other.z*nz<radius-limit*.5){
+       other.x-=nx*over;other.z-=nz*over
+      }
+     }
+    }
    }
+  }
+  if(this.wideRing){
+   this.stride(a,input[0],input[1],ax,az,dt);
+   this.stride(b,cpu[0],cpu[1],bx,bz,dt)
   }
   // Use final positions for shields, not last tick's direction.
   this.facePair();
@@ -796,18 +871,18 @@ class Duel{
   // Each fighter gets one steam rescue while healthy. A special bypasses it.
   for(const f of this.p){
    const r=hypot(f.x,f.z);
-   if(!this.training&&r>=R&&f.lifeline&&!f.launched&&f.hp>35){
+   if(!this.training&&r>=radius&&f.lifeline&&!f.launched&&f.hp>35){
     this.lastContact[f.i]=null;
     f.lifeline=false;
     this.event('rescue',f);
     const x=f.x/r,z=f.z/r;
-    f.x=x*(R-.30);f.z=z*(R-.30);
+    f.x=x*(radius-.30);f.z=z*(radius-.30);
     f.vx=-x*12;f.vz=-z*12;f.vy=5.7;f.hit=.27;
     f.atk=null;f.iframes=.52;f.chi=min(100,f.chi+15);
     f.impact=null;this.facePair();this.focus(.17);
    }
   }
-  const out=this.p.map(f=>hypot(f.x,f.z)>=R);
+  const out=this.p.map(f=>hypot(f.x,f.z)>=radius);
   if(this.training){
    if(this.tasting)this.simmer(dt);else a.chi=100;
    if(this.practice===2||this.practice===3){
@@ -869,8 +944,8 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES){
-  super(skins[0]);
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES,wideRing=paced){
+  super(skins[0]);this.radius=wideRing?R:BASE_R;
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
   this.longThird=this.shieldLift&&longThird;
@@ -911,7 +986,7 @@ class Arena extends Duel{
   })
  }
 }
-module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL,PARRY_RULES};
+module.exports={Arena,ArenaInput,holdInput,interruptsBite,Duel,moves,R,BASE_R,STEP,marks,MAX_HP,DASH,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,flavour,LIFT,LIFT_MISS,LIFT_RECOVER,LIFT_CD,KNEEL,PARRY_RULES};
 
 
 // Shared save rules. No clock, I/O or randomness in the simulation module.

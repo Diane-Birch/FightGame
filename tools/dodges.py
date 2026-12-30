@@ -1,8 +1,8 @@
-"""Blender 5.3 • animate the two game rigs, sample their actual pivot transforms.
+"""Blender 5.3 • animate the three game rigs, sample their actual pivot transforms.
 Run from the project directory with blender -b -t 4 -P tools/dodges.py
 Each take has 29 samples. Translation along the floor belongs to the simulation.
 """
-import bpy, math, struct
+import bpy, math, struct, sys
 from mathutils import Vector, Matrix
 from pathlib import Path
 import numpy as np
@@ -16,7 +16,7 @@ bpy.context.preferences.filepaths.save_version=0
 parts=['','Torso','Cap','ArmL','ArmR','FootL','FootR','Scarf']
 C=Matrix.Rotation(math.pi/2,4,'X')
 rigs=[]
-for player,name in enumerate(('Bolete','Morel')):
+for player,name in enumerate(('Bolete','Morel','Jade')):
     bpy.ops.import_scene.gltf(filepath=str(root/'mini'/f'{name}.glb'))
     def node(n):return bpy.data.objects[name+('_'+n if n else '')]
     body=[node(n) for n in parts]
@@ -41,9 +41,9 @@ takes={
  '01  Pounce / 前扑':[
  (0,0,0,1,0,0,-.34,.06,0,0,-.09),
  (4,.13,.05,.81,.005,.04,.35,.29,-.14,.19,-.20),
- (9,.75,.14,.92,.14,.28,-.85,-.06,-.26,.30,-.22),
- (14,1.06,.18,.94,.20,.33,-1.14,-.21,-.16,.24,-.24),
- (19,.91,.13,.90,.09,.31,-1.02,-.18,.12,.28,.06),
+ (9,.75,.14,.92,.049,.28,-.85,-.06,-.26,.30,-.22),
+ (14,1.06,.18,.94,.077,.33,-1.14,-.21,-.16,.24,-.24),
+ (19,.91,.13,.90,.038,.31,-1.02,-.18,.12,.28,.06),
  (24,.27,-.07,.77,0,.16,-.58,.21,.16,.19,.13),
  (28,0,0,1,0,0,-.34,.06,0,0,-.09)],
  '02  Shoulder roll / 抱膝翻滚':[
@@ -93,7 +93,7 @@ for ti,(name,poses) in enumerate(takes.items()):
 
 # Bake a separate ground envelope for each cap, glove and shoe geometry.
 # Offset the body about its centre to prevent orbiting around the feet in a roll.
-data=bytearray(b'DGE1')
+data=bytearray(b'DGE2')
 for track,body,bases,geos in rigs:
     for ti in range(3):
         samples=[]
@@ -112,9 +112,15 @@ for track,body,bases,geos in rigs:
             scene.frame_set(ti*30+j+1)
             for ob,offset in zip(body,bases):
                 M=C.inverted()@Matrix.Translation(-offset)@ob.matrix_local@C
-                data.extend(struct.pack('<12f',*(M[r][c] for c in range(4) for r in range(3))))
-assert len(data)==4+2*3*29*len(parts)*48
-(root/'mini'/'Dodge.bin').write_bytes(data)
-scene.frame_set(15)
-bpy.ops.wm.save_as_mainfile(filepath=str(root/'models'/'Dodges.blend'),compress=True)
-print('Dodge.bin',len(data),'bytes, 2 rigs x 3 clips x 29 frames')
+                # Local transforms fit in [-4,4). Thirteen fractional bits
+                # keep the three rigs smaller than two unquantized takes.
+                data.extend(struct.pack('<12h',*(round(8192*M[r][c]) for c in range(4) for r in range(3))))
+assert len(data)==4+3*3*29*len(parts)*24
+target=root/'mini'/'Dodge.bin'
+if '--verify' in sys.argv:
+    assert target.read_bytes()==data,'Dodge.bin stale'
+else:
+    target.write_bytes(data)
+    scene.frame_set(15)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root/'models'/'Dodges.blend'),compress=True)
+print('Dodge.bin',len(data),'bytes, 3 rigs x 3 clips x 29 frames')

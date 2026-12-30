@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const Perspective=require('../mini/perspective');
-const {Duel,STEP,R,MAX_HP,DASH,GUARD_LOCK,shieldStage,moves}=require('../mini/duel');
+const {Duel,STEP,R,BASE_R,MAX_HP,DASH,GUARD_LOCK,shieldStage,moves}=require('../mini/duel');
 let tests=0;
 function test(name,run){run();tests++;console.log('PASS '+name)}
 function field(d=1.92){
@@ -429,7 +429,7 @@ test('fresh fighters survive a midfield ultimate but the rim stays dangerous',()
 });
 test('one steam rescue, second fall loses, super bypasses rescue',()=>{
  let g=field();g.p[0].x=.01-R;g.p[0].vx=-4;g.advance(.8);assert.equal(g.winner,null);
- assert(!g.p[0].lifeline&&g.p[0].x>-2.5);
+ assert(!g.p[0].lifeline&&g.p[0].x>-(R-1.92));
  g.p[0].x=.01-R;g.p[0].vx=-4;g.advance(.1);assert.equal(g.winner,1);
  g=field();g.p[0].chi=100;g.p[0].x=R-2.54;g.p[1].x=R-.38;press(g,'super',1);assert.equal(g.winner,0);
 });
@@ -918,17 +918,44 @@ test('pre-buffered dodge counter records a signed offset and no false reaction t
   assert(g.lesson.press<-.06&&g.lesson.press>-.07);assert.equal(g.report.converts,1)
  }
 });
-test('larger arena, 140 HP, longer sidestep and full dash protection',()=>{
- assert.equal(R,4.42);assert.equal(MAX_HP,140);
- for(const skin of [0,1])for(const axis of [[1,0],[0,1],[-.6,-.8]]){
+test('half-size fighters, 140 HP, bounded roll and full dash protection',()=>{
+ assert.equal(BASE_R,4.42);assert.equal(R,BASE_R*2);assert.equal(MAX_HP,140);
+ for(const skin of [0,1,2])for(const axis of [[1,0],[0,1],[-.6,-.8]]){
   const g=new Duel(skin,1);g.cpu=false;
   const [a,b]=g.p; a.x=a.z=0;b.x=-3;b.z=2;
   for(const f of g.p){assert.equal(f.hp,MAX_HP);assert.equal(f.trail,MAX_HP)}
   g.input('dash',0,axis);g.advance(STEP);assert.equal(a.iframes,DASH);assert.equal(a.cd,.85);
   g.advance(DASH+.01);assert.equal(a.dash,0);
-  const length=Math.hypot(a.x,a.z);assert(length>2.15&&length<2.27,length);
+  const length=Math.hypot(a.x,a.z);assert(Math.abs(length-1.86)<1e-8,length);
   assert(Math.abs(a.x*axis[1]-a.z*axis[0])<1e-6)
  }
+});
+test('a roll replaces hit velocity, never travels further on a slow display or drifts at rest',()=>{
+ for(const fps of [24,30,60,90,120])for(const x of [-1,1])for(const vx of [-8,0,12]){
+  const g=field(),[a,b]=g.p;
+  a.x=0;b.z=4;a.vx=vx;a.vz=-vx*.55;
+  g.input('dash',0,[x,x]);
+  for(let i=0;i<fps/2;i++)g.advance(1/fps);
+  const pos=[a.x,a.z];
+  assert(Math.abs(Math.hypot(...pos)-1.86)<1e-8);
+  assert.equal(a.x,a.z);assert.equal(Math.sign(a.x),x);
+  assert(!a.dash&&!a.vx&&!a.vz);
+  g.advance(.48);assert.deepEqual([a.x,a.z],pos)
+ }
+ const {Arena}=require('../mini/duel');
+ const old=new Arena([0,1],44,true,true,true,true,true,true,5,false);
+ assert.equal(old.radius,BASE_R);
+ const f=old.p[0],z=f.z;
+ old.input('dash',0,[0,-1]);old.advance(.35,[0,0,false,[0,0,false]]);
+ assert(z-f.z>2.15&&z-f.z<2.27)
+});
+test('rolling out of a launch settles through the tuck, without a snap or a floating spin',()=>{
+ const g=field(5),f=g.p[0];
+ f.y=.64;f.vy=-.78;f.vx=2;
+ g.input('dash',0,[0,1]);g.advance(STEP);
+ assert(f.dash&&f.y>.55&&f.y<.64);
+ g.advance(.1);
+ assert(f.dash&&!f.y&&!f.vy&&!f.vx&&f.z>0)
 });
 test('two presses can turn on the second roll, never chain a third or inherit its penalty',()=>{
  for(const delay of [0,STEP,.12,.31,.5])for(const carrot of [false,true]){
@@ -972,14 +999,36 @@ test('one cosmetic choice per accepted dash, three distinct clips and no repeats
  }
 });
 test('Blender clips have neutral endpoints, distinct airborne poses and finite joints',()=>{
- const raw=fs.readFileSync('mini/Dodge.bin');assert.equal(raw.subarray(0,4).toString(),'DGE1');
- const data=new Float32Array(raw.buffer,raw.byteOffset+4,(raw.length-4)/4);
- assert.equal(data.length,2*3*29*8*12);assert(data.every(Number.isFinite));
- for(let i=0;i<6;i++){
+ const raw=fs.readFileSync('mini/Dodge.bin');assert.equal(raw.subarray(0,4).toString(),'DGE2');
+ const data=Float32Array.from(new Int16Array(raw.buffer,raw.byteOffset+4,(raw.length-4)/2),n=>n/8192);
+ assert.equal(data.length,3*3*29*8*12);assert(data.every(Number.isFinite));
+ for(let i=0;i<9;i++){
   const offset=i*29*96;
   for(let k=0;k<96;k++)assert(Math.abs(data[offset+k]-data[offset+28*96+k])<.0001);
   const up=data[offset+14*96+4];
   if(i%3===1)assert(up<-.65);else assert(up>0);
+ }
+});
+test('walk out of a pin or roll along the lip, at either seat and any angle',()=>{
+ const {Arena}=require('../mini/duel');
+ for(const seat of [0,1])for(let n=0;n<16;n++)for(const roll of [false,true]){
+  const g=new Arena([0,1],34),f=g.p[seat],other=g.p[1-seat];
+  const x=Math.cos(n*Math.PI/8),z=Math.sin(n*Math.PI/8);
+  f.x=x*(R-.03);f.z=z*(R-.03);other.x=x*(R-1.71);other.z=z*(R-1.71);
+  const controls=[[x,z,false],[x,z,false]];
+  controls[seat]=roll?[x*.035,z*.035,false,'dash']:[-x,-z,false];
+  for(let frame=0;frame<24;frame++){
+   g.frame(controls);controls[seat].length=3;
+   assert.equal(g.winner,null);assert(f.lifeline&&other.lifeline);
+   assert(Math.hypot(f.x-other.x,f.z-other.z)>=(roll?1.08:1.68)-1e-8)
+  }
+  if(roll){
+   assert(Math.abs(x*f.z-z*f.x)>1.6);
+   assert(!f.dash&&!f.vx&&!f.vz)
+  }else{
+   assert(Math.hypot(f.x,f.z)<R-.6);
+   assert(f.speed>.1&&f.walk>0)
+  }
  }
 });
 test('walk back from the outer lip without a dash, but never walk out',()=>{
@@ -989,6 +1038,7 @@ test('walk back from the outer lip without a dash, but never walk out',()=>{
   g.p[1].x=g.p[1].z=0;
   g.advance(.1,[x,z,guard]);
   assert(Math.abs(Math.hypot(a.x,a.z)-(R-.04))<1e-8);
+   assert(a.speed<.001&&a.walk<1e-8);
   g.advance(.15,[-x,-z,guard]);
   assert(Math.hypot(a.x,a.z)<R-.14);
   assert.equal(g.winner,null)
@@ -1315,7 +1365,7 @@ test('neutral dodge backs away from the target while directional dodge preserves
   assert(Math.abs(a.dx-(axis[0]||axis[1]?axis[0]:-1))<1e-6);
   assert(Math.abs(a.dz-axis[1])<1e-6);
   g.advance(.22);facingPair(g);
-  assert(Math.hypot(a.x-x,a.z)>2)
+  assert(Math.abs(Math.hypot(a.x-x,a.z)-1.86)<1e-8)
  }
 });
 test('training reset and steam rescue refresh stance before the next frame',()=>{

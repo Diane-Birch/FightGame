@@ -2,13 +2,12 @@
 
 const {career}=require('./duel.js');
 const rewards=require('./rewards.js');
-module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard,drawPodium,caption}){
+module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard,drawPodium,caption,cachedArt}){
  const ink='#160d15',navy='#0b2832',gold='#ffcb6b',ivory='#ffe7bb',mint='#9fe3d5';
  const {press,nick}=require('./ink.js'),relief=press({box,line,text,grad});
  const icons=[[20,28,395,380],[420,50,412,317],[861,60,340,335],
   [40,456,357,340],[436,496,370,275],[845,474,377,296],
   [32,854,384,329],[449,844,348,354],[846,850,379,350]];
- const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
  const panels={select:'选择出战角色',board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
  Object.assign(panels,{welcome:'初入苍山',sign:'七日修行',titles:'拳手称号'});
  panels.mail='我的邮件';panels.news='游戏公告';
@@ -144,11 +143,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(!Number.isInteger(id)||!hero[id])return;
   browse=id;item=mitts()?hand:equipped[id];notice=''
  }
- function paint(id,look,glove=hand){
-  if(look>=3||glove)return gear.appearance(id,look*10+glove);
-  return look?[...palette(id,look).slice(1),id===1?1.24:1]:null
- }
- function portrait(id,code=loadout(id)){return paint(id,Math.floor(code/10),code%10)}
+ function portrait(id,code=loadout(id)){return gear.appearance(id,code)}
  function purchaseKey(){return mitts()?'g'+item:'s'+browse+item}
  function wear(buy){
   if(!(costumes()||mitts())||!Number.isInteger(item)||item<0||item>5)return;
@@ -285,8 +280,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
  }
  function effects(dt){
-  if(trip?.cut)wipe();
-  if(trip?.fitting)wardrobeTrail(trip.t);
+  if(trip?.fitting)wardrobeTrail(trip);
   if(pref.reduce)sparks.length=0;
   for(let i=sparks.length-1;i>=0;i--){
    const f=sparks[i],t=f.age/(f.empty?.72:.38);
@@ -325,6 +319,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    }
    c.restore()
   }
+  if(trip?.cut)wipe()
  }
  // The static interface retains its vertex buffers; only the glints,
  // transition and tap outlines need a separate small streaming batch.
@@ -383,16 +378,12 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.model('Medal'+i,x-width/2,y-width*h/w/2,width,width*h/w)
  }
  const victory=id=>id===2?5:id+2;
- // Cabinet stores two poses per pair. Jade is in its own library.
+ // The lens, skeleton and glove sockets are identical even for outfit zero.
  const roleOf=index=>index>=4?2:index%2;
  function figure(index,x,feet,h,flip=false,look=equipped[roleOf(index)],style=0,breathe=false,right=false,glove=right?0:hand){
-  const [,,sw,sh]=poses[index>=4?index===4?0:2:index];
-  // Use the same square GLB camera for originals, recolours and accessories.
-  const fitting=page==='shop'||page==='dress'||page==='select'&&!focus;
-  const w=fitting?h:h*sw/sh,role=roleOf(index);
-  const dye=fitting?gear.appearance(role,look*10+glove):paint(role,look,glove);
+  const dye=portrait(roleOf(index),look*10+glove);
   c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
-  c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,dye,style,breathe,right);
+  c.model(index>=4?'Jade'+(index-4):'Hero'+index,-h/2,-h,h,h,dye,style,breathe,right);
   c.restore()
  }
  function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false,podium=null,shadow=null){
@@ -592,7 +583,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(!valid(item,n))item=0;
   deck=rack;
   deck.kind=kind;deck.count=n;deck.pitch=n>3?190:pitch;deck.span=n>3?2:1;
-  deck.pos=item;deck.slide=deck.drag=null;
+  deck.pos=item;deck.slide=deck.drag=null;deck.yaw=0;deck.turn=null;
   deck.since=switching&&!pref.reduce?0:.22;
   deck.controls=null;deck.warm=0
  }
@@ -600,16 +591,21 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   enter=1;focus=hall;
   focus.time=open||pref.reduce?flight:0;focus.pos=i;
   focus.stunt=!open&&!pref.reduce;
-  focus.closing=false;focus.slide=focus.drag=null;
+  focus.closing=false;focus.slide=focus.drag=null;focus.yaw=0;focus.turn=null;
   if(focus.left!==undefined)pose()
  }
  function settle(){
-  hall.time=0;hall.pos=pref.skin;hall.stunt=false;pose();
+  hall.time=hall.yaw=0;hall.turn=null;hall.pos=pref.skin;hall.stunt=false;pose();
   go('home');enter=1
+ }
+ function turn(f,delta,duration){
+  if(pref.reduce||Math.abs(delta)<.001){f.yaw+=delta;f.turn=null;return}
+  f.turn={start:f.yaw,delta,age:0,duration}
  }
  function aim(i){
   const f=focus||deck;
   if(!valid(i,f.count))return;
+  if(f.closing||f.inspected!==i)turn(f,-Math.atan2(Math.sin(f.yaw),Math.cos(f.yaw)),.24);
   const d=near(i,f.pos,f.count);
   if(deck&&i!==item)notice='';
   item=i;
@@ -622,7 +618,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function release(){
   const f=focus||deck;
-  if(!f?.drag)return;
+  if(!f)return;
+  if(f.drag?.rotate){f.yaw=f.drag.yaw;f.drag=null;f.turn=null;arrange();return}
+  if(!f.drag)return;
   f.drag=null;aim(item)
  }
  function fold(){
@@ -654,8 +652,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(name==='friends'){x=W*.3;y=554;h=418}
   if(name==='rank'){x=W*.286;y=467;h=376}
   if(name==='profile'){x=C-294;y=552;h=337}
-  trip={name,opening,show,hide,warm:0,t:opening?0:journey,inside:!opening,
-   fitting,cut,x,y,h,dim:fitting?0:name==='training'?.22:.45};
+  const land=fitting&&opening,end=cut?1.04:land?1.13:journey;
+  trip={name,opening,show,hide,warm:0,t:opening?0:end,inside:!opening,
+   fitting,cut,land,end,swap:cut?.52:seam,x,y,h,dim:fitting?0:name==='training'?.22:.45};
   enter=1;
   return true
  }
@@ -693,71 +692,131 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function travelStep(dt){
   const q=trip;
-  q.t=Math.max(0,Math.min(journey,q.t+(q.opening?dt:-dt)));
-  const inside=q.t>=seam;
+  q.t=Math.max(0,Math.min(q.end,q.t+(q.opening?dt:-dt)));
+  const inside=q.t>=q.swap;
   if(inside!==q.inside){
    q.inside=inside;
    q.delivering=true;
    try{if(inside)q.show();else q.hide()}finally{q.delivering=false}
    enter=1
   }
-  const v=(1-ramp(q.t,seam,journey))**3;
+  const v=(1-ramp(q.t,q.swap,q.swap+(q.cut?.37:q.land?.39:.27)))**3;
   // Only the controls move on the far side. No camera pop for the
   // fighter when entering the fitting room or practice veranda.
   const k=1-.067*v;
   place(gate.sheet,C*(1-k)+36*v,360*(1-k)+121*v,1-v,k);
   place(gate.title,-174*v,-28*v,1-v);
   if(!inside&&hall.left!==undefined)pose();
-  if(q.opening?q.t===journey:q.t===0)stopTravel()
+  if(q.opening?q.t===q.end:q.t===0)stopTravel()
  }
- // Cover only a change of sets (the inn, the ring, or the 3D arena).
- // Both edges of the ink slash travel in the same direction.
+ // A single machined outline for both leaves. A strip of convex quads
+ // avoids a centre-fan across the concave recess, even on WebGL 1 hosts.
+ let gasket;
+ function seal(){
+  if(gasket?.width===W)return gasket;
+  const edge=[];
+  for(let i=0;i<=112;i++){
+   const x=(W+16)*i/112-8,d=x-C,r=Math.abs(d);
+   const socket=Math.max(0,1-(r/220)**2);
+   const wing=smooth(ramp(r,204,345));
+   edge.push([x,349+173*socket**1.5+wing*(16*Math.sin(d*.009)-22*Math.cos(d*.0049))])
+  }
+  return gasket={width:W,edge,upper:track(),lower:track()}
+ }
+ // Tessellate once at the current aspect ratio. The two moving panels
+ // share the very same edge; only their translations change per frame.
+ function slabs(ctx){
+  const {edge,upper,lower}=gasket;
+  const lip=d=>edge.map(([x,y])=>[x,y+d]);
+  for(const dir of [1,-1]){
+   const top=dir<0,outer=top?-18:738;
+   ctx.track(top?upper:lower);
+   ctx.fillStyle=grad(0,720,'#071b2a','#143947','#110f1b');
+   for(let i=1;i<edge.length;i++){
+    const [x,y]=edge[i-1],[u,v]=edge[i];
+    ctx.beginPath();ctx.moveTo(x,outer);ctx.lineTo(u,outer);
+    ctx.lineTo(u,v-dir);ctx.lineTo(x,y-dir);ctx.closePath();ctx.fill()
+   }
+   line(edge,'#050c16',14);
+   line(lip(8*dir),top?'#399794':'#123b46',6);
+   line(lip(top?-17:18),top?'#061824':'#52abaa',2)
+  }
+  ctx.track(null)
+ }
  function wipe(){
   const t=trip.t;
-  if(t<=.173||t>=.427)return;
-  const a=(W+380)*smooth(ramp(t,.309,.427))-190;
-  const b=(W+380)*smooth(ramp(t,.173,.291))-190;
-  c.save();c.transform(1,0,-.21,1,76,0);
-  c.fillStyle=grad(0,720,'#071b2a','#143947','#110f1b');
-  c.fillRect(a,0,b-a,720);
-  // Tapered brush strokes keep moving even at the seam, where both
-  // gold edges are out of shot and the set changes behind the ink.
-  const span=b-a,run=(t-.173)/.254;
-  for(let i=0;i<18&&span>3;i++){
-   const y=24+i*39+(i*73%23),h=3+i*11%23;
-   const u=(i*.38197+run*(.91+(i%4)*.13))%1;
-   const x=a+(u*.74+.13)*span,r=Math.min(.27,u,1-u)*span*(.39+i%5*.105);
-   c.fillStyle=i%7===1?'#e6a34485':i%2?'#2aa1aa55':'#060d1a80';
-   c.beginPath();c.moveTo(x-r,y+8);c.lineTo(x+r,y-9);
-   c.lineTo(x+.57*r,y-5+Math.min(h,r*.058));c.closePath();c.fill()
-  }
-  if(span>440){
-   const s=smooth(ramp(span,440,W));
-   c.save();c.translate((a+b)*.5+(run-.5)*306,360);c.rotate(-.095);c.globalAlpha=.94*s;
-   c.beginPath();c.arc(0,0,143,0,Math.PI*2);c.fillStyle=grad(-143,286,'#145161','#092032','#100e1c');c.fill();
-   ring(0,0,143,'#060e1ca6',25);ring(0,0,143,'#48b9ae',7);ring(0,0,128,'#2d8084',3);
-   for(const dy of [9,0]){
-    const col=dy?ink:gold;
-    c.beginPath();c.arc(0,10+dy,86,Math.PI,2*Math.PI);
-    c.lineTo(-86,10+dy);c.closePath();c.strokeStyle=col;c.lineWidth=18;c.stroke();
-    line([[-26,10+dy],[-34,64+dy],[34,64+dy],[26,10+dy]],col,18)
+  // Seat the lock before changing sets. The whole 200 ms hold is opaque;
+  // highlights keep moving while the far scene finishes its first frame.
+  const open=1-smooth(ramp(t,0,.42))+smooth(ramp(t,.62,trip.end));
+  if(open>=1)return;
+  const {edge,upper:top,lower}=seal(),lock=1-smooth(ramp(open,0,.19));
+  place(top,0,-553*open);place(lower,0,456*open);
+  cachedArt('shutter',gasket,slabs);
+  const run=t/trip.end;
+  for(const dir of [1,-1]){
+   const upper=dir<0;
+   c.save();c.translate(0,upper?top.y:lower.y);
+   // Sheared dry-brush cuts move with each slab and counter-slide just
+   // a little as the locking tongue comes home.
+   for(let i=0;i<16;i++){
+    const y=upper?13+(i*83)%281:534+(i*39)%179;
+    const x=(((i*173+(upper?34:97))%1591)/1591)*W+dir*(run-.5)*(130+i%3*125);
+    const r=62+(107*i%185);
+    c.fillStyle=i%7===1?'#e7a74482':i%2?'#2aa1aa58':'#060d1a69';
+    c.beginPath();c.moveTo(x-r,y+7);c.lineTo(x+r,y-9);
+    c.lineTo(x+r*.62,y-3+i%5*2);c.closePath();c.fill()
    }
-   star(92,-105,22,ivory,4,run*2);star(-119,71,10,gold,4,run*2);
+   if(upper){
+    for(const s of [-1,1]){
+     const x=C+215*s;
+     nick(c,x,314,s*159,-9,5,'#819d8b');
+     nick(c,x+191*s,301,s*32,-3,4,gold);
+     nick(c,x+228*s,297,s*11,-1,4,gold)
+    }
+    c.translate(C,349);c.rotate(-.094+.026*Math.sin(run*Math.PI*2));
+    c.beginPath();c.arc(0,0,141,0,Math.PI*2);c.fillStyle=grad(-143,286,'#155666','#092032','#100e1c');c.fill();
+    ring(0,0,143,'#050c19',22);ring(0,0,143,'#52bda9',7);ring(0,0,128,'#2d8084',3);
+    c.scale(1+.034*lock,1+.034*lock);
+    for(const dy of [9,0]){
+     const col=dy?ink:grad(-77,148,'#fff4aa','#ffc359','#df8034');
+     c.beginPath();c.arc(0,10+dy,85,Math.PI,2*Math.PI);
+     c.lineTo(-85,10+dy);c.closePath();c.strokeStyle=col;c.lineWidth=18;c.stroke();
+     line([[-26,10+dy],[-34,64+dy],[34,64+dy],[26,10+dy]],col,18)
+    }
+    star(91,-108,18+6*lock,ivory,4,run*2);star(-119,71,10,gold,4,run*2)
+   }
    c.restore()
   }
-  for(const [edge,s] of [[a,-1],[b,1]]){
-   c.fillStyle=ink;c.fillRect(edge-10,0,20,720);
-   c.fillStyle=gold;c.fillRect(edge-4,0,8,720);
-   c.fillStyle='#f95f23';c.fillRect(edge+19*s,0,5,720);
-   for(let i=0;i<8;i++){
-    const z=edge-s*(23+i%3*15),y=i*99;
-    line([[z,y],[z,y+53]],i%2?'#207277':'#34757c',4)
+  if(lock>0){
+   c.save();c.globalAlpha=lock;
+   line(edge,'#ffd278',3);
+   const p=56*smooth(ramp(t,.377,.686)),j=Math.min(55,Math.floor(p));
+   for(const side of [-1,1]){
+    const [a,b]=edge[56+side*j],[u,v]=edge[56+side*(j+1)];
+    const x=a+(u-a)*(p-j),y=b+(v-b)*(p-j);
+    shine(x,y,91,'#ffc05fc0');star(x,y,27,ivory,4,.23+side*p*2)
    }
+   c.restore()
   }
-  c.restore()
  }
- function wardrobeTrail(t){
-  const u=ramp(t,.134,.53);
+ function wardrobeTrail(q){
+  const t=q.t;
+  if(q.land&&q.opening&&t>=.565&&t<.923){
+   const u=ramp(t,.565,.923),x=C+[-61,56,-58][pref.skin],r=1-(1-u)**3;
+   c.save();c.translate(x,551);c.globalAlpha=(1-u)**2;
+   c.save();c.scale(1,.17);
+   for(let i=0;i<2;i++){
+    c.beginPath();c.arc(0,0,i?34+151*r:32+216*r,-.38,Math.PI+.38);
+    c.lineWidth=i?6:13-8*r;c.strokeStyle=i?gold:ivory;c.stroke()
+   }
+   c.restore();
+   for(let i=0;i<14;i++){
+    const s=i%2?1:-1,d=36+r*(105+i%6*26),y=-(23+(i*17)%65)*Math.sin(u*Math.PI);
+    nick(c,s*d,y,s*(32-18*u),-11+19*u,3+4*(1-u),i%3?gold:ivory)
+   }
+   c.restore()
+  }
+  const u=ramp(t,.134,q.land?.59:.53);
   if(u<=0||u>=1)return;
   const a=Math.sin(Math.PI*u),spin=u*2.7,x=C-.09*W*(1-smooth(ramp(t,.134,seam)));
   c.save();c.translate(x,0);
@@ -834,7 +893,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   fly(f.training,t,.048,210,172);
   fly(f.nav,t,.018,-107,183);
   fly(f.name,t,0,-76,222);
-  const move=q?smooth(ramp(t,.024,seam)):0;
+  const move=q?smooth(ramp(t,.024,q.swap)):0;
   const z=q?0:smooth(ramp(t,.125,.566)),zoom=1+.056*z;
   const reveal=q?0:smooth(ramp(t,.307,flight));
   place(f.gym,C*(1-zoom),340*(1-zoom),1,zoom);
@@ -843,8 +902,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   place(f.header,f.left-91*(1-reveal),0,reveal);
   place(f.rail,0,165*(1-reveal),reveal);
   const leap=f.stunt&&focus&&!pref.reduce?somersault(t):null;
-  // Jump out of frame before handing off from the detailed lobby
-  // sculpture to the articulated fitting rig (and vice versa).
+  // Both sides of this flight use the very same articulated GLB.
   const hop=q?.fitting?ramp(t,.062,seam):0;
   const bend=q?.fitting?Math.sin(Math.PI*ramp(t,0,.094)):0;
   for(let i=0;i<hero.length;i++){
@@ -860,6 +918,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    const feet=q?541+(q.y-541)*move:541+9*z;
    place(f.actors[i],x-s*C,feet-550*s-618*hop*(.68+.32*hop),Math.abs(pan)<C+428?1:0,s);
    f.actors[i].jump=chosen&&leap;
+   f.actors[i].idle=chosen?1-smooth(ramp(t,0,.14)):0;
+   f.actors[i].yaw=f.inspected===i?f.yaw:0;
    const shadow=s*(leap?1-.32*leap.tuck+.4*leap.press:1-.43*hop);
    place(f.shadows[i],x-shadow*C,feet-550*shadow,f.actors[i].a*(leap?1-.48*leap.tuck:1-.8*hop),shadow);
    const a=reveal*(1-smooth(ramp(r,1,1.5))),k=.925+.105*accent;
@@ -876,6 +936,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(trip)travelStep(dt);
   const f=focus||deck;
   if(!f)return false;
+  if(f.turn){
+   const m=f.turn,u=Math.min(1,(m.age+=dt)/m.duration);
+   f.yaw=m.start+m.delta*(1-(1-u)**3);
+   if(u>=1){f.turn=null;f.yaw=Math.atan2(Math.sin(f.yaw),Math.cos(f.yaw))}
+  }
   if(f.slide){
    const move=f.slide;
    move.age+=dt;
@@ -909,8 +974,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   return Math.abs(d)<=1?d:null
  }
  // One owner, no tap until release, and include the last touch sample.
- // A horizontal flick on the hero or the rail moves one stop, a longer
- // drag tracks the finger. Cancels and stray fingers cannot confirm.
+ // The turntable owns the full drag once it starts on a fighter; only
+ // the bottom rail changes the selected character. Purchases are taps.
  function gesture(id,x,y,kind){
   const f=focus||deck;
   if(!f||trip||f.closing||f.time<flight)return;
@@ -919,7 +984,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    if(!f.drag&&x>=0&&x<=W&&y>=0&&y<=720){
     const zone=target(x,y),hit=f.slide&&zone!=='back'?null:zone;
     const cmd=hit==='confirm'&&(!deck||deck.controls&&deck.since>=.14)?confirmChoice():null;
-    f.drag={id,x,y,last:x,lastY:y,ms,v:0,hit,cmd,moved:false}
+    const rotate=page==='select'&&!f.slide&&hit===null&&y>=22&&y<562&&Math.abs(x-C)<(deck?216:260);
+    if(rotate){f.inspected=item;f.turn=null}
+    f.drag={id,x,y,last:x,lastY:y,ms,v:0,hit,cmd,moved:false,rotate,yaw:f.yaw}
    }
    return
   }
@@ -929,6 +996,21 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(!Number.isFinite(x+y)){x=g.last;y=g.lastY}
   g.lastY=y;
   const dx=x-g.x,dy=y-g.y;
+  if(g.rotate){
+   const ratio=Math.PI/(deck?238:275);
+   if(Math.abs(dx)>3)g.moved=true;
+   if(kind===0&&g.moved){
+    if(x!==g.last){g.v=(x-g.last)/Math.max(12,ms-g.ms);g.ms=ms;g.last=x}
+    f.yaw=g.yaw+dx*ratio;arrange()
+   }
+   if(kind===-1){
+    f.drag=null;
+    const flick=ms-g.ms<72?Math.max(-.39,Math.min(.39,g.v*.154)):0;
+    if(g.moved)turn(f,g.yaw+dx*ratio-f.yaw+flick,.16);
+    arrange()
+   }
+   return
+  }
   if(!g.moved&&Math.max(Math.abs(dx),Math.abs(dy))>12){
    g.moved=true;g.start=f.pos;
    g.swipe=typeof g.hit!=='string'&&Math.abs(dx)>Math.abs(dy)*.82;
@@ -972,6 +1054,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const f=hall,x=f.right;
   follow(f.header);header(panels.select,null);
   follow(f.rail);
+  turnHint();
   for(const dir of [-1,1]){
    const u=C+dir*376;
    plate(u,640,63,65);arrows(u,640,29,ivory,dir)
@@ -1383,9 +1466,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    const end=f.count===2&&(i?f.pos>=1:f.pos<=0);
    place(f.arrows[i],0,f.rail.y,show*(end?.34:1))
   }
-  const t=trip?.fitting?trip.t:journey;
-  const drop=ramp(t,seam,.49),air=1-drop*(.54+.46*drop);
-  const bend=Math.sin(Math.PI*ramp(t,.481,journey));
+  const t=trip?.fitting?trip.t:journey,landing=trip?.land;
+  const drop=ramp(t,seam,landing?.565:.49),air=1-drop*(.47+.53*drop);
+  const bend=Math.sin(Math.PI*ramp(t,landing?.565:.481,landing?.705:journey));
+  const land=landing?smooth(ramp(t,.432,.615))*(1-smooth(ramp(t,.777,1.105))):0;
   for(let i=0;i<f.count;i++){
    const d=near(i,f.pos,f.count),r=Math.abs(d),accent=1-smooth(ramp(r,0,.98));
    const k=.916+.116*accent,y=646-14*accent+f.rail.y+52*bump;
@@ -1393,10 +1477,13 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    place(f.cards[i],C*(1-k)+f.pitch*d,y-645*k,a,k);
    place(f.borders[i],f.cards[i].x,f.cards[i].y,a*accent,k);
    const pan=d*(453+r*r*(C+96));
-   const s=1-.14*(1-accent)-.054*bump-.054*bend;
+   const s=1-.14*(1-accent)-.054*bump-(landing?.025:.054)*bend;
    const live=Math.abs(pan)<C+339?1:0;
    place(f.actors[i],C*(1-s)+pan+65*bump,546*(1-s)-618*air,live,s);
-   const shadow=s*(1-.43*air);
+   f.actors[i].land=land;
+   f.actors[i].lift=smooth(ramp(t,.636,.81));
+   f.actors[i].yaw=page==='select'&&i===f.inspected?f.yaw:0;
+   const shadow=s*(1-.43*air+.095*land);
    place(f.shadows[i],C*(1-shadow)+pan+65*bump,546*(1-shadow),live*(1-.8*air),shadow);
    place(f.stats[i],f.meta.x,f.lower+48*d,show*(1-smooth(ramp(r,.007,.41))))
   }
@@ -1450,6 +1537,19 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    icon(7,x-70,356,49);text(x+14,356,v.price+' 金币',24,gold,ink,5)
   }else if(f.kind==='title')text(x,368,v.status,27,gold,ink,6)
  }
+ function turnHint(){
+  // Keep the hint clear of the boots, the rail and the confirmation panel.
+  const x=C-Math.min(W*.284,421),y=425;
+  c.save();c.translate(x,y);c.scale(1,.32);
+  for(const side of [-1,1]){
+   c.rotate(Math.PI);
+   c.beginPath();c.arc(0,0,45,.24,2.89);c.strokeStyle=ink;c.lineWidth=16;c.stroke();
+   c.beginPath();c.arc(0,0,45,.24,2.89);c.strokeStyle=gold;c.lineWidth=7;c.stroke();
+   line([[-32,31],[-45,9],[-54,39]],ivory,6)
+  }
+  c.restore();
+  text(x,y+46,'拖动旋转',23,ivory,ink,6)
+ }
  function showroom(inset,left){
   const f=deck;
   f.left=left;f.nav=Math.max(left+115,C-Math.min(474,W*.337));f.right=C+Math.min(488,W*.32);
@@ -1485,6 +1585,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    }
   }
   if(f.kind==='title'){follow();fighter(pref.skin,C,546,432)}
+  if(page==='select'){follow(f.rail);turnHint()}
   for(const [i,v] of list.entries()){
    follow(f.actors[i]);
    if(f.kind==='prop')icon([2,8][i],C,343,327);
@@ -1596,6 +1697,6 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   travel,reverse,rootPanel,warm,crossing:()=>!!trip,sheet:()=>gate.sheet,
   previewKey:()=>deck?deck.kind+':'+(costumes()||mitts()?browse+':':'')+item:focus?'role:'+item:'',
   step,gesture,release,picking:()=>!!(focus||deck),inHall:()=>page==='home'||!!focus,
-  travelling:()=>!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)||
+  travelling:()=>!!(focus||deck)?.turn||!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)||
    !!deck&&(deck.since<.22||!!deck.slide||!!deck.drag?.swipe)}
 };

@@ -173,14 +173,16 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    seen('排位赛')
   }
   const press=(x,y,label,frames=1)=>{tap(x,y);advance(frames);seen(label)};
-  const route=(x,y,label)=>press(x,y,label,37);
+  // Include the door hold and the wardrobe landing recovery at 60 Hz.
+  const route=(x,y,label)=>press(x,y,label,70);
   const back=()=>route(69,56,'排位赛');
   if(mobileRank){
    route(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();
    const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
-   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1});assert.equal(rank.p,4)}
-   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5}:{};
+   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1,wideRing:true});assert.equal(rank.p,4)}
+   else assert.deepEqual(socket.messages[0],{type:'rules',wideRing:true});
+   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5,wideRing:true}:{};
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
    advance();seen('匹配成功');seen('左侧 · 牛肝菌    你是 1P');socket.receive({type:'go'});advance(3);
    if(host==='wx'){
@@ -235,7 +237,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    for(let i=1;i<=6;i++)press(480,308,'加入房间');
    if(mobileRank){
     press(640,623,'连 接 中');socket.open();
-    assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:false,growth:1});
+    assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:false,growth:1,wideRing:true});
     assert.equal(socket.messages[1].type,'join');assert.equal(socket.messages[1].code,'111111');
     socket.receive({type:'missing'});advance();seen('房间不存在、已满或已关闭')
    }
@@ -348,7 +350,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  tap(1040,630);advance(37);seen('开始挑战');
  tap(915,364);advance(85);seen('第 1 局');assert.equal(queue.length,1);
  tap(739,67);advance();seen('继续游戏');
- tap(751,490);advance();tap(1030,270);advance(37);tap(1008,633);advance();
+ tap(751,490);advance();tap(1030,270);advance(66);tap(1008,633);advance();
  seen('取消匹配');advance(599);seen('取消匹配');
  for(let i=0;i<310&&labels.has('取消匹配');i++)advance();
  seen('进阶人机  ·  第 1 局');advance(85);seen('羊肚菌   CPU');

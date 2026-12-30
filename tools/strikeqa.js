@@ -31,6 +31,17 @@ module.exports=function strikeQA(){
  check(covered(early)>100&&covered(early)<area*.83&&different(mark,early)>area*.51,'plate leads the letters');
  check(different(mark,late)>area*.58&&covered(late)>100,'eased departure');
  check(different(type(.29,true),type(.47,true))===0,'no glint sweep with motion disabled');
+ const amount=(e,age=.21)=>capture(()=>{
+  paper.frame(W,0,true);c.clearRect();
+  damageType(e,C,400,age);ui.draw()
+ });
+ const jab={type:'impact',id:'jab',i:0,rx:1,rz:0,dealt:7,combo:1};
+ const chip={...jab,type:'block',id:'heavy',i:1,dealt:4,durability:55};
+ const crack={...jab,id:'heavy',big:true,broken:true,dealt:17};
+ const light=amount(jab),heavy=amount(crack);
+ check(covered(light)>220&&covered(heavy)>covered(light)*1.7,'slash numbers and break caption');
+ check(covered(amount(chip))>100&&covered(amount({...chip,dealt:0}))===0,'chip damage only when HP was lost');
+ check(covered(amount(jab,0))===0&&covered(amount({...jab,retired:.11},.25))===0,'number ease-in and early exit');
  for(const name of ['Foil','Curl']){
   const layer=t=>capture(()=>studio.draw({name,x:0,y:0,w:W,h:720,t:[1,0,0,1,0,0]},W,1,0,t,true));
   const a=layer(.12),b=layer(.51);
@@ -42,6 +53,10 @@ module.exports=function strikeQA(){
   const [a,b]=duel.p;a.x=-1.12;b.x=1.12;a.z=b.z=0;duel.facePair();
   return [a,b]
  }
+ fight();event(chip);event({...jab,i:1});tick(.08);
+ const [left,right]=fx.filter(e=>e.dealt);
+ event(crack);
+ check(left.retired>0&&right.retired===undefined,'retire just the previous number for this defender');
  const [a,b]=fight();a.chi=b.chi=100;
  duel.popFood(0,0,.5,.4);duel.input('super',0,[1,0]);duel.input('super',1,[-1,0]);tick(.19);
  const cards=()=>fx.map(e=>e.card).filter(Boolean);
@@ -59,9 +74,9 @@ module.exports=function strikeQA(){
  remember({type:'super',i:0});check(cards().at(-1).side===1,'new local call stays on the left');
  const [actorAtEdge]=fight();remember({type:'super',i:0});tick(.21);render(0);
  const word=cards()[0],wide=word.w;
- actorAtEdge.x=-2.84;actorAtEdge.z=-2.75;
+ actorAtEdge.x=-2.84*R/BASE_R;actorAtEdge.z=-2.75*R/BASE_R;
  tick(.15);render(.15);
- check(wide>min(W*.39,585)&&word.w<wide-20&&word.w>=325,'make room as the fighter moves into the corner');
+ check(wide>min(W*.39,585)&&word.w<wide-20&&word.w>=325,'make room as the fighter moves into the corner '+[wide,word.w]);
  for(let skin=0;skin<3;skin++){
   for(const sore of [1,-1])for(const hp of [MAX_HP,marks.bruise,marks.tooth,marks.nose]){
    const {pose}=podiumPose(skin,hp,sore,true,false,.55);

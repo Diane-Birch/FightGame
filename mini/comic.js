@@ -63,7 +63,7 @@ function paint(tag,p,t){
 }
 
 // The first four dies are the silhouettes; 5..7 are the giant K, O and
-// knuckle stops. The rest are keyed by character. Layout is in design points.
+// knuckle stops, 8 is the split impact flare. Others are keyed by character.
 function compose(catalog,label,kind,tone){
  const chunks=[];
  let vertices=0,count=0;
@@ -144,16 +144,16 @@ function compose(catalog,label,kind,tone){
    letter(1,307,113,166,181,tone,.124,.24)
   }else flow(106,120,434,143,label.endsWith('！')?[1,1.19,.52]:[.91,1,1.08])
  }else if(kind==='amount'){
-  const prefix=label.indexOf('−'),weights=Array(n).fill(.72);
-  if(prefix>=0){
-   weights[prefix]=.58;
-   for(let j=0;j<prefix;j++)weights[j]=.97
-  }
-  const width=weights.reduce((a,b)=>a+b,0)*89;
+  // A very short read at phone size: small qualifier, low lightning dash
+  // and staggered, hand-cut digits. Keep the burst behind ALL the counters.
+  const prefix=label.indexOf('−'),width=prefix*73+46+(n-prefix-1)*76;
+  pieces(8,tone,-1,(x,y)=>[width*(.5+(x-50)*.009),y*1.12-2-(x-50)*.16,sat(y/100)]);
   let at=0;
   for(let i=0;i<n;i++){
-   const w=weights[i]*89;
-   letter(i,at+w*.5,50-(at+w*.5-width*.5)*.109,w,i<prefix?83:104,i<prefix?0:tone,.09,.21);
+   const pre=i<prefix,minus=i===prefix,w=pre?73:minus?46:76,x=at+w*.5;
+   const last=i===n-1;
+   letter(i,x,52-(x-width*.5)*.111-(last?2:0),w*(pre?1:.92),
+    pre?72:minus?88:last?116:103,pre?3:tone,last?.113:.063,pre?.25:last?.31:.26);
    at+=w
   }
  }else if(kind==='combo'){
@@ -291,7 +291,7 @@ module.exports=function comic(gl,program,buffer,assetBytes){
    gl.vertexAttribPointer(attrs[1],4,gl.UNSIGNED_BYTE,true,16,8);
    gl.vertexAttribPointer(attrs[2],1,gl.FLOAT,false,16,12);
    gl.uniform4f(pin,x,y,width/art.w,width);
-   gl.uniform4f(view,2/W,-1/360,side,kind==='amount'?.44:kind==='headline'?.69:1);
+   gl.uniform4f(view,2/W,-1/360,side,kind==='amount'?.82:kind==='headline'?.69:1);
    gl.uniform4f(timing,...motion(age,life,reduced,kind,dismiss));
    gl.drawElements(gl.TRIANGLES,art.count,gl.UNSIGNED_SHORT,0);
    for(const slot of attrs)gl.disableVertexAttribArray(slot)

@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
+const {Arena,Duel,moves,R,BASE_R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
 const gear=require('./gear.js'),engraving=require('./ink.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -8,7 +8,7 @@ const Perspective=require('./perspective.js'),perspective=new Perspective();
 const {atan2,hypot,sqrt,pow}=Math;
 let W=1280,H=720,C=640;
 const PI=Math.PI,T=PI*2,{max,min,cos,sin,exp,abs}=Math;
-const stageScale=R/4.08,stageModel=mat(0,0,0,0,0,0,stageScale,1,stageScale);
+const stageScale=BASE_R/4.08,stageModel=mat(0,0,0,0,0,0,stageScale,1,stageScale);
 const clamp=(v,l,h)=>min(h,max(l,v)),sat=x=>clamp(x,0,1),mix=(l,r,t)=>l+(r-l)*t;
 const douyin=typeof tt!=='undefined'&&typeof tt.createCanvas==='function';
 const platform=douyin?tt:typeof wx!=='undefined'?wx:null;
@@ -199,7 +199,7 @@ void main(){
  }
  float x=w.x-cam.x,z=w.z-cam.y,y=w.y-cam.z;
  float depth=1.-(view.x*y+view.y*z)/view.z;
- gl_Position=vec4(x*cam.w/view.w,(view.y*y-view.x*z)*cam.w/360.,-(view.x*y+view.y*z)*.092,depth);
+ gl_Position=vec4(x*cam.w/view.w,(view.y*y-view.x*z)*cam.w/360.,-(view.x*y+view.y*z)*.092*min(1.,18./view.z),depth);
  gl_Position.xy+=shift*depth;
  // The silhouette follows the displaced surface (including squash and
  // cheek compression). Depth bias keeps the ink behind the live joint.
@@ -207,8 +207,8 @@ void main(){
   vec3 a=normal*inversesqrt(max(.00001,dot(normal,normal)));
   vec2 edge=vec2(a.x,view.y*a.y-view.x*a.z);
   float weight=1.-smoothstep(.09,.43,a.y*view.x+a.z*view.y);
-  gl_Position.xy+=edge*weight*nib.y*depth/vec2(view.w,360.);
-  gl_Position.z+=.0068*depth;
+  gl_Position.xy+=edge*weight*nib.y*depth*min(1.,23./view.z)/vec2(view.w,360.);
+  gl_Position.z+=.0068*depth*min(1.,18./view.z);
  }
 }`,`
 varying vec3 normal,color,pos,sculpt;
@@ -237,7 +237,7 @@ void main(){
   vec2 ground=pos.xz-origin;
   float r=length(ground)/${stageScale.toFixed(7)};float a=atan(ground.y,ground.x);
   if(r<4.25){
-   vec2 da=pos.xz-feet.xy, db=pos.xz-feet.zw;
+   vec2 da=(pos.xz-feet.xy)*stage, db=(pos.xz-feet.zw)*stage;
    // Hide the contact shadow after a fighter leaves the arena.
    if(heat.x<0.)da=vec2(20.);
    if(heat.y<0.)db=vec2(20.);
@@ -419,7 +419,7 @@ function model(name){
    draw:meshes[n.mesh],children:n.children||[]}
  });
  const role=['Bolete','Morel','Jade'].indexOf(name);
- if(role>=0)studio.fitting(role,j,get,preview);
+ if(role>=0)studio.fitting(role,j,get,preview,mat,mul);
  const trims=new Map();
  function trim(mesh,world){
   if(!trims.has(mesh)){
@@ -502,7 +502,7 @@ const rect=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
 function circle(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,T);c.fill()}
 function poly(c,p,col){c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle=col;c.fill()}
 
-const camera={counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0};
+const stageCamera={},camera={unit:1,counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0};
 function project(x,y,z){
  const v=camera,dx=x-v.x,dz=z-v.z,h=y-v.y,k=v.zoom/(1-(h*v.s+dz*v.c)/v.dist);
  return [C+dx*k+v.sx,360+(dz*v.s-h*v.c)*k+v.sy,k]
@@ -518,13 +518,23 @@ function counterFocus(f){
  if(!a?.dodgeCounter||a.recoil)return 0;
  return smooth(0,.073,a.age)*(1-smooth(.034,.21,a.age-a.m[0]))
 }
+// Render fighters, their attachments, food and hit effects in combat metres.
+// The pot, grandstand and steam keep their authored scale. Both projections
+// share the same depth buffer and the same position on the contact plane.
+function stageView(){
+ const v=camera,u=v.unit;
+ if(u===1)return v;
+ return Object.assign(stageCamera,v,{x:v.x*u,y:v.y*u,z:v.z*u,zoom:v.zoom/u,dist:18})
+}
 function setCamera(dt){
- if(cut){directCut();return}
+ if(cut){camera.unit=1;directCut();return}
  const [a,b]=duel.p,d=hypot(b.x-a.x,b.z-a.z),mz=(a.z+b.z)/2;
  const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
- v.dist=18;
+ const unit=duel.wideRing&&(mode==='play'||mode==='intro'||mode==='pause'||mode==='layout')?.5:1;
+ const resetUnit=v.unit!==unit;
+ v.unit=unit;v.dist=18/unit;
  const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
- const factor=first?1:1-exp(-dt*6.7);
+ const factor=first||resetUnit?1:1-exp(-dt*6.7);
  const aligned=sat(1.3-abs(a.x-b.x)*.72);
  // Drive the push-in from the attack clock, including focus slow motion.
  const drive=end||home||reduced?0:max(counterFocus(a),counterFocus(b));
@@ -532,10 +542,10 @@ function setCamera(dt){
  const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
  const close=duel.tasting&&duel.closeTaste&&!end;
  v.inspect=mix(v.inspect,close?1:0,factor);
- const zoom=close?144:home?118:clamp(110-(d-2.1)*3.35-abs(a.z-b.z)*2.6,81,112);
+ const zoom=close?144:home?118:unit*clamp(110-(d-2.1)*3.35-abs(a.z-b.z)*2.6,81,112);
  v.x=mix(v.x,close?a.x+.74:home?0:(a.x+b.x)*.38,factor);
  v.z=mix(v.z,close?a.z:home?0:mz*.74,factor);
- v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12+(a.y+b.y)*.25,factor);
+ v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12/unit+(a.y+b.y)*.25,factor);
  v.s=mix(v.s,close?.296:home?.285:.466+.155*aligned+.034*abs(a.z-b.z)/4-.135*superFX,factor);
  v.c=sqrt(1-v.s*v.s);
  v.zoom=mix(v.zoom,zoom*(1+pulse+(end&&!reduced?.045:0)),factor);
@@ -569,8 +579,8 @@ function curve(offset,width,t,k){
 // Local matrices from the two Blender rigs, indexed by simulation time.
 const rigParts=['root','Torso','Cap','ArmL','ArmR','FootL','FootR','Scarf'];
 const dodgeData=assetBytes('Dodge.bin');
-if(dodgeData.byteLength!==66820||new DataView(dodgeData).getUint32(0)!==0x44474531)throw Error('Dodge format');
-const clips=new Float32Array(dodgeData,4);
+if(dodgeData.byteLength!==4+9*29*96*2||new DataView(dodgeData).getUint32(0)!==0x44474532)throw Error('Dodge format');
+const clips=Float32Array.from(new Int16Array(dodgeData,4),n=>n/8192);
 const knockoutData=assetBytes('Knockout.bin');
 if(knockoutData.byteLength!==44548||new DataView(knockoutData).getUint32(0)!==0x4b4f5431)throw Error('Knockout format');
 const knockoutClips=new Float32Array(knockoutData,4);
@@ -693,18 +703,12 @@ function drawPodium(x,y,h,kit,player,won,draw,previewTime){
  gl.clear(gl.DEPTH_BUFFER_BIT)
 }
 function dodgePose(f,pose,dir,scale,t){
- if(f.skin===2){
-  const wave=sin(PI*t),side=f.dodgeStyle===1?-1:1,leap=f.dodgeStyle===2;
-  pose.Cap=mat(0,.06*wave,0,-.35*side*wave,.29*side*wave,.1);
-  pose.Torso=mat(0,-.08*wave,0,-.46*side*wave,0,.19*wave);
-  pose.FootL=mat(0,.21*wave,.14*side*wave,0,0,-.36*wave);
-  pose.FootR=mat(0,.17*wave,-.12*side*wave,0,0,.4*wave);
-  pose.Scarf=mat(0,0,0,side*wave*.42,0,.64*wave);
-  return mat(f.x,f.y+(leap?.24*wave:0),f.z,dir+(leap?T*smooth(0,1,t):0),
-   .25*side*wave,0,scale,scale*(1-.22*wave),scale)
- }
- const body=sampleRig(clips,f.skin*3+f.dodgeStyle,pose,t);
- // The root keeps the fighting stance, independently of dodge travel.
+ // Steer the shoulders into the travel axis (already transformed for 2P).
+ // The decision to roll backwards is latched at takeoff, not mid-turn.
+ const side=f.retreat?-1:1,delta=atan2(side*f.dx,side*f.dz)-dir;
+ if(duel.wideRing)dir+=atan2(sin(delta),cos(delta))*smooth(0,.23,t)*(1-smooth(.74,1,t));
+ const take=f.retreat&&f.dodgeStyle===0?2:f.dodgeStyle;
+ const body=sampleRig(clips,f.skin*3+take,pose,f.retreat&&take===1?1-t:t);
  return mul(mat(f.x,f.y,f.z,dir,0,0,scale,scale,scale),body)
 }
 // Drive both the shield and the wrist from the same simulation clock.
@@ -815,7 +819,7 @@ function arenaKO(f){
   x+=12.6*dx*t;y+=up*camera.c+depth*camera.s;z+=depth*camera.c-up*camera.s
  }else{
   // The cap and shoes must still rest on the platform after a rim KO.
-  const tx=x+.46*dx,tz=z+.46*dz,k=min(1,(R-1.34)/max(.001,hypot(tx,tz)));
+  const tx=x+.46*dx,tz=z+.46*dz,k=min(1,(duel.radius-1.34)/max(.001,hypot(tx,tz)));
   const slip=1-(1-sat(t/.73))**3;
   x=mix(x,tx*k,slip);z=mix(z,tz*k,slip)
  }
@@ -1009,18 +1013,25 @@ function renderFighter(f,draw,alpha=1,ko=null){
  const bend=impact?curve(231,3,back,2):0;
  const stagger=impact?(impact.rx*cos(dir)-impact.rz*sin(dir))*hurt:0;
  const dash=f.dash/duel.dashSpan;
- let y=f.y+(.032+.047*f.speed)*abs(sin(walk))*f.speed+(upper?.31:kicking?.15:gale?.09:superMove?.42:0)*punch+.48*kickBeat;
+ let y=f.y+(upper?.31:kicking?.15:gale?.09:superMove?.42:0)*punch+.48*kickBeat;
  if(rush)y+=.24*punch;
  if(boot)y+=.73*smooth(.1,.94,p/hit)*(1-smooth(0,.24,p-hit));
  let x=f.x,z=f.z;
  if(home){x=-sg*(mode==='lobby'?2.76:2.14);z=.02}
  if(out){let r=hypot(x,z);x+=x/r*fall*.65;z+=z/r*fall*.65;y+=sin(PI*fall)*1.26-3.6*fall**3}
  else y+=fall*.54;
- const bob=.032*sin(t)+.023*sin(walk),stride=f.speed*.205;
+ const bob=.032*sin(t)+(.023*sin(walk)+.038*abs(sin(walk)))*f.speed;
  // Local foot travel lets a fighter backpedal and sidestep without
  // rotating away from the opponent or changing world-space controls.
  const gait=!a&&!f.dash&&!hurt&&(f.mx||f.mz)?atan2(f.mx,f.mz)-dir:0;
- const forward=cos(gait),sideStep=sin(gait),step=cos(walk)*stride;
+ const forward=cos(gait),sideStep=sin(gait),stride=.626*sqrt(f.speed)*smooth(0,.16,f.speed);
+ // Travel is measured under the grounded boot. Only the recovering foot
+ // lifts; raising the entire root makes both soles visibly skate.
+ function foot(p){
+  const u=p%2,up=u<1?sin(PI*u):0;
+  const step=stride*(u<1?smooth(0,1,u)-.5:1.5-u);
+  return mat(.78*sideStep*step,up*.185*f.speed,forward*step,0,0,-.68*forward*step*up)
+ }
  const pose={
   Torso:mat(0,bob+attack(0)*weight-bend,0,hand*(attack(3)*(hook?1.83:1)+.135*hurt),
     .052*sin(t)+hand*(attack(2)*weight-.115*hurt)-.21*stagger,
@@ -1028,8 +1039,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
   Scarf:mat(0,0,0,(-.21*f.speed+.13*sin(t))*sg,sg*(.119*sin(t*1.3)-.39*wind+.22*punch),.24*cos(t)),
   Eyes:mat(0,0,0,0,0,0,1,hurt>.55?.1:1-.93*pow(max(0,sin(t*.38)),110),1),
   Cap:mat(0,bob*.72,0,0,.044*sin(t)+hand*(.12*lag-.082*punch),-.237-.089*f.speed-.21*lag+attack(4)),
-  FootL:mat(.72*sideStep*step,max(0,sin(walk))*stride,forward*step,0,0,-.6*forward*step),
-  FootR:mat(-.72*sideStep*step,max(0,-sin(walk))*stride,-forward*step,0,0,.6*forward*step)
+  FootL:foot(walk/PI),FootR:foot(walk/PI+1)
  };
  if(kicking)pose.Torso=mat(0,.035*kickBeat,0,0,.13*hand*kickBeat,-.37*kickBeat);
  for(const side of [1,-1]){
@@ -1372,7 +1382,7 @@ function gallery(){
   const center=cut?cut.frame.platform:null;
   const ox=center?center[12]:0,oz=center?center[14]:0;
   const [a,b]=duel.p;
-  const tx=cut?cut.frame.bx:(a.x+b.x)*.5,tz=cut?0:(a.z+b.z)*.5;
+  const tx=cut?cut.frame.bx:(a.x+b.x)*.5*v.unit,tz=cut?0:(a.z+b.z)*.5*v.unit;
   const end=cut?!cut.moment&&cut.t>CONTACT+PRESS:duel.winner!==null;
   const t=now,beat=active('impact',.77),flash=active('super',1.1),save=active('rescue',.9);
   const roar=max(beat,flash,save,end?.94:0);
@@ -1445,7 +1455,7 @@ function phantomRenderer(){
   vec3 pt=(frame*vec4(pos,1.)).xyz;
   vec3 d=pt-vec3(cam.x,cam.z,cam.y);
   float depth=vw.x*d.y+vw.y*d.z;
-  gl_Position=vec4(d.x*cam.w/vw.w,(vw.y*d.y-vw.x*d.z)*cam.w/360.,-.092*depth,1.-depth/vw.z);
+  gl_Position=vec4(d.x*cam.w/vw.w,(vw.y*d.y-vw.x*d.z)*cam.w/360.,-.092*depth*min(1.,18./vw.z),1.-depth/vw.z);
   gl_Position.xy+=shift*gl_Position.w;
   vec3 N=normalize(mat3(frame)*n);
   vec3 V=normalize(vec3(0.,vw.x,vw.y)*vw.z-d);
@@ -1454,8 +1464,8 @@ function phantomRenderer(){
   float dKey=dot(L,N);
   eyeN=vec3(N.x,vw.y*N.y-vw.x*N.z,dot(N,V));
   if(pulse.y>1.5){
-   gl_Position.xy+=eyeN.xy*2.45*gl_Position.w/vec2(vw.w,360.);
-   gl_Position.z+=.006*gl_Position.w;
+   gl_Position.xy+=eyeN.xy*2.45*min(1.,23./vw.z)*gl_Position.w/vec2(vw.w,360.);
+   gl_Position.z+=.006*min(1.,18./vw.z)*gl_Position.w;
   }
   color=pulse.y==0.?tint:tint*(.52+.39*max(0.,dKey)+.24*smoothstep(.02,.17,dKey))+vec3(1.,.91,.71)*sheen*.47;
   rim=pow(1.-min(1.,abs(eyeN.z)),2.6);
@@ -1666,7 +1676,7 @@ function boilRenderer(){
   vec3 world=(potM*vec4(q,1.)).xyz;
   vec3 d=world-cam.xzy;
   float depth=1.-(view.x*d.y+view.y*d.z)/view.z;
-  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092,depth);
+  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092*min(1.,18./view.z),depth);
   gl_Position.xy+=shift*depth;
   N=mat3(potM)*n;local=q;
   ray=vec3(-d.x,view.z*view.x-d.y,view.z*view.y-d.z);
@@ -1756,7 +1766,7 @@ function boilRenderer(){
   if(!cover){
    // Only one scheduled bubble can be rising at once. Spat food is independent.
    const d=!cut&&duel.food.find(x=>!x.toss&&x.age<.62);
-   if(d)gl.uniform3f(pocket,d.sx/stageScale,d.sz/stageScale,smooth(0,.13,d.age)*(1.-smooth(.34,.62,d.age)));
+   if(d)gl.uniform3f(pocket,d.sx*v.unit/stageScale,d.sz*v.unit/stageScale,smooth(0,.13,d.age)*(1.-smooth(.34,.62,d.age)));
    else gl.uniform3f(pocket,0,0,0);
    gl.disable(gl.BLEND);gl.depthMask(true);batch(0);
    if(!reduced&&quality.tier<3)batch(1)
@@ -1769,7 +1779,7 @@ function boilRenderer(){
    if(d.toss)continue;
    const a=d.age-popTime;
    if(cover?a>=.04:a<0||a>=.43||reduced)continue;
-   gl.uniform3f(burst,d.sx/stageScale,d.sz/stageScale,a/(cover?popTime:.43));
+   gl.uniform3f(burst,d.sx*v.unit/stageScale,d.sz*v.unit/stageScale,a/(cover?popTime:.43));
    batch(cover?4:3)
   }
   if(!cover&&!reduced){
@@ -1823,7 +1833,7 @@ function particlePool(plane,raw){
   vec2 offset=box.xy;
   vec2 q=vec2(offset.x*box.z-offset.y*box.w,offset.x*box.w+offset.y*box.z);
   vec2 pos=vec2(d.x,view.y*d.y-view.x*d.z)+q;
-  gl_Position=vec4(pos*cam.w/vec2(view.w,360.),-(view.x*d.y+view.y*d.z)*.092,depth);
+  gl_Position=vec4(pos*cam.w/vec2(view.w,360.),-(view.x*d.y+view.y*d.z)*.092*min(1.,18./view.z),depth);
   gl_Position.xy+=shift*depth;uv=data.xy;color=tint;mode=data.z;
  }`,`
  varying vec2 uv;
@@ -1901,7 +1911,7 @@ function feastRenderer(){
   pos=(model*vec4(q,1.)).xyz;
   vec3 d=pos-cam.xzy;
   float depth=1.-(view.x*d.y+view.y*d.z)/view.z;
-  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092,depth);
+  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092*min(1.,18./view.z),depth);
   gl_Position.xy+=shift*depth;
   normal=mat3(model)*n;color=tint;mask=flow;
  }`,`
@@ -2253,7 +2263,7 @@ function ringRenderer(){
   N=vec3(spin(normal.xz),normal.y).xzy;
   vec3 d=q-cam.xzy;
   float depth=1.-(view.x*d.y+view.y*d.z)/view.z;
-  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092,depth);
+  gl_Position=vec4(d.x*cam.w/view.w,(view.y*d.y-view.x*d.z)*cam.w/360.,-(view.x*d.y+view.y*d.z)*.092*min(1.,18./view.z),depth);
   gl_Position.xy+=shift*depth;
   ray=vec3(-d.x,view.z*view.x-d.y,view.z*view.y-d.z);
   data=vec4(arc,shine,abs(field.y),q.y);
@@ -2504,7 +2514,7 @@ function flownOut(f){
 const gearLights=[];
 function world(){
  gearLights.length=wakes.length=0;
- const [a,b]=resultPlayers||duel.p,v=camera;
+ const [a,b]=resultPlayers||duel.p,v=stageView(),u=v.unit;
  gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
  drawGallery(v);
  gl.useProgram(meshP);
@@ -2515,12 +2525,16 @@ function world(){
  if(cut){drawCut();return}
  gl.uniform2f(loc.origin,0,0);
  const ka=arenaKO(a),kb=arenaKO(b),pa=ka||a,pb=kb||b;
- gl.uniform4f(loc.feet,pa.x,pa.z,pb.x,pb.z);
+ gl.uniform4f(loc.feet,pa.x*u,pa.z*u,pb.x*u,pb.z*u);
  gl.uniform2f(loc.heat,flownOut(a)||ka&&ka.air?-1:0,flownOut(b)||kb&&kb.air?-1:0);
- gl.uniform2f(loc.alphaPair,1,.30*v.counter);gl.uniform1f(loc.flash,0);gl.uniform1f(loc.stage,1);
+ gl.uniform2f(loc.alphaPair,1,.30*v.counter);gl.uniform1f(loc.flash,0);gl.uniform1f(loc.stage,1/u);
  pot(stageModel);gl.uniform1f(loc.stage,0);
  drawBoil(v,stageModel);
- drawCharge(a,b,v);
+ if(u!==1){
+  gl.uniform4f(loc.cam,camera.x,camera.z,camera.y,camera.zoom);
+  gl.uniform4f(loc.view,camera.s,camera.c,camera.dist,C)
+ }
+ drawCharge(a,b,camera);
  if(mode==='lobby'){
   if(!drum)drum=model('Drum');
   const t=reduced?0:now,scale=.93+(net.page==='queue'?.039*sin(t*8):0);
@@ -2929,7 +2943,8 @@ function directCut(){
  if(celebration>=0)aRoot=victoryPose(aPose,q.skin,celebration,s*ax,0,1,attackerYaw,ay);
  const {axes,cheek}=imprint(victim,bPose.Torso,s,radius,impactY,pressure);
  if(pressure)bPose.dent=cheek;
- const mx=.5*(q.ax+q.bx),mz=.5*(q.az+q.bz);
+ const kStage=q.demo?1:BASE_R/duel.radius;
+ const mx=.5*(q.ax+q.bx)*kStage,mz=.5*(q.az+q.bz)*kStage;
  const platform=mul(mat(0,0,0,q.yaw),mat(-mx,0,-mz));
  // Move a KO slightly inboard when the target was pinned to the lip.
  if(!out){
@@ -3159,18 +3174,21 @@ function event(e){
       duel.winner===null&&(duel.training||duel.time<duel.duration-.25)&&duel.p[1-e.i].hp===e.shot.after){
    const f=duel.p[1-e.i];
    // Give an imminent ring-out priority over a mid-fight insert.
-   if(hypot(f.x+f.vx*.182,f.z+f.vz*.182)<R-.06&&duel.focus(DETAIL_END,'detail'))
+   if(hypot(f.x+f.vx*.182,f.z+f.vz*.182)<duel.radius-.06&&duel.focus(DETAIL_END,'detail'))
     openCut(false,e.shot,e.moment)
   }
   return
  }
- if(e.type==='impact'){
-  // A combo may land again while the previous sparks are still visible.
-  // Retire the earlier number only, preserving both players' particles.
+ if(e.dealt>0&&(e.type==='impact'||e.type==='block')){
+  // A block event belongs to the defender. Retire only the last amount
+  // for this victim, even if the next blow went through their shield.
+  const target=e.type==='block'?e.i:1-e.i;
   for(let j=fx.length-1;j>=0;j--){
    const older=fx[j];
-   if(older.type==='impact'&&older.i===e.i){older.retired=now-older.born;break}
+   if(older.dealt>0&&(older.type==='block'?older.i:1-older.i)===target){older.retired=now-older.born;break}
   }
+ }
+ if(e.type==='impact'){
   if(e.superHit)for(let j=fx.length-1;j>=0;j--){
    if(fx[j].type==='super'&&fx[j].i===e.i){fx[j].contact=now;break}
   }
@@ -3428,7 +3446,7 @@ function connectArena(type,auth){
   if(net!==session)return;
   // A full join uses all 256 bytes. Old servers ignore the announcement
   // and would downgrade an unknown join version to the first ruleset.
-  if(wechat)sendNet({type:'rules',p:PARRY_RULES,auto:type==='rank',growth:1});
+  sendNet(wechat?{type:'rules',p:PARRY_RULES,auto:type==='rank',growth:1,wideRing:true}:{type:'rules',wideRing:true});
   sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
@@ -3479,7 +3497,7 @@ function receiveArena(m){
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    if(round===1){stats=0;newBout()}
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1,m.wideRing===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3672,13 +3690,16 @@ function tickQueue(ms){
  front.reset();start(false,false,true);uiSound('start')
 }
 const front=require('./front.js')({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,
- friendsBoard,drawPodium,caption,
+ friendsBoard,drawPodium,caption,cachedArt,
  readWallet:()=>miniMode?platform.getStorageSync('pot2-role'):localStorage.getItem('pot2-role'),
  writeWallet:s=>syncSave?.dress?syncSave.dress(s):miniMode?platform.setStorageSync('pot2-role',s):localStorage.setItem('pot2-role',s),
  readLooks:()=>miniMode?platform.getStorageSync('pot2-outfits'):localStorage.getItem('pot2-outfits')
 });
 let resultPlayers=null;
 function change(to){
+ // Keep just a held direction across the countdown. A held attack, pause
+ // or an interrupted screen must never be replayed into the new round.
+ const thumb=mode==='intro'&&to==='play'?stick:null;
  if(to==='play'||to==='intro'||to==='cinema')front.clearEffects();
  if(mode==='home'||mode==='result')first=true;
  const displayFigure=to==='home'||to==='result'||to==='settings';
@@ -3686,7 +3707,7 @@ function change(to){
  if(miniMode&&to==='home'&&(quality.tier!==1||quality.hdStep)){
   quality.tier=1;quality.hdStep=quality.recovery=0;sizeScene()
  }
- dirty=true;mode=to;timeIn=0;buttons=[];clear();mixLevels();
+ dirty=true;mode=to;timeIn=0;buttons=[];clear();stick=thumb;mixLevels();
  // The deciding simulation tick is immutable during the cutaway. Settle only
  // the display poses so the winning glove, flash and jump never freeze in UI.
  resultPlayers=null;
@@ -3700,7 +3721,7 @@ function lessonStep(step){
  duel.setPractice(step===2?2:0);
  const [a,b]=duel.p;
  if(step===1||step===3){
-  b.x=step===3?R-.46:.92;a.x=b.x-1.8;a.z=b.z=0;duel.facePair()
+  b.x=step===3?duel.radius-.46:.92;a.x=b.x-1.8;a.z=b.z=0;duel.facePair()
  }
  if(step===4){duel.p[1].x=2.8;duel.facePair()}
  fx=[];drill=null;first=true;clear();note(554,880,.13)
@@ -4084,8 +4105,7 @@ function gauge(f){
  const dressed=front.portrait(skin,outfitCode(f.i,skin));
  c.translate(x,y);c.scale(s*(b?-1:1),1);
  if(skin===2)c.model('Jade0',-62,-58,124,124,dressed);
- else if(dressed)c.model('Hero'+skin,b?-51:-75,-59,126,126,dressed);
- else c.model(b?'Morel':'Bolete',-53,-51,106,106);
+ else c.model('Hero'+skin,b?-51:-75,-59,126,126,dressed);
  c.restore();
  const align=right?'right':'left';
  text(x+s*59,33,hero[skin]+'   '+(net?(f.i===net.seat?'我方':net.bot?'陪练':'对手'):(f.i?'CPU':'玩家')),22,cream,ink,4,align);
@@ -4278,13 +4298,13 @@ function layoutScreen(){
 // Keep the live thumb, cooldown arcs, flashes and combat effects per-frame.
 const hudArt=new Map();
 function cachedArt(id,key,draw){
- if(editor||cut){draw();return}
+ if(editor||cut){draw(c);return}
  let slot=hudArt.get(id);
  if(!slot){slot={layer:paper.layer()};hudArt.set(id,slot)}
  if(slot.key!==key){
   const main=c,before=buttons.length;
   c=slot.layer.ctx;c.clearRect();
-  try{draw()}finally{c=main}
+  try{draw(c)}finally{c=main}
   slot.key=key;slot.hot=buttons.slice(before)
  }else if(slot.hot.length)buttons.push(...slot.hot);
  c.insert(slot.layer)
@@ -4804,7 +4824,7 @@ function wake(f){
   }
   c.restore()
  }
- if(duel.winner===null&&hypot(f.x,f.z)>R-.70&&mode==='play'){
+ if(duel.winner===null&&hypot(f.x,f.z)>duel.radius-.70&&mode==='play'){
   text(x,y+45,'锅沿！',18,'#fff9bc','#ae2616',5)
  }
 }
@@ -5000,12 +5020,15 @@ function liftBurst(e,x,y,age){
  if(stomp)damageType(e,x,y,age,.54)
 }
 function damageType(e,x,y,age,life=.64){
- if(e.retired!==undefined&&age>=e.retired+.096)return;
- const prefix=e.broken?'破防':!e.dodgeCounter&&(e.id==='counter'||e.reply)?'反击':'';
- const size=e.big?49:38,wide=String(e.dealt).length>1;
- const w=size*((wide?1.87:1.25)+(prefix?1.72:0));
- const px=clamp(x+67*e.rx,16+w*.5,W-16-w*.5);
- caption(prefix+'−'+e.dealt,'amount',0,px,clamp(y-76-(reduced?0:98*age),178,525),w,age,life,e.rx<0?-1:1,e.retired)
+ if(!(e.dealt>0)||e.retired!==undefined&&age>=e.retired+.096)return;
+ const chip=e.type==='block',heavy=e.big||e.superHit||e.charged||e.dodgeCounter;
+ const prefix=e.broken?'破防':!chip&&!e.dodgeCounter&&(e.id==='counter'||e.reply)?'反击':'';
+ const size=chip?37:heavy?58:48,digits=String(e.dealt).length;
+ const w=size*(.68+digits*.98+(prefix?1.72:0)),side=e.rx<0?-1:1;
+ const u=reduced?0:sat(age/life);
+ const px=clamp(x+side*(55+u*46+w*.22),16+w*.57,W-16-w*.57);
+ const py=y-(camera.unit===1?97:79)-size*.32-64*u*(2-u);
+ caption(prefix+'−'+e.dealt,'amount',chip?1:0,px,clamp(py,164,525),w,age,life,side,e.retired)
 }
 function announcements(){
  // Each lane is outside the head-to-head contact area. Leave room for
@@ -5041,7 +5064,8 @@ function announcements(){
   // camera shake so the type doesn't pump with each impact.
   const [hx,hy,k]=project(f.x,f.y+1.49,f.z);
   const beside=C+side*(hx-C-camera.sx)-inset-.86*k;
-  const above=(hy-camera.sy-base)/(2*span);
+  // Keep the back fighter's entire cap clear, not just the eye line.
+  const above=(hy-camera.sy-base-(f.skin===1?1.57:1.16)*k-8)/(2*span);
   const space=max(art?325:food?280:228,.96*max(above,beside));
   const target=min(width*(training?.87:rows?.81:1),(floor-base)/(2*span),lane,space);
   // A shield can drop or a dish can be swallowed while the word is
@@ -5118,7 +5142,10 @@ function effects(){
    if(!reduced)spray(x,y,141,13,t,'#ffcd41',false);
    c.restore()
   }
-  if(e.type==='block'&&!e.parry&&age<.32)spray(x,y,117,22,age/.32,'#95fff8',false);
+  if(e.type==='block'&&!e.parry){
+   if(age<.32)spray(x,y,117,22,age/.32,'#95fff8',false);
+   if(age<.54)damageType(e,x,y,age,.54)
+  }
   if(e.type==='rescue'&&age<.78){
    const t=age/.78;
    for(let i=0;i<16;i++){
@@ -5163,7 +5190,7 @@ function effects(){
   }
   if(e.type==='impact'&&age<.64){
    if(e.dodgeCounter){counterBurst(e,x,y,age);continue}
-   const r=e.superHit?185:e.id==='fin'||e.charged?146:e.big?115:78;
+   const r=(e.superHit?185:e.id==='fin'||e.charged?146:e.big?115:78)*(camera.unit===1?1:.71);
    c.save();
    if(age<.21){
     const t=age/.21;
@@ -5277,6 +5304,16 @@ function resolveGuardSwipe(id,x,y){
  }
 }
 let lastMenuTap=null;
+function thumbZone(base,x,y){
+ return (base.x<=C?x:W-x)<C*.82&&y>248
+}
+function releasePad(id,cancel){
+ const guard=fingers[id]==='guard',thumb=stick&&stick.id===id;
+ delete fingers[id];delete swipes[id];
+ if(thumb)stick=null;
+ if(!net&&cancel&&guard&&!defending())own().guardTap=0;
+ if(net&&(thumb||guard))sendKeys()
+}
 function pointer(id,x,y,kind){
  if(portrait||hidden||graphicsLost)return;
  if(kind!==0)dirty=true;
@@ -5286,8 +5323,7 @@ function pointer(id,x,y,kind){
   return
  }
  if(mode==='home'&&front.picking()){
-  // Retain the underlying lobby hit list, but never deliver input through
-  // the moving panels. The rail exclusively owns touches until it closes.
+  // The picker owns both turntable and rail until the panels have returned.
   if(kind<0)delete fingers[id];
   const command=front.gesture(id,X,Y,kind);
   if(command){
@@ -5300,12 +5336,10 @@ function pointer(id,x,y,kind){
  // A quick flick can reach its threshold only in the final touch sample.
  if(wechat&&kind===-1&&swipes[id]&&mode==='play')resolveGuardSwipe(id,X,Y);
  if(kind<0){
-  const wasGuard=fingers[id]==='guard';
-  delete fingers[id];delete swipes[id];
-  if(stick&&stick.id===id)stick=null;
-  if(!net&&kind===-2&&wasGuard&&!defending())own().guardTap=0;
+  releasePad(id,kind===-2);
   return
  }
+ if(!Number.isFinite(X+Y))return;
  if(kind===0&&swipes[id]&&mode==='play'){
   if(wechat)return resolveGuardSwipe(id,X,Y);
   const g=swipes[id],up=g.y-Y,f=controlPose();
@@ -5327,7 +5361,7 @@ function pointer(id,x,y,kind){
   const b=buttons.find(b=>abs(X-b.x)<b.w/2+3&&abs(Y-b.y)<b.h/2+3);
   // Douyin can deliver the opening touch again against the new backdrop.
   const prev=lastMenuTap,ms=Date.now();
-  if(douyin&&prev&&ms-prev.ms<250&&abs(prev.x-X)<12&&abs(prev.y-Y)<12)return;
+  if(douyin&&mode!=='play'&&prev&&ms-prev.ms<250&&abs(prev.x-X)<12&&abs(prev.y-Y)<12)return;
   const menu=['home','settings','help','lobby','pause','result'].includes(mode)||net?.quit;
   if(menu){
    const outside=dialog&&(abs(X-C)>dialog.w/2||abs(Y-360)>dialog.h/2);
@@ -5345,9 +5379,10 @@ function pointer(id,x,y,kind){
    lobbyMusic();return
   }
   if(b){fingers[id]=b.id;note(522,670,.095);action(b.id);return}
-  if(mode!=='play'||duel.winner!==null||net&&net.quit)return;
+  if(mode!=='play'&&mode!=='intro'||duel.winner!==null||net&&net.quit)return;
   const items=currentPad(),base=items[0],i=closestPad(items,X,Y);
   if(i>0){
+   if(mode==='intro')return;
    const hit=items[i].id;
    if(hit!=='guard'&&Object.values(fingers).includes(hit))return;
    fingers[id]=hit;
@@ -5360,14 +5395,19 @@ function pointer(id,x,y,kind){
    }else action(hit);
    return
   }
-  const floatArea=(base.x<=C?X:W-X)<C*.82&&Y>248;
-  if(!stick&&(i===0||floatArea)){
-   const margin=base.r+10;
-   stick={id,x:i===0?base.x:clamp(X,margin,W-margin),y:i===0?base.y:clamp(Y,154+margin,H-margin),dx:0,dz:0,scale:base.r/91};
+  if(!stick&&(i===0||thumbZone(base,X,Y))){
+   // A floating pad's displayed bezel is inset; the touch origin is not.
+   stick={id,ox:i===0?base.x:X,oy:i===0?base.y:Y,dx:0,dz:0,scale:base.r/91};
   }
  }
  if(stick&&stick.id===id){
-  const dx=X-stick.x,dz=Y-stick.y,l=hypot(dx,dz);
+  const dx=X-stick.ox,dz=Y-stick.oy,l=hypot(dx,dz),r=91*stick.scale;
+  // Leash long drags. Turning back no longer requires crossing half a screen.
+  if(l>r*1.24){
+   stick.ox=X-dx*r*1.24/l;stick.oy=Y-dz*r*1.24/l
+  }
+  stick.x=clamp(stick.ox,r+10,W-r-10);
+  stick.y=clamp(stick.oy,164+r,H-r-10);
   // Continuous radial dead zone. Normalize after subtracting thumb jitter.
   const speed=l>9*stick.scale?sat((l/stick.scale-9)/46)/l:0;
   stick.dx=dx*speed;stick.dz=dz*speed;
@@ -5393,21 +5433,53 @@ function blur(){
  pause();clear();if(net)sendKeys();mixLevels()
 }
 if(miniMode){
+ const isThumb=p=>{
+  const pad=currentPad(),x=(p.clientX-fit[0])/fit[2],y=(p.clientY-fit[1])/fit[2];
+  const i=closestPad(pad,x,y);
+  return i===0||i<0&&thumbZone(pad[0],x,y)
+ };
  const input=kind=>e=>{
-  let touches=e.changedTouches||[];
+  const changed=e.changedTouches?.length;
+  let touches=changed?e.changedTouches:kind>=0&&e.touches||[];
+  // Some hosts drop the final changedTouches sample. The live contact list
+  // can retire a lost owner but must NEVER synthesize a tap, lift or dash.
+  if((mode==='play'||mode==='intro')&&e.touches&&(kind<0||e.touches.length)){
+   // The common one- and two-finger move path needs no Set or array copy.
+   const alive=id=>{
+    for(const p of e.touches)if(String(p.identifier)===id)return true;
+    if(kind<0)for(const p of touches)if(String(p.identifier)===id)return true;
+    return false
+   };
+   if(stick&&!alive(String(stick.id)))releasePad(stick.id,true);
+   for(const id in fingers)if(!alive(id))releasePad(id,true)
+  }
+  if(kind<0&&!touches.length){
+   if(kind===-2&&!e.touches?.length){clear();if(net)sendKeys()}
+   else if(!e.touches){
+    if(stick)releasePad(stick.id,true);
+    for(const id in fingers)releasePad(id,true)
+   }
+   if(!e.touches?.length)front.release();
+   return
+  }
   // Some phones deliver a NEW stick and action in one event, in either order.
   // Resolve the stick first while keeping all action taps in original order.
+  if(kind===1&&changed&&(mode==='play'||mode==='intro')){
+   // A fresh TouchStart can reuse a vanished thumb's identifier before
+   // any intervening move/end. Reset its obsolete origin only on the pad:
+   // a duplicate start must never fire a second button with this finger.
+   for(const p of touches)if(stick&&stick.id===p.identifier&&isThumb(p))releasePad(stick.id,true)
+  }
   if(kind===1&&mode==='play'&&!stick&&touches.length>1){
-   const pad=currentPad(),all=Array.from(touches);
-   const thumb=all.findIndex(p=>closestPad(pad,(p.clientX-fit[0])/fit[2],(p.clientY-fit[1])/fit[2])===0);
+   const all=Array.from(touches),thumb=all.findIndex(isThumb);
    if(thumb>0){all.unshift(all.splice(thumb,1)[0]);touches=all}
   }
-  if(kind===-2&&!touches.length){clear();return}
   // Some devices report a moved thumb in touches alongside a new action.
-  if(kind===1&&stick&&e.touches)for(const p of e.touches)
+  if(stick&&e.touches)for(const p of e.touches)
    if(p.identifier===stick.id)pointer(stick.id,p.clientX,p.clientY,0);
   const before=mode;
   for(const p of touches){
+   if(kind===0&&e.touches?.length&&stick&&p.identifier===stick.id)continue;
    pointer(p.identifier,p.clientX,p.clientY,kind);
    if(kind===1&&mode!==before)break
   }
@@ -5461,12 +5533,27 @@ if(miniMode){
   if(k==='Escape'&&mode==='result'){action('home');return}
   if(map[k]&&(!['train','swap','help'].includes(map[k])||mode==='home')&&(k!=='KeyR'||mode!=='home'))action(map[k])
  });
- window.addEventListener('keyup',e=>delete keys[e.code]);window.addEventListener('blur',blur);
- document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)blur();else mixLevels();last=0});
- screen.onpointerdown=e=>{try{screen.setPointerCapture(e.pointerId)}catch(_){}pointer(e.pointerId,e.clientX,e.clientY,1)};
- screen.onpointermove=e=>pointer(e.pointerId,e.clientX,e.clientY,0);
- screen.onpointerup=e=>pointer(e.pointerId,e.clientX,e.clientY,-1);
- screen.onpointercancel=screen.onlostpointercapture=e=>pointer(e.pointerId,0,0,-2);
+ const held=new Set(),deactivate=()=>{held.clear();blur()};
+ const release=(e,kind=-2)=>{if(held.delete(e.pointerId))pointer(e.pointerId,e.clientX,e.clientY,kind)};
+ window.addEventListener('keyup',e=>delete keys[e.code]);window.addEventListener('blur',deactivate);
+ document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)deactivate();else mixLevels();last=0});
+ screen.onpointerdown=e=>{
+  held.add(e.pointerId);
+  try{screen.setPointerCapture(e.pointerId)}catch(_){}
+  pointer(e.pointerId,e.clientX,e.clientY,1)
+ };
+ screen.onpointermove=e=>{
+  if(!held.has(e.pointerId))return;
+  if(e.pointerType==='mouse'&&!e.buttons)release(e);
+  else pointer(e.pointerId,e.clientX,e.clientY,0)
+ };
+ screen.onpointerup=e=>release(e,-1);
+ screen.onpointercancel=screen.onlostpointercapture=e=>release(e);
+ // WKWebView may reject capture as a system gesture starts outside the pad.
+ for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{
+  if(e.target!==screen)release(e)
+ });
+ window.addEventListener('pagehide',deactivate);
  screen.oncontextmenu=e=>e.preventDefault();
 }
 function moveAxis(){
@@ -5585,11 +5672,11 @@ function paint(dt){
  setCamera(dt);
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
- const omit=(!cut&&engraving.covered(camera,W,R)?1:0)|(quality.tier>=2?2:0);
+ const omit=(!cut&&engraving.covered(stageView(),W,BASE_R)?1:0)|(quality.tier>=2?2:0);
  bg.draw(cut?(1-cut.frame.opening)*(1-cut.frame.wide*.8):camera.counter*.09,omit);
  // Independent orthographic and gameplay cameras share a single colour buffer.
  gl.clear(gl.DEPTH_BUFFER_BIT);
- world();drawFeast();drawBoil(camera,stageModel,true);drawGuard();showArts();contacts();
+ world();drawFeast();drawBoil(stageView(),stageModel,true);drawGuard();showArts();contacts();
  gl.clear(gl.DEPTH_BUFFER_BIT);
  overlay(dt);front.effects(dt);ui.draw();first=false
 }

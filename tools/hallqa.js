@@ -40,24 +40,46 @@ module.exports=function hallQA(){
  };
  pref.audio=pref.music=pref.reduce=reduced=false;pref.skin=0;
  front.restoreWallet({journal:{bank:50000}});home();shot(.34);shot(.34);
+ const base=actors[0].dye;
+ check(base?.code===0&&actors[0].w===actors[0].h,'lobby uses the square dressing rig');
+ let seam;
+ function doorPixel(){
+  const key=hudArt.get('shutter')?.key;
+  check(key&&(!seam||seam===key)&&!key.upper.y&&!key.lower.y,'matching retained door halves');
+  seam=key;
+  const px=new Uint8Array(4);
+  gl.readPixels(Math.floor(screen.width*.028),Math.floor(screen.height*.8),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+  check(px[2]>px[0]+14&&px[0]<52&&px[3]===255,'opaque petrol-blue shutter')
+ }
  // Early Back must not mark the announcement read or enter another page.
  enter('news');shot(.15);front.reverse();shot(.18);
  check(menu()&&!front.wallet().journal.news,'cancel before seam');
  for(const name of ['profile','settings','sign','daily','mail','news','board','training','friends','rank','dress','shop']){
   const list=buttons;
+  const door=name==='rank'||name==='friends',land=name==='shop'||name==='dress';
   enter(name);shot(.175);
   check(front.crossing()&&buttons===list&&menu(),'retained departure '+name);
   check(parts.get('Medal3')?.y>40&&parts.get('Medal1')?.x>100&&parts.get('Seal2')?.y< -40,'fly '+name);
-  tap(W*.337,350,5);shot(.16);
+  tap(W*.337,350,5);
+  if(door){
+   shot(.306);check(menu()&&front.crossing(),'set retained until full seal');doorPixel();
+   shot(.08);doorPixel()
+  }else shot(.16);
   const next=name==='friends'&&wechat?'lobby':name;
   check(page()===next&&front.sheet().a>0&&front.sheet().a<1,'arrive '+name);
-  tap(69,56,7);shot(.28);
+  tap(69,56,7);
+  if(land){
+   shot(.175);const off=actors[0].track.y;
+   shot(.16);check(off< -70&&actors[0].track.land>.99&&actors[0].dye===base,'drop and brace with the same rig');
+   shot(.24);check(actors[0].track.land>0&&actors[0].track.land<.99,'lifting off the planted fist');
+   shot(.26);check(!actors[0].track.land,'return to stance')
+  }else shot(door?.53:.28);
   check(!front.crossing()&&page()===next&&front.sheet().a===1,'no tap through '+name);
   if(mode==='settings')tap(C+140,596);
   else if(mode==='lobby')tap(106,57);
   else if(front.picking())back();else tap(69,56);
   shot(.17);check(front.crossing()&&page()===next,'departure '+name);
-  shot(.23);check(menu()&&front.crossing()&&parts.get('Medal3')?.y>24,'return flight '+name);
+  shot(door?.70:.23);check(menu()&&front.crossing()&&parts.get('Medal3')?.y>24,'return flight '+name);
   shot(.22);check(menu()&&!front.crossing()&&parts.get('Medal3')?.y===0,'lobby reset '+name)
  }
  // The money counter is a second entrance to the store.
@@ -65,7 +87,7 @@ module.exports=function hallQA(){
  const right=C+Math.min(488,W*.32),nav=Math.max(leftInset+115,C-Math.min(474,W*.337));
  const actionY=menuInset?480:435,confirm=()=>tap(right,actionY);
  const funds=front.coins();
- tap(424,645);shot(.61);
+ tap(424,645);shot(1.18);
  check(page()==='shop','shop tile');
  tap(nav,287);shot(.26);
  for(let i=0;i<8;i++)shot(.0167);
@@ -94,7 +116,7 @@ module.exports=function hallQA(){
  check(front.coins()===funds-6500&&front.loadout(0)===51&&front.loadout(2)===1,'shared glove');
  tap(nav,460);shot(.24);tap(C+224,640);shot(.32);confirm();shot();
  check(front.coins()===funds-6500&&!actors.length,'props remain preview-only');
- back();shot(.68);enter('dress');shot(.62);
+ back();shot(.68);enter('dress');shot(1.18);
  tap(C+190,640);shot(.33);confirm();shot(.24);
  check(front.loadout(0)===1&&front.coins()===funds-6500,'equip free outfit');
  tap(C,57);shot(.28);tap(C-190,640);shot(.32);confirm();shot(.25);
@@ -126,7 +148,7 @@ module.exports=function hallQA(){
   shot(.2);check(menu()&&!front.crossing(),'system Back before seam');
   enter('dress');shot(.37);key('Escape');shot(.44);
   check(menu()&&!front.crossing(),'keyboard Back after seam');
-  enter('dress');shot(.62);key('ArrowRight');key('Enter');shot(.34);
+  enter('dress');shot(1.18);key('ArrowRight');key('Enter');shot(.34);
   check(front.previewKey()==='skin:0:1'&&front.loadout(0)===1,'no keyboard equip during snap');
   key('Enter');shot(.25);
   check(front.loadout(0)===11&&front.coins()===funds-6500,'keyboard equip');
@@ -140,6 +162,24 @@ module.exports=function hallQA(){
  pref.reduce=reduced=true;enter('shop');shot();check(!front.crossing()&&page()==='shop','instant store');
  tap(C+224,641);shot();check(actors[0].dye.role===1&&!front.travelling(),'instant carousel');
  back();shot();check(menu()&&!front.crossing(),'instant return');
+ // Inspect the same reusable pose buffer sent to the GL shader. A full
+ // turn should bring the entire rig back to its bind pose, not just the cap.
+ for(let role=0;role<3;role++){
+  const rig=studio.prepare(role===2?'Jade0':'Hero'+role,gear.appearance(role,0)).pose;
+  const bones=rig(0,Math.PI*2,0,0);
+  const identity=mat();
+  check(bones.length===160&&bones.slice(0,128).every((v,i)=>Math.abs(v-identity[i%16])<.001),'closed full turn');
+  check(!rig(2.45,0,0,0),'inactive sequence at rest');
+  const jab=rig(2.45-.19*role,0,1,0).slice(64,96);
+  const cross=rig(2.76-.19*role,0,1,0).slice(64,96);
+  const pose=rig(7.17-.19*role,0,1,0).slice(64,96);
+  check(jab.some((v,i)=>Math.abs(v-cross[i])>15)&&pose.some((v,i)=>Math.abs(v-jab[i])>15),'two quick punches and pose '+role);
+  const brace=rig(0,0,0,1,0).slice();
+  const lift=rig(0,0,0,1,1);
+  check(lift===bones&&lift.every(Number.isFinite)&&lift[31]===1,'reused complete rig');
+  const moved=(a,b)=>lift.slice(a,b).some((v,i)=>Math.abs(v-brace[a+i])>.001);
+  check(moved(16,32)&&!moved(80,160),'cap rises without unplanting the wrist, knees or boots');
+ }
  Date.now=wall;studio.draw=draw;gl.bufferData=upload;ui.ctx.clearRect=clearUI;
  pref.reduce=reduced=false;pref.skin=0;front.restoreWallet({});home();shot(.44);
  enter('dress');shot(.68);tap(C-190,645);shot(.34)

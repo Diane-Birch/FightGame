@@ -481,6 +481,26 @@ const gestures=`
  setup();tap(11,W-343,585);tick(.024);check(duel.p[0].guard>0,'sub-frame guard tap');tick(.16);check(!duel.p[0].guard,'no sticky guard');
  setup();send('down',1,135,567);send('down',2,W-343,585);on.cancel({changedTouches:[]});tick(.02);
  check(!stick&&!defending()&&!duel.p[0].guard,'system cancel all');
+ setup();
+ const thumb=point(31,206,567),guard=point(32,W-343,585);
+ on.down({changedTouches:[guard,thumb],touches:[guard,thumb]});
+ check(stick?.dx>.99&&defending(),'two independent contacts');
+ on.up({changedTouches:[],touches:[guard]});
+ check(!stick&&defending()&&moveAxis().every(v=>!v),'lost thumb end retains held guard only');
+ on.move({changedTouches:[guard],touches:[guard]});
+ on.up({changedTouches:[guard],touches:[]});
+ check(!defending()&&!stick,'last normal touch end clears guard');
+ setup();send('down',31,206,567);send('move',31,497,503);
+ send('move',31,345,503);check(stick.dx<-.55,'reverse a long drag without returning to the bezel');
+ send('down',31,135,567);check(!stick.dx&&!stick.dz,'reused id resets an orphaned anchor');
+ on.down({changedTouches:[guard],touches:[guard]});
+ check(!stick&&defending(),'new contact prunes a thumb when its up was lost');
+ on.cancel({changedTouches:[],touches:[]});
+ check(!stick&&!defending(),'empty contact list releases all controls');
+ setup();change('intro');send('down',33,74,567);tap(34,W-101,592);change('play');tick(.05);
+ check(stick?.dx<-.99&&own().x<-.99&&!own().atk,'carry only direction across the countdown');
+ send('up',33,74,567);tick(.1);
+ check(!stick&&own().speed<.01,'release brakes the walk cycle');
  setup();send('down',3,W-149,465);tick(.26);render(0);
  check(duel.p[0].atk.charged&&!duel.p[0].atk.fired,'held heavy commits to charge');
  send('up',3,W-149,465);tick(.5);check(duel.p[1].hp===MAX_HP-22,'charged heavy releases once');
@@ -834,6 +854,8 @@ const online=`
   const [a,b]=duel.p,other=duel.p[1-seat];
   other.chi=100;own().chi=37;
   render(1/120);
+  const baseZoom=camera.zoom;
+  check(camera.unit===1&&duel.radius===BASE_R&&stageView()===camera,'no offer means old server and old scale');
   check(a.x<0&&b.x>0&&!hudRight(seat)&&hudRight(other.i)&&own().i===seat,'local HUD, unchanged seats');
   keys.KeyD=true;check(moveAxis()[0]===(seat?-1:1),'forward key per seat');delete keys.KeyD;
   check(ringHistory.has(own())&&!ringHistory.has(other),'local meter only');
@@ -871,7 +893,15 @@ const online=`
   const k=fit[2],width=W;
   for(let i=0;i<70;i++)pace(1/30);
   check(quality.tier===3&&fit[2]===k&&W===width,'adaptive resolution keeps touch targets');
-  receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true});
+  receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true,comboRules:true,paced:true,wideRing:true});
+  render(1/120);
+  const v=stageView();
+  check(duel.radius===R&&camera.unit===.5&&abs(camera.zoom*2-baseZoom)<.01&&v.zoom===camera.zoom*2,'half-size fighter camera');
+  for(const [x,z] of [[0,0],[R-.1,.4],[-2.7,6.3]]){
+   const k=v.zoom/(1+(v.y*v.s-(z/2-v.z)*v.c)/v.dist);
+   const [sx,sy]=project(x,0,z);
+   check(abs(sx-C-(x/2-v.x)*k-v.sx)+abs(sy-360-((z/2-v.z)*v.s+v.y*v.c)*k-v.sy)<.001,'shadow contact at both scales')
+  }
   receiveArena({type:'go'});
   const sent=[],pad=currentPad();
   net.socket={readyState:1,send(raw){sent.push(JSON.parse(raw))},close(){}};
@@ -879,7 +909,8 @@ const online=`
   const quick=id=>{tap(92,pad.find(p=>p.id===id));pointer(92,0,0,-1)};
   own().eat={k:3,x:own().x,z:own().z,left:BITE};
   tap(91,thumb,thumb.r*.78);quick('dash');pointer(91,0,0,-1);quick('jab');
-  check(sent.length===2&&sent[0].a==='dash'&&sent[0].z===1&&sent[1].a==='jab'&&sent[1].z===0,'tap inputs preserve axes');
+  check(sent.length===3&&sent[0].a==='dash'&&sent[0].z===1&&sent[2].a==='jab'&&sent[2].z===0,'tap inputs preserve axes');
+  check(!sent[1].a&&!sent[1].x&&!sent[1].z&&!sent[1].g,'release immediately neutralizes the server axis');
   update(1/120);render(1/120);
   check(controlPose().dash&&net.pressed.jab>now&&net.pressed.dash>now,'short taps visible with ordered server');
   check(!controlPose().eat&&own().eat,'interrupt eating without mutating the confirmed bite');

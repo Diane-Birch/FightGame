@@ -1,12 +1,40 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {Arena,ArenaInput,STEP,DASH}=require('../mini/duel.js');
+const {Arena,ArenaInput,STEP,DASH,R,BASE_R}=require('../mini/duel.js');
 const {Netplay}=require('../mini/netplay.js');
 const {releaseBites}=require('../server/index.js');
 
 const still=[0,0,false],plain=game=>JSON.parse(JSON.stringify(game));
 const close=(x,y,msg)=>assert.ok(Math.abs(x-y)<1e-7,msg+' '+x+' != '+y);
+test('both clients and the prediction tail keep the selected ring across sync and a rim escape',()=>{
+ for(const wide of [false,true])for(const seat of [0,1]){
+  const make=()=>new Arena([0,2],831,true,true,true,true,true,true,5,wide);
+  const host=make(),client=make(),r=wide?R:BASE_R,dir=seat?1:-1;
+  const f=host.p[seat],e=host.p[1-seat];
+  f.x=dir*(r-.03);e.x=f.x-dir*1.68;f.z=e.z=0;
+  client.restore(plain(host));
+  const play=new Netplay(client,seat,true);
+  play.press('dash',still);
+  for(let n=0;n<64;n++){
+   const pair=[still,still];
+   if(!n)pair[seat]=[...still,'dash'];
+   host.frame(pair);play.receive(pair);
+   if(n===4||n===24){
+    const state=plain(host);
+    if(!wide)delete state.radius; // a pre-upgrade server
+    play.sync(state)
+   }
+   play.advance(2*STEP,still,42);
+   for(const g of [client,play.view,play.preview]){
+    assert.equal(g.wideRing,wide);assert.equal(g.radius,r)
+   }
+   assert.deepEqual(plain(client),plain(host))
+  }
+  assert.equal(Math.abs(f.z)>1.6,wide);
+  close(play.view.p[seat].z,f.z,'settled pose')
+ }
+});
 test('old rounds preserve HP, guard healing, jab timing and dodge timing in prediction',()=>{
  const game=new Arena([0,1],19,false),play=new Netplay(game,0,true);
  assert.equal(game.maxHp,125);assert.equal(game.p[0].hp,125);
