@@ -129,14 +129,15 @@ const keys=`
  const mark=cut.t;tick(.7);check(mode==='pause'&&cut.t===mark,'pause cut');
  key('Escape');tick(.06);render(0);key('Space');render(0);
  check(mode==='result'&&camera.dist===18&&snapshot===JSON.stringify([scores,pref.played,pref.wins]),'skip and stats');
- check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');key('Tab');key('Enter');check(front.current()==='shop','locked fighter');
+ check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');
+ tick(.68);key('Tab');tick(.3);key('Enter');check(front.current()==='shop','locked fighter');
  front.handle('item/2');front.handle('buy');front.handle('buy');
  const receipt=localStorage.getItem('pot2-role');
  check(JSON.parse(receipt).jade&&!JSON.parse(receipt).morel,'independent jade unlock');
- front.handle('item/2');front.handle('pick');check(pref.skin===2,'jade selected');
+ front.handle('item/2');front.handle('pick');tick(.68);check(pref.skin===2&&front.atHome(),'jade selected');
  front.handle('swap');front.handle('item/1');front.handle('store');front.handle('item/2');
  front.handle('buy');check(localStorage.getItem('pot2-role')===receipt,'single charge');
- front.handle('item/1');front.handle('buy');front.handle('pick');key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
+ front.handle('item/1');front.handle('buy');front.handle('pick');tick(.68);key('KeyT');tick(.026);check(duel.training&&duel.p[0].skin===1,'swap');
  key('KeyG');check(duel.practice===1,'keyboard trainer');key('KeyG');key('KeyG');check(!duel.practice,'normal trainer');
  key('KeyD');tick(.47);window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD'}));key('KeyI');tick(.434);
 `;
@@ -900,6 +901,7 @@ const wardrobe=`
  front.handle('shop');front.handle('tab/1');front.handle('item/5');render(.4);render(0)
 `;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
+const picker='('+require('./pickerqa.js').toString()+')();';
 const inkQA='('+require('./inkqa.js').toString()+')();';
 const strike='('+require('./strikeqa.js').toString()+')();';
 const daily=`
@@ -923,7 +925,7 @@ const social=`
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike})){
+for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -931,7 +933,7 @@ for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const input=name==='ttgestures'?shim+'const tt=wx;':['touch','gestures','social','strike'].includes(name)?shim:'';
+ const input=['ttgestures','ttpicker'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker'].includes(name)?shim:'';
  const fixture=html.replace('const module={exports:{}};',reset+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');

@@ -30,11 +30,14 @@ const quality={tier:mobile?1:0,elapsed:0,frames:0,fast:0,fps:0,hz:60,quick:0,hdS
 if(miniMode&&platform.setPreferredFramesPerSecond){
  try{platform.setPreferredFramesPerSecond(120)}catch(_){} // Older runtimes can ignore high refresh.
 }
-let display;
+let display,showroom=true,warmSlot=0;
 function sizeScene(){
  const {w,h,k,native}=display;
  const full=min(native,1200/H,2688/W,renderLimit/W);
- const r=hd?min(full,[1200,1008,864,720][quality.hdStep]/H):min(native,[1.55,1.04,.85,.69][quality.tier]);
+ // The lobby has no combat particles. Don't inherit a downsized battle
+ // buffer for the close-up or resize it midway through a camera move.
+ const r=hd?min(full,[1200,1008,864,720][quality.hdStep]/H):
+  mobile&&!miniMode&&showroom?min(full,1.55):min(native,[1.55,1.04,.85,.69][quality.tier]);
  const width=Math.round(w*r/k),height=Math.round(h*r/k);
  if(screen.width!==width)screen.width=width;
  if(screen.height!==height)screen.height=height;
@@ -118,6 +121,7 @@ const makeStudio=require('./studio.js'),ornament=makeStudio.finery(assetBytes);
 let studio,comic,meshP,M,attributes,red,blue,jade,pot,drum,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
 const loc={};
 function buildGraphics(){
+ warmSlot=0;
  meshP=program(`
 attribute vec3 p,n,c;
 uniform mat4 M;uniform vec4 cam,view;uniform vec2 shift;
@@ -238,19 +242,28 @@ void main(){
    float d1=length(da),d2=length(db),d=min(d1,d2);
    vec2 castAt=vec2(-.41,.20);
    float ds=min(length((da-castAt)*vec2(.78,1.13)),length((db-castAt)*vec2(.78,1.13)));
-   float grain=noise(floor(ground*98.))-.5;
-   // Rolled copper. Anisotropic light broken by tool marks and the
-   // concentric turned edge, rather than a radial orange bloom.
-   float brushing=sin(116.*r+.42*sin(19.*a+3.*r));
-   float streak=pow(.5+.5*sin(4.*a+.29*sin(r)),7.);
-   lit*=vec3(.94,.88,.79)*(.94+.18*grain+.033*brushing-.37*cuts(ground*122.));
-   lit+=vec3(.123,.062,.031)*streak;
-   lit+=vec3(.27,.131,.071)*pow(spec,44.);
-   lit+=vec3(.117,.057,.022)*band(r,3.52,.012);
-   lit*=1.-.55*band(r,3.78,.014)-.49*band(r,4.19,.021);
+   // A warm copper key in broad cut planes. Break the dark flanks into
+   // screen dots and a few pressure marks, not noise over the whole floor.
+   float grain=noise(floor(ground*87.))-.5;
+   float brushing=sin(91.*r+.62*sin(19.*a+3.*r));
+   float roll=sin(4.*a+.32*sin(2.*r));
+   float streak=smoothstep(.63,.76,roll)*(.46+.32*roll);
+   float shadowCut=(1.-smoothstep(-.45,-.24,roll))*smoothstep(1.14,3.16,r);
+   vec2 dots=fract(mat2(.85,.53,-.53,.85)*ground*22.)-.5;
+   float halftone=1.-smoothstep(.018,.089,dot(dots,dots));
+   float face=smoothstep(1.17,1.28,r)*(1.-smoothstep(3.21,3.45,r));
+   lit*=vec3(.97,.89,.84)*(.97+.14*grain+.046*brushing-.62*cuts(ground*89.));
+   lit*=1.-vec3(.15,.24,.15)*shadowCut*(.74+1.46*halftone)*face;
+   lit+=vec3(.084,.048,.019)*streak*face;
+   lit+=vec3(.24,.132,.067)*pow(spec,44.)*face;
+   lit+=vec3(.182,.112,.052)*band(r,3.33,.007);
+   lit*=1.-.74*band(r,3.78,.017)-.78*band(r,4.19,.025)-.64*band(r,1.208,.015);
+   // Keep the gilt bevels and inlaid enamel distinct at phone size.
+   lit*=1.-.82*smoothstep(.36,.89,rim);
+   lit+=vec3(.32,.21,.091)*smoothstep(.75,.81,color.r)*smoothstep(.68,.78,high);
    float contact=1.-smoothstep(.08,.79,d);
    float shadow=1.-smoothstep(.45,1.23,ds);
-   lit*=mix(vec3(1.),vec3(.12,.073,.12),sat(.43*shadow+.77*contact));
+   lit*=mix(vec3(1.),vec3(.094,.056,.139),sat(.41*shadow+.84*contact+.12*(1.-smoothstep(.68,.74,ds))));
    float edge=max(heat.x<0.?0.:length(feet.xy-origin),heat.y<0.?0.:length(feet.zw-origin));
    if(r>3.61)lit+=vec3(.85,.055,.01)*max(.0,edge/${stageScale.toFixed(7)}-3.13)*(.7+.3*sin(tm*14.));
   }else if(r<5.2&&pos.y<-.218){
@@ -258,9 +271,10 @@ void main(){
    lit*=vec3(.77,.34,.18);lit+=vec3(.5,.116,.01)*pow(sat(s*.21+.54),3.);
    lit+=vec3(.85,.43,.15)*smoothstep(1.78,2.72,s);
   }else{
-   lit*=vec3(.89,.71,.56)*(.92+.13*noise(floor(pos.xz*97.)));
-   lit+=vec3(.34,.16,.07)*pow(.5+.5*sin(8.*a),7.)*(1.-rim);
-   lit*=1.-.96*smoothstep(.26,.92,rim);
+   lit*=vec3(.87,.73,.65)*(.95+.13*noise(floor(ground*97.))-.58*cuts(ground*69.));
+   lit+=vec3(.41,.201,.085)*smoothstep(.89,.98,sin(8.*a))*(1.-rim);
+   lit*=1.-.97*smoothstep(.13,.72,rim);
+   lit*=1.-.87*band(r,5.247,.017)-.72*band(r,5.41,.012);
   }
   lit*=1.-alphaPair.y;
  }else{
@@ -1225,9 +1239,18 @@ function gallery(){
   grain=(point.xy+vec2(.49,-.16)*point.z)*119.+chair.xy*33.;
   float rear=0.;
   if(joint!=7.){
-   rear=capTone.w;
-   if(joint==1.||joint==8.){
-    float style=capTone.w;
+   // Keep the trim, cuffs and pennant in the same corner colours; no
+   // extra attributes, draw calls or texture lookups for the 45 fans.
+   vec3 team=capTone.w>=2.?vec3(.015,.65,.635):vec3(.96,.135,.083);
+   rear=capTone.w-(capTone.w>=2.?4.:0.);
+   if(joint!=1.&&joint!=0.&&joint!=5.&&rgb.g<.24&&rgb.r>.71)col=team;
+   if(joint==1.||joint==8.||joint==10.){
+    float style=rear;
+    if(joint==10.){
+     if(style<-.055)p=vec3(0.,.96,0.);
+     // The knot stays put as both felt tails follow the cheering beat.
+     p.y+=max(0.,-p.x-.541)*.28*sin(12.*p.x+pose.w);
+    }
     p.y=.9+(p.y-.9)*(1.+style*.27);
     p.xz*=1.-style*.085;
     mat2 tip=rotation(pose.y*1.5);
@@ -1240,16 +1263,22 @@ function gallery(){
     mat2 arm=rotation(d*a);
     vec2 hinge=vec2(d*.279,.434);
     if(joint==6.){
-     p.z+=sin(p.x*13.+pose.w)*max(0.,p.x-.62)*.18;
-     if(rgb.g<.28&&rgb.r>.7)col=capTone.rgb;
+     float wave=sin(p.x*13.+pose.w)*max(0.,p.x-.64);
+     p.z+=wave*.18;p.y+=wave*.106;
     }
     p.xy=arm*(p.xy-hinge)+hinge;
     n.xy=arm*n.xy;
    }else if(joint==4.){
-    p.y=.716+(p.y-.716)*actionPose.z+(1.-actionPose.z)*(.028-1.12*abs(abs(point.x)-.14));
+    p.y=.659+(p.y-.659)*actionPose.z+(1.-actionPose.z)*(.029-1.12*abs(abs(point.x)-.14));
    }
-   else if(joint==5.)p.y=.56+(p.y-.56)*pose.z;
-   else if(joint==9.&&rgb.g<.55)col=capTone.rgb*rgb.r;
+   else if(joint==5.){
+    p.y=.501+(p.y-.501)*pose.z;
+    p.x*=1.+.25*rear;
+   }else if(joint==11.){
+    // Some cheer with arched brows, others squint and punch the air.
+    p.y+=smoothstep(-.41,.52,rear)*(.124-.693*abs(p.x))+.012*pose.z;
+    p.y+=p.x*.116*sign(rear);
+   }
    mat2 lean=rotation(pose.y);
    p.xy=lean*(p.xy-vec2(0.,.2))+vec2(0.,.2);n.xy=lean*n.xy;
    mat2 turn=rotation(-pose.x);
@@ -1264,22 +1293,24 @@ function gallery(){
   // crowd on the far side of the focus plane with a cooler ink value.
   vec3 N=normalize(n),L=normalize(vec3(.73,.82,.36));
   float dKey=dot(N,L);
-  float diffuse=.51+.36*smoothstep(-.29,.78,dKey)+.15*smoothstep(.05,.17,dKey);
+  float diffuse=.43+.31*smoothstep(-.43,.77,dKey)+.28*smoothstep(.04,.17,dKey);
   inkEdge=dot(N,normalize(vec3(cam.x-p.x,view.x*view.z+cam.z-p.y,view.y*view.z+cam.y-p.z)));
-  lit=col*diffuse*vec3(.97,.88,.81);
-  lit+=vec3(.21,.12,.061)*pow(max(0.,dot(N,normalize(L+vec3(0.,view.x,view.y)))),17.);
+  lit=col*diffuse*vec3(1.,.928,.89);
+  lit+=vec3(.28,.169,.093)*pow(max(0.,dot(N,normalize(L+vec3(0.,view.x,view.y)))),23.);
   if(joint!=7.){
    float lum=dot(lit,vec3(.28,.58,.14));
-   lit=mix(lit,vec3(lum),.208);
-   lit=mix(lit,vec3(.24,.16,.22),.093+.16*rear);
-   lit*=.57+.356*smoothstep(.23,.69,point.y);
+   lit=mix(lit,vec3(lum),.10);
+   lit=mix(lit,vec3(.17,.094,.18),.088+.13*rear);
+   lit*=.57+.412*smoothstep(.19,.61,point.y);
+   lit+=vec3(.108,.046,.017)*max(0.,-N.y)*smoothstep(.22,.56,point.y);
    if(joint==1.){
-    lit*=mix(.27,1.,smoothstep(.86,.996,point.y));
-    lit+=vec3(.154,.083,.046)*smoothstep(.78,.96,dKey);
+    lit*=mix(.34,1.,smoothstep(.88,1.024,point.y));
+    lit+=vec3(.199,.103,.044)*smoothstep(.79,.94,dKey);
+    lit+=vec3(.116,.117,.202)*smoothstep(.22,.86,-N.x)*max(0.,N.y);
    }
    if(joint==0.){
-    float brim=smoothstep(.66,.89,point.y-point.x*.19);
-    lit*=1.-brim*vec3(.38,.53,.49);
+    float brim=smoothstep(.7,.82,point.y-point.x*.19);
+    lit*=1.-brim*vec3(.44,.55,.45);
    }
   }
   lit*=joint==7.?vec3(.85,.74,.72):vec3(.96,.94,.97);
@@ -1292,10 +1323,10 @@ function gallery(){
  varying float inkEdge;
  ${engraving.paper}
  void main(){
-  float edge=1.-smoothstep(.105,.328,abs(inkEdge));
+  float edge=1.-smoothstep(.19,.402,abs(inkEdge));
   vec3 c=lit*(.954+.092*fleck(floor(grain*1.11)));
-  c*=1.-.41*cuts(grain);
-  gl_FragColor=vec4(mix(c,vec3(.077,.033,.062),edge*.956),1.);
+  c*=1.-.62*cuts(grain*.84);
+  gl_FragColor=vec4(mix(c,vec3(.067,.023,.058),edge*.987),1.);
  }`);
  const [xyz,norm,tint,joint,...slots]=['point','shade','rgb','joint','chair','actionPose','pose','capTone'].map(k=>gl.getAttribLocation(shader,k));
  const [cam,view,shift]=['cam','view','shift'].map(k=>gl.getUniformLocation(shader,k));
@@ -1356,12 +1387,13 @@ function gallery(){
     const lean=.057*sin(u*.85)+.093*cheer*cos(u*1.35);
     const left=.22+.29*sin(u)+cheer*(.57+.29*sin(u*2.17));
     const right=(k?-.17:.13)+(k?.152:.334)*cos(u*1.24)+cheer*(k?.22:.62);
-    const blink=1-.94*max(pow(max(0,cos(.49*u+phase)),136),phase>4.48?.84:.86*cheer);
+   const blink=1-.94*max(pow(max(0,cos(.49*u+phase)),136),phase>4.48?.84:.86*cheer);
     const j=count++*16;
     array[j]=x;array[j+1]=seat.y;array[j+2]=z;array[j+3]=size;
     array[j+4]=left;array[j+5]=right;array[j+6]=blink;array[j+7]=lift;
     array[j+8]=turn;array[j+9]=lean;array[j+10]=.66+.22*sin(u)+.39*cheer;array[j+11]=t*9+phase;
-    array[j+12]=rgb[0];array[j+13]=rgb[1];array[j+14]=rgb[2];array[j+15]=row*.37+.5*sin(phase*2)
+   // Pack the fixed seating side above the cap variation, not camera X.
+   array[j+12]=rgb[0];array[j+13]=rgb[1];array[j+14]=rgb[2];array[j+15]=(az>0?4:0)+row*.37+.5*sin(phase*2)
    }
    instance(count,g)
   }
@@ -1656,10 +1688,14 @@ function boilRenderer(){
    float a=sin(9.*p.x+1.43*z+2.6*t)+.76*sin(22.*p.y+4.2*p.x-3.*t);
    float b=sin(23.*p.x-8.*p.y+z*1.86+t*3.7);
    float f=.5+.21*a+.09*b+.09*z;
-   color=mix(vec3(.45,.031,.009),vec3(.975,.214,.02),smoothstep(.09,.77,f));
-   color+=vec3(.34,.33,.056)*smoothstep(.69,1.06,f);
-   color+=vec3(.36,.25,.083)*smoothstep(.81,.99,b)*smoothstep(.4,1.08,f);
-   color+=vec3(.19,.068,.018)*sin(14.*length(p)-.9*z);
+   // Vermilion pools with a thin wine-black meniscus and gold foil
+   // highlights. All contours follow the same flowing oil coordinates.
+   color=mix(vec3(.305,.032,.06),vec3(.91,.172,.036),smoothstep(.19,.74,f));
+   color+=vec3(.165,.069,.003)*smoothstep(.39,.455,f);
+   color+=vec3(.27,.376,.088)*smoothstep(.829,.911,f);
+   color+=vec3(.42,.366,.125)*smoothstep(.81,.94,b)*smoothstep(.49,.98,f);
+   color*=1.-.42*(1.-smoothstep(.004,.05,abs(f-.348)));
+   color+=vec3(.119,.057,.026)*sin(14.*length(p)-.9*z);
   }else if(k==3.||k==4.||k==10.){
    color=mix(vec3(.93,.22,.02),vec3(1.,.88,.33),.11+.74*l+.5*edge);
    if(k==4.)color*=1.-.27*film.z;
@@ -1674,7 +1710,7 @@ function boilRenderer(){
     float stripe=abs(n.y-.18*n.x-.59);
     float foot=smoothstep(-.01,.38,n.y)*smoothstep(.05,.36,nd);
     color*=mix(vec3(.49,.31,.42),vec3(1.,.95,.90),foot);
-    color+=vec3(.65,.30,.04)*(1.-smoothstep(.017,.10,stripe))*smoothstep(.26,.68,l);
+    color+=vec3(.79,.52,.17)*(1.-smoothstep(.019,.076,stripe))*smoothstep(.26,.68,l);
    }
    color+=vec3(.118,.036,.004)*max(0.,1.-n.y*n.y);
    if(k==7.||k==8.||k==9.)color=mix(color,gold,.26);
@@ -1686,7 +1722,7 @@ function boilRenderer(){
    color=mix(color,vec3(.19,.031,.043),.65*(1.-smoothstep(.02,.12,abs(length(local.xz)-4.24))));
   }else{
    color*=vec3(.881,.766,.709);
-   if(k!=6.)color=mix(color,vec3(.115,.023,.041),.96*(1.-smoothstep(.086,.39,nd)));
+   if(k!=6.)color=mix(color,vec3(.112,.017,.046),.98*(1.-smoothstep(.176,.415,nd)));
   }
   color+=vec3(1.,.89,.61)*(.78*glint+.71*gleam+.28*smoothstep(.75,.78,glint));
   gl_FragColor=vec4(color,alpha);
@@ -3572,6 +3608,7 @@ function arenaOverlay(){
 
 let heavySince=null;
 function clear(){
+ front.release();
  heavySince=null;keys={};fingers={};swipes={};stick=null;last=0;taps.length=0;
  if(duel&&!duel.online)duel.clearPlayerInput()
 }
@@ -3609,6 +3646,8 @@ let resultPlayers=null;
 function change(to){
  if(to==='play'||to==='intro'||to==='cinema')front.clearEffects();
  if(mode==='home'||mode==='result')first=true;
+ const displayFigure=to==='home'||to==='result';
+ if(mobile&&!miniMode&&showroom!==displayFigure){showroom=displayFigure;sizeScene()}
  if(miniMode&&to==='home'&&(quality.tier!==1||quality.hdStep)){
   quality.tier=1;quality.hdStep=quality.recovery=0;sizeScene()
  }
@@ -3650,7 +3689,10 @@ function action(id){
  dirty=true;
  if(mode==='home'&&id.startsWith('ui:')){
   if(wechat&&id==='ui:friends'){lobby(syncSave?'':'暂未连接排位服务器');return}
-  buttons=[];front.handle(id.slice(3));return
+  const hall=front.inHall();
+  front.handle(id.slice(3));
+  if(!hall||!front.inHall())buttons=[];
+  return
  }
  if(id==='online'&&mode==='home'){lobby();return}
  if(mode==='play'&&id==='heavy'&&duel.comboRules)heavySince=now;
@@ -5129,6 +5171,17 @@ function pointer(id,x,y,kind){
  if(portrait||hidden||graphicsLost)return;
  if(kind!==0)dirty=true;
  const X=(x-fit[0])/fit[2],Y=(y-fit[1])/fit[2];
+ if(mode==='home'&&front.picking()){
+  // Retain the underlying lobby hit list, but never deliver input through
+  // the moving panels. The rail exclusively owns touches until it closes.
+  if(kind<0)delete fingers[id];
+  const command=front.gesture(id,X,Y,kind);
+  if(command){
+   const hit='ui:'+command;
+   audioOn();uiSound(hit);front.flash(X,Y,false);action(hit)
+  }
+  dirty=true;return
+ }
  if(mode==='layout'){editPointer(id,X,Y,kind);return}
  // A quick flick can reach its threshold only in the final touch sample.
  if(wechat&&kind===-1&&swipes[id]&&mode==='play')resolveGuardSwipe(id,X,Y);
@@ -5262,9 +5315,11 @@ if(miniMode){
   const map={Space:'start',Enter:'start',Tab:'swap',KeyT:'train',KeyG:'practice',KeyJ:'jab',KeyK:'heavy',KeyL:'dash',KeyI:'super',KeyP:'pause',Escape:'pause',KeyM:'audio',KeyH:'help',KeyR:'restart'};
   const k=e.code;
   if(arenaKeys(e))return;
+  const picking=front.picking();
   if(mode==='home'&&!front.atHome()&&!e.repeat&&front.key(/^Digit|^Numpad/.test(k)?e.key:k)){
    audioOn();uiSound(k==='Escape'?'back':front.current()==='search'?'ui:search':'key');
-   e.preventDefault();dirty=true;buttons=[];return
+   if(!picking||!front.inHall())buttons=[];
+   e.preventDefault();dirty=true;return
   }
   if(mode==='layout'){
    if(k==='Escape'||k==='Enter'){e.preventDefault();if(!e.repeat)leaveEditor(k==='Enter')}
@@ -5292,7 +5347,7 @@ if(miniMode){
  document.addEventListener('visibilitychange',()=>{hidden=document.hidden;if(hidden)blur();else mixLevels();last=0});
  screen.onpointerdown=e=>{try{screen.setPointerCapture(e.pointerId)}catch(_){}pointer(e.pointerId,e.clientX,e.clientY,1)};
  screen.onpointermove=e=>pointer(e.pointerId,e.clientX,e.clientY,0);
- screen.onpointerup=e=>pointer(e.pointerId,0,0,-1);
+ screen.onpointerup=e=>pointer(e.pointerId,e.clientX,e.clientY,-1);
  screen.onpointercancel=screen.onlostpointercapture=e=>pointer(e.pointerId,0,0,-2);
  screen.oncontextmenu=e=>e.preventDefault();
 }
@@ -5303,6 +5358,7 @@ function moveAxis(){
 }
 function update(dt){
  if(portrait||hidden||graphicsLost)return;
+ if(mode==='home'&&front.step(dt))dirty=true;
  if(mode==='result'){if(!reduced)timeIn+=dt;return}
  if(mode==='pause'||mode==='settings'||mode==='help'||mode==='layout')return;
  now+=dt;timeIn+=dt;kick=max(0,kick-dt*4.6);
@@ -5378,12 +5434,21 @@ function paint(dt){
   }
   const stamp=match?Math.floor(match.ms/1000)+':'+match.online:'';
   const refresh=first||refreshMenu||!buttons.length||menuStamp!==stamp||front.entering();
-  if(refresh){overlay(dt);menuStamp=stamp;refreshMenu=false}
+  if(refresh){
+   overlay(dt);menuStamp=stamp;refreshMenu=false;
+   if(mode==='home'&&front.inHall())warmSlot=0
+  }
   ui.draw();
   if(!reduced||front.animating()){
    c=motionLayer.ctx;
    try{c.clearRect(0,0,W,H);front.motion(c,artClock,dt)}finally{c=ui.ctx}
    motionLayer.draw()
+  }
+  // Build the other two cabinets on separate idle frames, not on the
+  // first swipe. All three portraits reuse the corresponding actor GPU data.
+  if(mode==='home'&&front.inHall()&&!refresh&&warmSlot<hero.length-1&&timeIn>.08+.1*warmSlot){
+   const role=(pref.skin+(++warmSlot))%hero.length;
+   studio.prepare(role===2?'Jade0':'Hero'+role,front.portrait(role))
   }
   first=false;return
  }
@@ -5404,7 +5469,7 @@ if(!miniMode)window.hotpotBack=()=>{
  if(portrait||graphicsLost)return true;
  if(mode==='layout'){leaveEditor(false);return true}
  if(mode==='settings'){action('back');return true}
- if(mode==='home'){dirty=true;buttons=[];return front.back()}
+ if(mode==='home'){dirty=true;if(!front.picking())buttons=[];return front.back()}
  if(mode==='help'){action('back');return true}
  if(net){action('exit');return true}
  if(mode==='pause'&&lockedFinish())action('pause');
@@ -5429,8 +5494,9 @@ function frame(ms){
   const still=mode==='pause'||mode==='settings'||mode==='result'||mode==='help'||portrait;
   // Keep the event loop responsive, but do not upload an identical HUD and
   // redraw every mesh on each high-refresh callback while the match is idle.
+  const travel=!portrait&&mode==='home'&&front.travelling();
   const animated=!portrait&&(front.animating()||!reduced&&(mode==='home'||mode==='result'));
-  if((!still&&mode!=='home')||dirty||first||ms<lastPaint||(animated?ms+.5>=menuDue:ms-lastPaint>=200)){
+  if((!still&&mode!=='home')||dirty||first||travel||ms<lastPaint||(animated?ms+.5>=menuDue:ms-lastPaint>=200)){
    // Carry fractional refresh time forward instead of missing every other
    // vsync on a 59.94 Hz screen. Never delay a newly delivered input.
    if(animated&&ms+.5>=menuDue)menuDue=(ms-menuDue>17?ms:menuDue)+1000/60;

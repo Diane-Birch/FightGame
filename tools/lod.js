@@ -5,9 +5,9 @@ async function bake(){
  const {MeshoptSimplifier:s}=await import('meshoptimizer');
  await s.ready;
  const chunks=[Buffer.from('LOD1')];
- function mesh(index,pos,attr,ratio,error){
+ function mesh(index,pos,attr,ratio,error,locks=null){
   const [ids]=index.length<1200?[index]:s.simplifyWithAttributes(
-   Uint32Array.from(index),pos,3,attr,6,[.018,.018,.018,.09,.09,.09],null,
+   Uint32Array.from(index),pos,3,attr,6,[.018,.018,.018,.09,.09,.09],locks,
    3*Math.floor(index.length*ratio/3),error,['Permissive']);
   const n=ids.length<index.length*.94?ids.length:0;
   const header=Buffer.alloc(8);
@@ -33,8 +33,17 @@ async function bake(){
    for(let i=0;i<pos.length/3;i++)for(let j=0;j<3;j++){
     attr[i*6+j]=norm[i*3+j];attr[i*6+j+3]=color[i*4+j]/65535
    }
+   // A millimetre of depth distinguishes the enamel layers. Preserve
+   // these tiny disconnected profiles instead of collapsing their edges
+   // onto the floor. Take the savings from smooth copper and broth.
+   const chasing=name==='Hotpot'&&m.name.includes('copper');
+   const locks=chasing?new Uint8Array(pos.length/3):null;
+   if(locks)for(let i=0;i<pos.length;i+=3){
+    const r=Math.hypot(pos[i],pos[i+2]);
+    if(pos[i+1]>.006&&((r>3.48&&r<3.71)||(r>3.84&&r<4.02)))locks[i/3]=1
+   }
    before+=index.length;
-   after+=mesh(index,pos,attr,index.length>18000?.27:.45,name==='Hotpot'?.009:.02)
+   after+=mesh(index,pos,attr,chasing?.45:index.length>18000?.27:.45,name==='Hotpot'?.009:.02,locks)
   }
   console.log(name,before/3,'->',after/3)
  }
@@ -42,14 +51,18 @@ async function bake(){
  let off=4;
  for(let k=0;k<3;k++){
   const n=b.readUInt32LE(off),count=b.readUInt32LE(off+4);off+=8;
-  const pos=new Float32Array(n*3),attr=new Float32Array(n*6);
-  for(let i=0;i<n;i++,off+=20)for(let j=0;j<3;j++){
-   pos[i*3+j]=b.readFloatLE(off+4*j);
-   attr[i*6+j]=b.readInt8(off+12+j)/127;
-   attr[i*6+j+3]=b[off+15+j]/255
+  const pos=new Float32Array(n*3),attr=new Float32Array(n*6),locks=k===2?null:new Uint8Array(n);
+  for(let i=0;i<n;i++,off+=20){
+   // Keep the smile, lightning pennant and headband silhouette legible.
+   if(locks&&[5,6,10,11].includes(b[off+18]))locks[i]=1;
+   for(let j=0;j<3;j++){
+    pos[i*3+j]=b.readFloatLE(off+4*j);
+    attr[i*6+j]=b.readInt8(off+12+j)/127;
+    attr[i*6+j+3]=b[off+15+j]/255
+   }
   }
   const index=new Uint16Array(b.buffer,b.byteOffset+off,count);off+=count*2;
-  console.log('Gallery',count/3,'->',mesh(index,pos,attr,k===2?.32:.51,.015)/3)
+  console.log('Gallery',count/3,'->',mesh(index,pos,attr,k===2?.32:.47,.015,locks)/3)
  }
  fs.writeFileSync('mini/Detail.bin',Buffer.concat(chunks))
 }

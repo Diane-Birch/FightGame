@@ -8,8 +8,11 @@ import build as b
 from build import V, q, X, Y, Z, group, pivot, use, mesh, lathe, ball, tube, flush, grid
 
 # Animation IDs are stored per vertex. Part origins are in metres.
-parts={'Body':0,'Hat':1,'ArmL':2,'ArmR':3,'Eyes':4,'Smile':5,'Flag':6,'Deck':7,'Spots':8,'Trim':9}
-palette=['e63830','0a9698','ed8033','4c78cf','a04bad','d24373','749e39','c46531']
+parts={'Body':0,'Hat':1,'ArmL':2,'ArmR':3,'Eyes':4,'Smile':5,'Flag':6,'Deck':7,'Spots':8,'Trim':9,'Band':10,'Brow':11}
+palette=['e63731','07968d','fd9428','4d79d2','9e55ce','ec5b92','74a33a','b86432']
+team='ed2019'
+carbon='241021'
+def silk(x):return '078f96' if x>0 else team
 def oval(p,r,col,rot=None,n=8,m=5):
     def point(i,j):
         a=i*2*pi/n;t=(j/m-.5)*(pi-.002)
@@ -22,7 +25,7 @@ def fan(flag):
     group(tag)
     body=pivot(tag+'_Body')
     lathe([(.09,.015),(.12,.204),(.18,.282),(.33,.34),(.55,.358),(.73,.36),(.89,.333),(.985,.22),(1,.01)],
-          lambda x,y,z,a,j:b.gain('ffdeac',.47 if z>.87 or z<.2 else .84 if j==4 else 1),b.skin,32,.95)
+          lambda x,y,z,a,j:['421629','733422','d68142','f49457','ffdc9f','ffeabd','b26845','6f3026','321421'][j],b.skin,22,.95)
     for s in [-1,1]:
         oval((s*.158,-.04,.092),(.116,.162,.103),'6a321e')
         # A lifted eyebrow and a pair of cheek flicks. Same body batch.
@@ -30,65 +33,105 @@ def fan(flag):
             x,y=s*(.198+side*.032),-.301+side*.02
             mesh('Dimple',[(x,y,.561),(x+s*.022,y+.01,.59),(x+s*.034,y+.02,.602)],
                  [(0,1,2)],['632522']*3,b.skin)
-        brow=[(s*x,y,z) for x,y,z in [(.084,-.34,.802),(.149,-.317,.827),
-               (.227,-.275,.811),(.154,-.32,.801)]]
-        mesh('Brow',brow,[(0,1,2,3)],['30121a']*4,b.skin)
-        oval((s*.224,-.266,.577),(.069,.014,.038),'ff9479',q(Z,s*.65))
-    pivot(tag+'_Eyes',(0,-.33,.715),body)
+        oval((s*.224,-.277,.559),(.075,.019,.039),'f4694a',q(Z,s*.65),7,3)
+        for k in range(2):
+            x=s*(.19+.039*k);y=-.313+.025*k
+            mesh('Cheek ink',[(x,y,.532),(x+.011*s,y,.527),(x+.041*s,y+.019,.58)],
+                 [(0,1,2)],['a21f25']*3,b.skin)
+    pivot(tag+'_Brow',(0,-.33,.759),body)
     for s in [-1,1]:
-        oval((s*.14,-.315,.716),(.041,.031,.063),'341626',q(Z,s*.38))
-        oval((s*.14-.007,-.345,.737),(.011,.01,.013),'fff8dc',n=5,m=3)
-    pivot(tag+'_Smile',(0,-.34,.56),body)
+        brow=[(s*x,y,z+(.042 if flag and x<.14 else 0)) for x,y,z in
+              [(.058,-.35,.739),(.176,-.308,.803),(.236,-.262,.789),(.081,-.349,.706)]]
+        mesh('Brow',brow,[(0,1,2,3)],[carbon]*4,b.skin)
+    pivot(tag+'_Eyes',(0,-.33,.659),body)
+    for s in [-1,1]:
+        oval((s*.14,-.324,.659),(.044,.038,.066),'1e0e16',q(Z,s*.38))
+        oval((s*.14-.008,-.359,.684),(.014,.01,.016),'fff8dc',n=5,m=3)
+    pivot(tag+'_Smile',(0,-.34,.499),body)
     def grin(i,j):
-        t=(i-6)/6
-        z=.485+.136*abs(t)**2.2+j*.112*(1-t*t)
-        return (.119*t,-.355+.023*t*t,z),'6a1e29'
-    grid('laugh',13,1,grin,b.skin,False)
-    oval((0,-.358,.519),(.067,.009,.029),'ff826c')
+        t=(i-4)/4
+        z=.416+(.102 if flag else .173)*t*t+j*.149*(1-t*t)
+        return ((.088 if flag else .13)*t,-.36+.023*t*t,z),['591022','240c18'][j]
+    grid('laugh',9,1,grin,b.skin,False)
+    oval((0,-.362,.448),(.064,.01,.026),'ff7b67',n=7,m=3)
+    if not flag:
+        mesh('Tooth',[(-.095,-.351,.57),(-.068,-.36,.528),(.065,-.36,.528),(.095,-.351,.57)],
+             [(0,1,2,3)],['fff9cd']*4,b.skin)
     pivot(tag+'_Trim',(0,0,.345),body)
-    lathe([(.274,.315),(.286,.349),(.332,.361),(.35,.359),(.372,.342)],
-          lambda x,y,z,a,j:['4c1219','8e1514','ff3921','f7ae46','612317'][j],b.cloth,28,.96)
+    lathe([(.245,.31),(.264,.365),(.311,.371),(.323,.357),(.361,.37),(.385,.359),(.392,.336)],
+          lambda x,y,z,a,j:[carbon,team,'ffa635',carbon,team,'ffb645',carbon][j],b.cloth,20,.96,
+          lambda x,y,z,a,j:(x,y,z+.046*x+.009*sin(a*4+.34*j)))
+    oval((0,-.363,.316),(.077,.027,.078),carbon,n=8,m=3)
+    oval((0,-.382,.318),(.059,.021,.06),'ffcc4b',n=8,m=3)
     # Two cap silhouettes and real domed white spots.
     hat=pivot(tag+'_Hat',(0,0,.96),body)
     rise=.105 if flag else 0
-    profile=[(.899,.015),(.88,.379),(.88,.47),(.91,.526),(.929,.535),(.98,.535),
+    profile=[(.914,.015),(.891,.379),(.91,.47),(.93,.526),(.972,.535),(1.01,.535),
              (1.10,.507),(1.223+rise*.36,.439),(1.34+rise*.75,.314),(1.404+rise,.173),(1.432+rise,.006)]
-    lathe(profile,lambda x,y,z,a,j:['4d221f','714226','e6af72','2b101b','40141d'][j]
-          if j<5 else 'db352b',b.skin,32,.97)
+    lathe(profile,lambda x,y,z,a,j:['311022','aa6239','ffcf88',carbon,'351123'][j]
+          if j<5 else 'db352b',b.skin,26,.97)
     # Follow the curvature instead of drawing floating lines on a plane.
     def brim(a,z):
         j=next(i for i,(h,r) in enumerate(profile) if h>=z)
         h0,r0=profile[j-1];h1,r1=profile[j]
-        r=r0+(r1-r0)*(z-h0)/(h1-h0)+.005
+        r=r0+(r1-r0)*(z-h0)/(h1-h0)+.009
         return r*sin(a),-.97*r*cos(a),z
     for a,z in [(-1.1,1.08),(-.42,1.024),(.55,1.215),(.88,1.028)]:
         for j in range(3):
             k=a+j*.043;y=z+j*.013
             pts=[brim(k,y),brim(k+.023,y+.033),brim(k+.162-j*.017,y+.095-j*.013),brim(k+.073,y+.038)]
             mesh('Etch',pts,[(0,1,2,3)],['451420']*4,b.skin)
+    # Pleated gills on the underside, following the rolled profile.
+    for i in range(19):
+        a=(i-9)*.151
+        def fold(t,r,z):return r*sin(t),-.97*r*cos(t),z
+        mesh('Gill',[fold(a,.363,.879),fold(a-.044,.506,.916),fold(a+.037,.506,.916)],
+             [(0,1,2)],['572023','34111b','9b4927'],b.skin)
     pivot(tag+'_Spots',(0,0,.96),hat)
     for j in range(5):
-        a=(j-2)*.845
-        h=1.18+.114*(j%2)+rise*(.25+.38*(j%2))
+        a=(j-2)*.827
+        h=1.155+.146*(j%2)+rise*(.25+.38*(j%2))
         # A dark inset, rolled lip and ivory dome in a single three-step cap.
         center=V(brim(a,h))
         rot=q(Z,a)@q(X,-.55-.27*(j%2))
         def scale(i,k):
-            t=i*pi/5;r,d,c=[(1.13,.001,'39161a'),(1,.009,'673118'),(.84,.023,'fff1d5'),(.06,.03,'fff4dc')][k]
-            return center+rot@V((.085*r*cos(t),-d,.066*r*sin(t))),c
-        grid('Scale',10,3,scale,b.skin)
+            t=i*pi/4;r,d,c=[(1.22,.001,carbon),(.96,.011,'5f241b'),(.82,.027,'ffe1a9'),(.04,.034,'fff4dc')][k]
+            return center+rot@V((.073*r*cos(t),-d,.057*r*sin(t))),c
+        grid('Scale',8,3,scale,b.skin)
+    # Creased team headbands, knot, two forked tails and a brass lozenge.
+    # Separately hinged so a spectator may also cheer bare-headed.
+    pivot(tag+'_Band',(0,0,.96),hat)
+    lathe([(.924,.528),(.941,.548),(.972,.555),(.992,.55),(1.023,.543),(1.035,.539)],
+          lambda x,y,z,a,j:[carbon,'8d1821',team,team,'ffbf4d',carbon][j],b.cloth,22,.977,
+          lambda x,y,z,a,j:(x,y,z+.048*x+.009*sin(a*4+j*.24)))
+    def jewel(r,y,c):
+        mesh('Pin',[(0,y,.98-r),(r,y,.98),(0,y,.98+r),(-r,y,.98)],[(0,1,2,3)],[c]*4,b.cloth)
+    jewel(.093,-.554,carbon);jewel(.066,-.562,'ffdd80')
+    oval((-.519,-.111,.96),(.085,.08,.078),team,n=6,m=3)
+    for sign in [-1,1]:
+        def tail(i,j):
+            t=i/4
+            return (-.515-.267*t,-.122+.067*sin(t*5),.962+.145*t*sign+.042*sin(t*4)+.038*(j-1)),[carbon,team,'ffc56e'][j]
+        grid('Fork',5,2,tail,b.cloth,False)
     for s in [-1,1]:
         arm=pivot(tag+('_ArmL' if s<0 else '_ArmR'),(s*.279,-.04,.434),body)
-        tube([(s*.27,-.04,.434),(s*.4,-.126,.494),(s*.489,-.183,.608)],[.081,.076,.064],'ffe39e',b.skin,12)
-        oval((s*.494,-.189,.627),(.092,.085,.101),'fff0be')
+        tube([(s*.27,-.04,.434),(s*.4,-.126,.494),(s*.489,-.183,.608)],[.081,.076,.064],'ffe39e',b.skin,8)
+        tube([(s*.422,-.165,.512),(s*.47,-.181,.567)],.091,carbon,b.cloth,8)
+        tube([(s*.432,-.17,.528),(s*.455,-.179,.551)],.097,'ffb545',b.cloth,8)
+        oval((s*.508,-.198,.639),(.109,.096,.112),team,n=8,m=4)
+        oval((s*.444,-.262,.62),(.055,.056,.066),team,n=6,m=3)
+        mesh('Glint',[(s*.51,-.289,.681),(s*.557,-.282,.642),(s*.54,-.28,.682)],
+             [(0,1,2)],['ffeebc']*3,b.skin)
         if s==1 and flag:
             pivot(tag+'_Flag',(.494,-.189,.627),arm)
-            tube([(.486,-.215,.536),(.642,-.218,1.70)],.019,'834226',b.cloth,10)
+            tube([(.486,-.288,.536),(.642,-.218,1.70)],.021,'642022',b.cloth,8)
             oval((.642,-.218,1.70),(.045,.045,.052),'ffd054',n=6,m=4)
             def fabric(i,j):
-                f=i/6
-                return (.627+.52*f-.047*(1-j/3),-.22+.061*sin(6*f),1.464+.178*(1-f)*(j*2/3-1)-.066*f),'ffe279' if j==0 else 'ea3126'
-            grid('Flag',7,3,fabric,b.cloth,False)
+                f=i/8
+                return (.636+.593*f-.043*(1-j/4),-.22+.048*sin(6*f),1.454+.195*(1-.7*f)*[-1,-.79,0,.81,1][j]-.043*f),[carbon,team,team,team,'ffda69'][j]
+            grid('Flag',9,4,fabric,b.cloth,False)
+            mesh('Spark',[(x,-.301,z) for x,z in [(.797,1.568),(.71,1.43),(.804,1.424),
+                 (.772,1.34),(1.027,1.477),(.848,1.46),(.889,1.555)]],[tuple(range(7))],['ffe5a5']*7,b.cloth)
     flush()
     return body
 
@@ -182,10 +225,14 @@ for i,(x,y,z,size,a,phase,tint,variant,row) in enumerate(seats):
     for original,obj in clones.items():
         b.coll.objects.link(obj)
         if original.parent:obj.parent=clones[original.parent]
-        if original.type=='MESH' and original.parent.name.endswith(('_Hat','_Trim','_Flag')):
+        joint=original.parent.name.split('_')[-1] if original.parent else ''
+        if joint=='Band' and .37*row+.5*sin(phase*2)<-.055:
+            obj.hide_render=True;obj.hide_set(True)
+        if original.type=='MESH' and joint in ('Hat','Trim','Flag','Band','ArmL','ArmR'):
             obj.data=original.data.copy()
             for vert in obj.data.color_attributes['Tint'].data:
-                if vert.color[1]<.2:vert.color=(*b.col(palette[tint]),1.)
+                if vert.color[0]>.37 and vert.color[1]<.065:
+                    vert.color=(*b.col(palette[tint] if joint=='Hat' else silk(x)),1.)
     actor=clones[tree[0]]
     actor.scale=(size,)*3;actor.rotation_euler.z=-a*.62
     for frame in range(1,122,6):

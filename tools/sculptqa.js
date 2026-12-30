@@ -72,6 +72,35 @@ module.exports=function sculptQA(){
   check(!changes(image(name,1.65,false),image(name,3,false)),'reduced pose');
   check(uploads===before,'pose must reuse the same GPU buffers')
  }
+ // Follow the ink itself during a full inhale, not a static screenshot
+ // or the whole silhouette. Measure at <1 px per Blender unit, undoing
+ // only the vertical stretch around the rig's planted soles.
+ const marks=[[451,337,476,363,202],[208,350,264,384,114],[422,470,464,494,165]];
+ const traces=marks.map(()=>[]);
+ const scaleX=760/1440*w/606,scaleY=h/580,baseX=340*w/1440-16*scaleX;
+ for(let frame=0;frame<=8;frame++){
+  const phase=frame/4-1,t=Math.asin(phase)/2.6,k=1+.011*phase,baseY=scaleY*(546-557*k);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  studio.draw({name:'Hero0',t:[1,0,0,1,0,0],x:340,y:0,w:760,h:720,breathe:true},1440,0,0,t,true);
+  marks.forEach(([x,y,r,b,base],i)=>{
+   const left=Math.round(baseX+scaleX*x),top=Math.round(baseY+scaleY*y*k);
+   const width=Math.round((r-x)*scaleX),height=Math.round((b-y)*scaleY);
+   const rgba=new Uint8Array(width*height*4);
+   gl.readPixels(left,h-top-height,width,height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+   let mass=0,mx=0,my=0;
+   for(let v=0;v<height;v++)for(let u=0;u<width;u++){
+    const ink=Math.max(0,base-rgba[(v*width+u)*4]);
+    mass+=ink;mx+=ink*u;my+=ink*(top+height-v-.5)
+   }
+   traces[i].push([mass,mx/mass,(my/mass-baseY)/k])
+  })
+ }
+ traces.forEach((samples,i)=>{
+  const range=j=>Math.max(...samples.map(a=>a[j]))-Math.min(...samples.map(a=>a[j]));
+  const minInk=Math.min(...samples.map(a=>a[0]));
+  check(minInk>900&&range(0)/minInk<.095,'ink coverage '+i+' '+minInk+' / '+range(0));
+  check(range(1)<.6&&range(2)<.6,'ink drift '+i+' '+range(1)+' / '+range(2))
+ });
  const a=image('Gym',0),before=uploads,b=image('Gym',.77);
  test('bag',a,b,285,142,193,289,440);
  test('branches',a,b,95,2,0,520,126);

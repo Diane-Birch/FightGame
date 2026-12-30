@@ -478,6 +478,81 @@ def animate():
                 st=area.spaces.active;st.overlay.show_overlays=False;st.shading.color_type='VERTEX'
                 st.shading.show_cavity=True;st.shading.cavity_type='WORLD';st.region_3d.view_perspective='CAMERA'
                 st.region_3d.view_camera_zoom=13
+def prize_ring():
+    """Chasing, vitreous enamel and interrupted brass rails, in the original
+    copper batch. The playable surface stays below the charge tiles."""
+    dark='2a101b'
+    def chase(profile,steps=176):
+        lathe([(h,r) for r,h,c in profile],lambda x,y,z,a,j:profile[j][2],
+              copper,steps)
+    chase([(1.207,.003,'70231d'),(1.189,.014,dark),(1.146,.017,'41121b'),
+           (1.125,.033,'ffdc94'),(1.088,.032,'ef922e'),(1.06,.014,dark),
+           (1.036,.004,'43121e')],136)
+    chase([(3.76,.004,'652121'),(3.734,.023,dark),(3.693,.018,dark),
+           (3.493,.012,'321726'),(3.459,.024,'ffbd57'),(3.428,.024,'f6b249'),
+           (3.396,.009,'521c20'),(3.378,.003,'70311e')])
+    # Rolled outer edge silhouetted against the audience and the hot oil.
+    chase([(5.455,-.117,dark),(5.457,-.065,'301220'),(5.413,-.022,'45141a'),
+           (5.379,-.011,'ffcf78'),(5.364,-.02,'e6943b')])
+    chase([(5.261,-.05,'f39a41'),(5.234,-.047,'5a1820'),
+           (5.192,-.091,dark),(5.174,-.18,'32131a')])
+    def stamp(points,colors,h):
+        vs=[(x,y,h) for x,y in points]
+        if sum(x*v-y*u for (x,y),(u,v) in zip(points,points[1:]+points[:1]))<0:
+            vs.reverse();colors=colors[::-1]
+        mesh('Chisel',vs,[tuple(range(len(vs)))],colors,copper)
+    # Two jagged wings emerging from the mushroom seal. The dark die,
+    # bronze bevel and inner flash have distinct profiles, even edge-on.
+    for s in [-1,1]:
+        for poly,c,h in [
+            ([(1.08,-.32),(1.72,.087),(1.48,.104),(2.27,.64),(1.29,.313),(1.47,.245),(1.07,.162)],dark,.009),
+            ([(1.09,-.24),(1.59,.057),(1.382,.065),(2.07,.525),(1.39,.307),(1.574,.234),(1.09,.125)],'d37932',.015),
+            ([(1.09,-.18),(1.49,.011),(1.283,.026),(1.89,.418),(1.44,.295),(1.578,.227),(1.10,.116)],'ffd484',.021),
+            ([(1.28,-.31),(2.12,-.036),(1.64,-.065)],'63211c',.012),
+            ([(1.23,-.48),(1.94,-.219),(1.56,-.303)],'ffd089',.013)]:
+            stamp([(s*x,y) for x,y in poly],[c]*len(poly),h)
+    # Wedge-shaped pieces, with broad dark gaps and a single polished
+    # broken edge. Leave the inside of the ring quiet for footwork.
+    for k in range(32):
+        a=tau*k/32
+        cold=cos(a)>.001
+        hue=('175467','40b4b2') if cold else ('96211b','fd5829')
+        if k%8==0:hue=('8e421e','ffb134')
+        def enamel(i,j):
+            f=i/5
+            r,h,c=[(3.698,.025,dark),(3.663,.038,hue[1]),(3.615,.036,hue[0]),
+                   (3.525,.03,hue[0]),(3.497,.021,dark)][j]
+            t=a+(f-.5)*.18+(r-3.6)*.154
+            if i==0:c=dark
+            if i==5:c='ffcb72'
+            return (r*cos(t),r*sin(t),h),c
+        grid('Enamel',6,4,enamel,copper,False)
+        def radial(p,r,z):
+            return r*cos(a)-p*sin(a),r*sin(a)+p*cos(a),z
+        # Forged facets, not a shiny disc laid over the surface.
+        def pin(i,j):
+            t=i*pi/3
+            w,h,c=[(.074,.037,dark),(.052,.054,'af5322'),(.033,.059,'ffe893')][j]
+            return radial(w*sin(t),3.6+w*cos(t),h),c
+        grid('Brass hex',6,2,pin,copper)
+        stamp([radial(.033*sin(t),3.6+.033*cos(t),0)[:2] for t in [i*pi/3 for i in range(6)]],
+              ['fdb245']*3+['fff2bc']*3,.059)
+    # Printed impact rays vary in weight, taper and spacing. All are
+    # model-space grooves: they track the stage in moving finish cameras.
+    rng=random.Random(936)
+    for i in range(48):
+        a=i*tau/48+rng.uniform(-.023,.023)
+        length=rng.uniform(.14,.38)+(.32 if i%6==0 else 0)
+        def cut(r,x):return (r*cos(a)-x*sin(a),r*sin(a)+x*cos(a))
+        tip=cut(3.34-length,-.15*length)
+        stamp([cut(3.369,-.062),cut(3.243,.008),tip,cut(3.31,.034),cut(3.367,.062)],
+              ['422026','793320','a14a22','57221d','361322'],.011)
+        stamp([cut(3.344,.073),tip,cut(3.199,.045)],['ffd688','a94e2a','e98d48'],.016)
+        if i%3==0:
+            for j in range(3):
+                d=.09+.045*j
+                stamp([cut(3.31,d),cut(3.292,d+.027),cut(3.17-.051*j,d-.12)],['5b2420']*3,.012)
+
 def pot():
     group('Hotpot');pivot('Hotpot')
     lathe([(-1,4.87),(-.72,5.12),(-.4,5.29),(-.198,5.34),(-.16,5.36),(-.13,5.42),(-.08,5.43),(-.03,5.38),(-.044,5.28),(-.12,5.20),(-.49,5.15)],lambda x,y,z,a,j:('f8a95a' if j in [4,6,7,8] else 'a5421b'),copper,192)
@@ -488,6 +563,7 @@ def pot():
     n=110 if fast else 220
     mesh('Copper heart',[(0,0,.001)]+[(1.1*cos(i*tau/n),1.1*sin(i*tau/n),.001) for i in range(n)],
          [(0,i+1,(i+1)%n+1) for i in range(n)],['d67b44']+['82331a']*n,copper)
+    prize_ring()
     # Burnished double lip, radial taps and triangular graver marks.
     # The ring and the mushroom crest are geometry, not paint on a disc.
     for radius,z,width,c in [(5.385,-.035,.018,'5a2616'),(4.225,-.041,.024,'491718'),
@@ -501,9 +577,13 @@ def pot():
     # Inlaid lozenges and a cast mushroom crest. Offset the inlays to prevent z fighting.
     for i in range(48):
         a=i*tau/48;u=V((cos(a),sin(a),0));v=V((-sin(a),cos(a),0))
-        p=u*3.93+V((0,0,.012))
-        tube([p+v*.16,p+u*.063,p-v*.16,p-u*.063,p+v*.16],.012,'ffc768',copper,6)
-        ball(p,(.035,.046,.019),'ffe5a1',copper,q(Z,a),n=10,m=6)
+        # A hollow bevel requires fewer faces than a tube with a little
+        # ball. Its four corners stay intact even on the smallest LOD.
+        def lozenge(j,k):
+            w,h,c=[(1.21,.009,'28101d'),(1,.026,'ffd572'),(.64,.024,'ec8c47'),
+                   (.56,.013,'301121'),(.32,.019,'823b20'),(.02,.035,'ffed95')][k]
+            return 3.93*u+w*[v*.15,u*.071,-v*.15,-u*.071][j]+V((0,0,h)),c
+        grid('Diamond',4,5,lozenge,copper,True,True)
     for s in [-1,1]:
         tube([V((s*5.21,j*.86,-.32)) for j in [-1]]+path(lambda t:(s*(5.23+.63*sin(pi*t)),.86*(2*t-1),-.29+.56*sin(pi*t)**.4),24),.102,'d68538',copper,20)
         for j in [-1,1]:

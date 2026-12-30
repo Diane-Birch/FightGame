@@ -30,14 +30,16 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   let serial=0;
   paper.layer=()=>{
    const list=layer(),id=serial++,strings=[];
-   const {text,clearRect,insert}=list.ctx,draw=list.draw;
-   list.ctx.clearRect=(...a)=>{strings.length=0;if(id===1)menuUploads++;clearRect(...a)};
-   list.ctx.text=(...a)=>{strings.push(String(a[2]));text(...a)};
+   const {text,clearRect,insert,track}=list.ctx,draw=list.draw;
+   let group=null;
+   if(track)list.ctx.track=g=>{group=g;track(g)};
+   list.ctx.clearRect=(...a)=>{group=null;strings.length=0;if(id===1)menuUploads++;clearRect(...a)};
+   list.ctx.text=(...a)=>{strings.push([String(a[2]),group]);text(...a)};
    list.ctx.insert=layer=>{
-    if(layer.label)strings.push(layer.label);
+    if(layer.label)strings.push([layer.label,group]);
     insert(layer)
    };
-   list.draw=(...a)=>{for(const s of strings)labels.add(s);draw(...a)};
+   list.draw=(...a)=>{for(const [s,g] of strings)if(!g||g.a>0)labels.add(s);draw(...a)};
    return list
   };
   return paper
@@ -208,9 +210,14 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    assert.equal(menuUploads,cached,'celebration must reuse the result UI');
    press(145,664,'排位赛')
   }
-  press(440,355,'选择出战角色');press(1032,361,'青头菌  ·  翠旋破风拳');press(852,579,'50 金币解锁');
-  press(69,56,'选择出战角色');press(852,361,'前往商店');press(852,579,'40 金币解锁');
-  press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');back();
+  const held=menuUploads;
+  tap(440,355);advance(40);seen('选择出战角色');
+  assert(!labels.has('排位赛')&&!labels.has('每日挑战'),'home panels flew out');
+  tap(416,643);advance(20);seen('翠旋破风拳');
+  assert.equal(menuUploads,held,'camera and rail reuse the menu vertex buffers');
+  press(1073,443,'50 金币解锁');
+  press(69,56,'选择出战角色');tap(416,643);advance(20);press(1073,443,'40 金币解锁');
+  press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');tap(69,56);advance(56);seen('排位赛');
   press(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
   press(1008,633,'取消匹配');press(1008,633,'开始匹配');

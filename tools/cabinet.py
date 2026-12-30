@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from studio_mesh import *
-from engrave import nib, glove_marks, crown_marks, flurry
+from engrave import glove_marks, crown_marks, flurry
 
 POSES=[(16,11,606,580),(677,2,556,586),(15,599,594,618),(677,600,558,615)]
 MEDALS=[(20,28,395,380),(420,50,412,317),(861,60,340,335),
@@ -75,7 +75,28 @@ def dressband(x,y,rx,rz,h,tilt,bow,c,f=VELVET,rolls=2,z=0):
         tube(pts,[.38+1.29*max(0,sin(pi*k/26))**.8 for k in range(27)],'270f1c',FLAT,5,name='Sash • Ink fold')
 
 def engraving(name,surface,marks,shade='281018',edge='a76348'):
-    v,f,c=nib(surface,marks,shade,edge)
+    # At phone scale an opaque knife edge can fall entirely between two
+    # samples. Carry the pressure AND the coverage shoulders on the same
+    # curved surface as the incision. Both follow the parent deformation.
+    v,f,c=[],[],[]
+    for x,y,dx,dy,width,bend in marks:
+        length=hypot(dx,dy)
+        px,py=-dy/length,dx/length
+        for j,pressure in enumerate((0,.84,1,.62,0)):
+            t=j*.25
+            center=bend*4*t*(1-t)
+            r=width*pressure
+            alpha=round(min(246,122+118*width)*sqrt(pressure))
+            k=len(v)
+            for offset,height,pigment,a in (
+                    (-.59*r-1.35,.21,shade,0),(-.59*r,.38,shade,alpha),
+                    (.25*r,.47,shade,alpha),(.82*r+.42,.31,edge,alpha//2),
+                    (.82*r+1.46,.16,edge,0)):
+                w=center+offset
+                v.append(surface(x+t*dx+px*w,y+t*dy+py*w,height))
+                c.append((*tint(pigment)[:3],a))
+            if j:
+                f.extend((i-5,i,i+1,i-4) for i in range(k,k+4))
     put(mesh(name,v,f,c),'ffffff',FLAT)
 
 def body(rows):

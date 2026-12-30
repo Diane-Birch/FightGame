@@ -104,7 +104,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(pref.skin===1&&!morel)legacy=true;
   if(pref.skin===2)jade=true;
   if(legacy||jade)try{record(morel,jade)}catch(_){}
-  pref.skin=i;save();go(viaSelect||page==='select'?from:'home')
+  pref.skin=i;save();
+  if(focus||viaSelect&&page==='shop'&&from==='home'){
+   if(!focus){go('select');unfold(i,true)}
+   fold()
+  }else go(viaSelect||page==='select'?from:'home')
  }
  const phrases=['请多指教！','准备好了！','再来一局！'];
  let W,C,clock,enter=0,page='home',tab=0,item=0,code='',guest=false,ready=false,phrase=-1;
@@ -141,10 +145,13 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function go(next){
   if(page==='search'||next==='search')queue(next==='search');
-  outside=null;
+  outside=focus=null;
   viaDress=false;page=next;tab=item=0;phrase=-1;enter=0;
   notice='';
-  if(next==='select')item=pref.skin;
+  if(next==='select'){
+   item=pref.skin;
+   if(from==='home')unfold(item)
+  }
   if(next==='shop'){viaSelect=false;item=owned(1)?2:1}
   if(next==='board'){scope=0;refreshBoard()}
   if(next==='daily')rollover();
@@ -155,10 +162,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(next==='friends')guest=ready=false;
  }
  function back(){
+  if(focus){fold();return true}
   if(page==='shop'&&viaDress&&tab>0&&tab<3){
    page='dress';tab--;viaDress=false;notice='';return true
   }
-  if(page==='shop'&&viaSelect){const chosen=tab?pref.skin:item;go('select');item=chosen;return true}
+  if(page==='shop'&&viaSelect){
+   const chosen=tab?pref.skin:item;go('select');item=chosen;
+   if(focus)unfold(chosen,true);
+   return true
+  }
   const previous={select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
   if(page==='home')return false;
   go(previous[page]||'home');return true
@@ -184,7 +196,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'role':from=page;go('select');item=+value;break;
    case 'level':pref.level=+value;save();break;
    case 'tab':viaDress=false;tab=+value;notice='';item=page==='shop'&&!tab?(owned(1)?2:1):0;if(costumes()||mitts())preview(pref.skin);if(page==='board'&&scope)friendsBoard?.show(tab);break;
-   case 'item':notice='';item=+value;break;
+   case 'item':notice='';if(focus)aim(+value);else item=+value;break;
    case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
    case 'create':guest=ready=false;code='628316';go('room');break;
    case 'joinRoom':if(code.length===6){guest=true;ready=false;go('room')}break;
@@ -200,7 +212,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(page==='home'||page==='training')return false;
   if(page==='select'){
-   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')item=(item+(k==='ArrowLeft'?2:1))%hero.length;
+   if(focus&&(focus.closing||focus.drag||focus.time<flight))return true;
+   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')handle('item/'+wrap(item+(k==='ArrowLeft'?-1:1)));
+   if(focus&&focus.slide)return true;
    if(k==='Enter'||k==='Space')handle(owned(item)?'pick':'store');
    return true
   }
@@ -270,9 +284,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // The static interface retains its vertex buffers; only the glints,
  // transition and tap outlines need a separate small streaming batch.
  const moving=[];
+ let group=null;
+ function follow(g=null){group=g;c.track(g)}
  function animate(fn){
-  if(!pref.reduce)moving.push(fn);
-  else fn()
+  if(pref.reduce){fn();return}
+  const g=group;
+  moving.push(g?()=>{
+   if(g.a<=0)return;
+   c.track(g);fn();c.track(null)
+  }:fn)
  }
  function motion(ctx,time,dt){
   const previous=c;c=ctx;clock=pref.reduce?0:time;
@@ -323,7 +343,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  function figure(index,x,feet,h,flip=false,look=equipped[roleOf(index)],style=0,breathe=false,right=false,glove=right?0:hand){
   const [,,sw,sh]=poses[index>=4?index===4?0:2:index];
   // Use the same square GLB camera for originals, recolours and accessories.
-  const fitting=page==='shop'||page==='dress'||page==='select';
+  const fitting=page==='shop'||page==='dress'||page==='select'&&!focus;
   const w=fitting?h:h*sw/sh,role=roleOf(index);
   const dye=fitting?gear.appearance(role,look*10+glove):paint(role,look,glove);
   c.save();c.translate(x,feet);if(flip)c.scale(-1,1);
@@ -432,7 +452,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(!pref.reduce){
    const offset=lift;
-   moving.push(()=>{
+   animate(()=>{
     c.save();c.translate(x,y+offset);c.transform(1,-.032,-.21,1,0,0);
     sheen(l+6,t+6,w-12,h-12,r-4);c.restore()
    })
@@ -446,10 +466,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(subtitle)stamp(-3,h*.375,subtitle,26,ivory,ink,0);
   c.restore();touch(id,x,y,w,h+9)
  }
- function header(title){
+ function header(title,id='back'){
   plate(69,56,78,78,grad(14,82,'#305065','#062335'));
   line([[86,56],[49,56],[64,41]],ivory,10);line([[49,56],[64,71]],ivory,10);
-  touch('back',70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length))
+  touch(id,70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length))
  }
  function background(name,shade=0){
   c.model(name,0,0,W,720);
@@ -485,19 +505,241 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   box(x-9,y-9,18,18,9,grad(y-9,18,'#ff5333','#950817'),'#70111a',1.6);
   box(x-4,y-6,5,4,2,ivory)
  }
+ // A single clock drives the cabinet, its floor shadows and the retained
+ // menu. Clocking backwards also lets Back interrupt a flight without a cut.
+ const flight=.62,pitch=224;
+ const wrap=i=>(i%hero.length+hero.length)%hero.length;
+ const near=(i,p)=>i-p-hero.length*Math.round((i-p)/hero.length);
+ const ramp=(x,a,b)=>Math.min(1,Math.max(0,(x-a)/(b-a)));
+ const smooth=t=>t*t*(3-2*t);
+ const track=()=>({x:0,y:0,s:1,a:1});
+ // Retain both ends of the shot, including the three alternatives for
+ // the player's portrait and name. The first tap only changes uniforms.
+ const hall={time:0,pos:pref.skin,closing:false,slide:null,drag:null,
+  gym:track(),shade:track(),title:track(),profile:track(),post:track(),cash:track(),
+  daily:track(),rank:track(),friends:track(),training:track(),nav:track(),name:track(),
+  header:track(),rail:track(),actors:hero.map(track),cards:hero.map(track),
+  borders:hero.map(track),stats:hero.map(track),avatars:hero.map(track),
+  labels:hero.map(track),badges:hero.map(track),prices:hero.map(track)};
+ let focus=null;
+ function unfold(i,open=false){
+  enter=1;focus=hall;
+  focus.time=open||pref.reduce?flight:0;focus.pos=i;
+  focus.closing=false;focus.slide=focus.drag=null;
+  if(focus.left!==undefined)pose()
+ }
+ function settle(){
+  hall.time=0;hall.pos=pref.skin;pose();
+  go('home');enter=1
+ }
+ function aim(i){
+  const f=focus;
+  const d=near(i,f.pos);
+  item=i;
+  if(pref.reduce||Math.abs(d)<.002){
+   f.pos=i;f.slide=null;
+   if(f.left!==undefined)pose();
+   return
+  }
+  f.slide={start:f.pos,d,age:0,duration:.11+.15*Math.min(1,Math.abs(d))}
+ }
+ function release(){
+  if(!focus?.drag)return;
+  focus.drag=null;aim(item)
+ }
+ function fold(){
+  const f=focus;
+  if(f.closing)return;
+  f.drag=null;f.closing=true;
+  // Back cancels preview, never changing the stored loadout.
+  aim(pref.skin);
+  if(pref.reduce)settle()
+ }
+ function place(g,x,y,a=1,s=1){g.x=x;g.y=y;g.a=a;g.s=s}
+ function fly(g,t,delay,x,y){
+  const u=ramp(t,delay,.23+delay),v=u*u*(1.7-.7*u);
+  place(g,x*v,y*v,1-smooth(ramp(u,.63,1)))
+ }
+ function pose(left){
+  const f=hall,t=f.time;
+  if(left!==undefined){f.left=left;f.right=C+Math.min(519,W*.338)}
+  fly(f.title,t,.02,0,-192);
+  fly(f.profile,t,.01,-97,-216);
+  fly(f.cash,t,.039,52,-124);
+  fly(f.post,t,.056,122,-165);
+  fly(f.daily,t,.047,-324,8);
+  fly(f.rank,t,0,W*.437,-67);
+  fly(f.friends,t,.026,W*.465,49);
+  fly(f.training,t,.048,210,172);
+  fly(f.nav,t,.018,-107,183);
+  fly(f.name,t,0,-76,222);
+  const z=smooth(ramp(t,.125,.566)),zoom=1+.056*z;
+  const reveal=smooth(ramp(t,.307,flight));
+  place(f.gym,C*(1-zoom),340*(1-zoom),1,zoom);
+  place(f.shade,0,0,z);
+  place(f.header,f.left-91*(1-reveal),0,reveal);
+  place(f.rail,0,165*(1-reveal),reveal);
+  for(let i=0;i<hero.length;i++){
+   const d=near(i,f.pos),r=Math.abs(d),accent=1-smooth(ramp(r,0,.94));
+   const chosen=i===pref.skin;
+   place(f.avatars[i],f.profile.x,f.profile.y,chosen?f.profile.a:0);
+   place(f.labels[i],f.name.x,f.name.y,chosen?f.name.a:0);
+   const s=(406+124*z)/530*(1-.14*(1-accent));
+   // Move complete, opaque sculptures clear of the camera. Fading the
+   // triangles individually would reveal the eyes through the cap.
+   const pan=d*(482+r*r*(C+65));
+   const x=W*.337+(C-W*.337)*z+pan;
+   place(f.actors[i],x-s*C,541+9*z-550*s,Math.abs(pan)<C+428?1:0,s);
+   const a=reveal*(1-smooth(ramp(r,1,1.5))),k=.925+.105*accent;
+   const y=645-13*accent+f.rail.y;
+   place(f.cards[i],C*(1-k)+pitch*d,y-645*k,a,k);
+   place(f.prices[i],f.cards[i].x,f.cards[i].y,chosen?0:a,k);
+   place(f.badges[i],f.cards[i].x,f.cards[i].y,chosen?a:0,k);
+   place(f.borders[i],f.cards[i].x,f.cards[i].y,a*accent,k);
+   place(f.stats[i],(1-reveal)*123,32*d,reveal*(1-smooth(ramp(r,.03,.34))))
+  }
+ }
+ function step(dt){
+  const f=focus;
+  if(!f)return false;
+  if(f.slide){
+   const move=f.slide;
+   move.age+=dt;
+   const u=Math.min(1,move.age/move.duration);
+   f.pos=move.start+move.d*(1-(1-u)**3);
+   if(u>=1){f.pos=item;f.slide=null}
+  }
+  if(!f.closing)f.time=Math.min(flight,f.time+dt);
+  else if(!f.slide){
+   f.time-=dt;
+   if(f.time<=0){settle();return true}
+  }
+  pose();return false
+ }
+ function target(x,y){
+  const f=focus;
+  if(Math.abs(x-f.left-69)<55&&Math.abs(y-56)<54)return 'back';
+  if(Math.abs(x-f.right)<164&&Math.abs(y-443)<53)return 'confirm';
+  if(y<562||y>712)return null;
+  const d=Math.round((x-C)/pitch);
+  if(Math.abs(Math.abs(x-C)-376)<45)return x<C?-1:1;
+  return Math.abs(d)<=1?d:null
+ }
+ // One owner, no tap until release, and include the last touch sample.
+ // A horizontal flick on the hero or the rail moves one stop, a longer
+ // drag tracks the finger. Cancels and stray fingers cannot confirm.
+ function gesture(id,x,y,kind){
+  const f=focus;
+  if(!f||f.closing||f.time<flight)return;
+  const ms=Date.now();
+  if(kind===1){
+   if(!f.drag&&x>=0&&x<=W&&y>=0&&y<=720)
+    f.drag={id,x,y,last:x,lastY:y,ms,v:0,hit:f.slide?null:target(x,y),moved:false};
+   return
+  }
+  const g=f.drag;
+  if(!g||id!==g.id)return;
+  if(kind===-2){release();return}
+  if(!Number.isFinite(x+y)){x=g.last;y=g.lastY}
+  g.lastY=y;
+  const dx=x-g.x,dy=y-g.y;
+  if(!g.moved&&Math.max(Math.abs(dx),Math.abs(dy))>12){
+   g.moved=true;g.start=f.pos;
+   g.swipe=g.hit!=='back'&&g.hit!=='confirm'&&Math.abs(dx)>Math.abs(dy)*.82;
+   if(g.swipe)f.slide=null
+  }
+  if(g.swipe){
+   if(x!==g.last){
+    g.v=(x-g.last)/Math.max(8,ms-g.ms);g.ms=ms;g.last=x
+   }
+   // On a fast touch the OS may deliver only down and up. Animate from
+   // the last visible position instead of jumping to the last sample.
+   if(kind===0){f.pos=g.start-dx/pitch;pose()}
+  }
+  if(kind!==-1)return;
+  f.drag=null;
+  if(g.swipe){
+   const flick=ms-g.ms<90&&Math.abs(g.v)>.55&&Math.abs(dx)>27;
+   const n=flick&&Math.abs(dx)<pitch*.5?Math.round(g.start)-Math.sign(dx):Math.round(g.start-dx/pitch);
+   aim(wrap(n));return
+  }
+  if(g.moved||g.hit===null||g.hit!==target(x,y))return;
+  if(g.hit==='back')return 'back';
+  if(g.hit==='confirm')return owned(item)?'pick':'store';
+  if(g.hit)aim(wrap(item+g.hit))
+ }
+ function footlights(){
+  follow(hall.shade);
+  c.fillStyle=grad(0,720,'#0c112a97','#0d0e205c','#130b22c7');c.fillRect(0,0,W,720);
+  shine(C,294,435,'#fff1ad68');
+  // Foreshortened brass inlay, behind the contact shadows.
+  c.save();c.translate(C,530);c.scale(1,.187);
+  ring(0,0,257,'#2b1020b0',14);ring(0,-4,257,'#ffb24ac7',7);
+  ring(0,0,239,'#ffce797c',3);
+  c.restore();follow()
+ }
+ function lineup(){
+  const f=hall,x=f.right;
+  follow(f.header);header(panels.select,null);
+  follow(f.rail);
+  for(const dir of [-1,1]){
+   const u=C+dir*376;
+   plate(u,640,63,65);arrows(u,640,29,ivory,dir)
+  }
+  for(let i=0;i<hero.length;i++){
+   const on=owned(i);
+   const hue=['#a42016','#066269','#176946'][i];
+   follow(f.stats[i]);
+   c.save();c.translate(x,284);c.rotate(-.075);
+   // Hand-cut name strip and the fighter's signature move.
+   c.transform(1,0,-.18,1,0,0);
+   box(-153,-62,306,104,12,ink,ink,8);
+   box(-151,-69,302,100,11,grad(-69,100,hue,'#1d1420'),gold,3);
+   line([[-174,-48],[-116,-56],[65,-58]],gold,4);
+   line([[-87,23],[118,21],[174,10]],ivory,4);
+   stamp(0,-17,hero[i],64,ivory,ink,0);
+   plate(0,61,263,52,navy,gold,13);stamp(0,59,skill[i],33,gold);
+   c.restore();
+   button(null,x,443,309,83,on?'确认出战':'前往商店',46,!on);
+   follow(f.cards[i]);
+   plate(C,645,214,109,grad(590,112,'#1d4955','#081621'),'#b59679',24);
+   face(i,C-56,644,81);
+   stamp(C+42,626,hero[i],27);
+   follow(f.prices[i]);
+   box(C-5,650,94,29,11,ink);
+   text(C+42,664,on?'已解锁':prices[i]+' 金币',20,on?mint:gold);
+   follow(f.badges[i]);
+   box(C-5,650,94,29,11,hue);text(C+42,664,'出战中',20,ivory);
+   follow(f.borders[i]);
+   box(C-108,589,216,112,25,'#00000000','#ffbd47',6);
+   box(C-106,591,212,108,23,'#00000000','#fff8bc',2);
+   star(C+93,593,13,ivory,4)
+  }
+  follow()
+ }
  function home(inset,left){
+  const f=hall;
+  if(!focus){f.time=0;f.pos=pref.skin}
+  pose(left);
+  follow(f.gym);
   background('Gym');
   const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
-  animate(glints);logo();
+  follow();animate(glints);
+  footlights();
+  follow(f.title);logo();
+  follow(f.profile);
   plate(186,66,322,92,grad(16,100,'#183746','#041925'));
-  face(pref.skin,78,65,83,true);text(194,47,ranks.me?.name||'山野拳手',24,ivory,ink);
+  for(let i=0;i<hero.length;i++){follow(f.avatars[i]);face(i,78,65,83,true)}
+  follow(f.profile);text(194,47,ranks.me?.name||'山野拳手',24,ivory,ink);
   box(136,68,128,33,16,ink,gold);icon(0,155,84,34);text(214,85,ranks.me?.tier||'未定级',21,gold);
   touch('profile',148,67,245,100);
   c.model('Seal2',283,39,52,52);
   touch('@settings',311,66,75,88);
   const edge=W-inset-52,wide=edge-231>C+288;
   const coin=wide?edge-231:140,cy=wide?57:157;
+  follow(wide?f.cash:f.profile);
   plate(coin,cy,172,48);icon(7,coin-71,cy,59);relief.type(coin+18,cy,String(coins()),30);touch('shop',coin,cy,185,66);
+  follow(f.post);
   for(const [id,dx,label,alert] of [['mail',edge-86,'邮件',!(journal.mail&2)||!(journal.mail&8)],['news',edge,'公告',!journal.news]]){
    plate(dx,47,69,64,grad(14,66,'#1d4250',navy),gold,22);
    badge(id,dx,45,54);stamp(dx,88,label,21,ivory,ink,0);
@@ -505,24 +747,34 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    touch(id,dx,55,80,99)
   }
   const offset=Math.max(0,left-16);
+  follow(f.daily);
   c.save();c.translate(offset,0);
   plate(94,289,124,125,grad(226,125,'#bb2b16','#510e19'),gold,24);
   badge('daily',94,262,91);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,rewards.tasks.filter(complete).length+'/7',23,ivory);
   if(rewards.tasks.some(readyTask))dot(140,230);
   c.restore();touch('daily',94+offset,289,140,185);
-  fighter(pref.skin,x,y,406);
-  chip('swap',x+37,y+4,216,50,hero[pref.skin]+'   ⇄','teal',27);
+  for(let i=0;i<hero.length;i++){
+   follow(f.actors[i]);fighter(i,C,550,530)
+  }
+  for(let i=0;i<hero.length;i++){
+   follow(f.labels[i]);chip(null,x+37,y+4,216,50,hero[i]+'   ⇄','teal',27)
+  }
+  touch('swap',x+37,y+4,216,50);
   touch('swap',x,350,365,350);
   // The Douyin capsule can sit below the status bar in landscape.
   const compact=miniMode&&inset>0;
+  follow(f.rank);
   button('rank',bx,compact?307:278,bw,compact?196:254,'排位赛',Math.min(78,bw*.17),false,-1,ranks.me?ranks.me.tier+'  ·  '+ranks.me.points+' 分':'同段位实时对战');
   icon(0,bx+3,compact?194:187,compact?180:194);animate(()=>star(bx-59,176,13+4*Math.sin(clock*3),ivory));
   if(compact)touch('rank',bx,168,165,93);
+  follow(f.friends);
   button('friends',bx-20,496,bw+30,121,'好友房',Math.min(63,bw*.14),true,1);
+  follow(f.training);
   icon(6,bx-126,633,130);stamp(bx+37,626,'训练场',49);
   const brush=[[bx-44,674],[bx+3,666],[bx+46,662],[bx+86,662],[bx+124,665]];
   line(brush,ink,10);line(brush,'#ef9920',6.5);line(brush.slice(0,4),'#ffdb68',3.3);
   touch('training',bx-21,632,368,112);
+  follow(f.nav);
   plate(265,660,492,83,grad(616,82,'#0e3c44','#041b24'),'#c9d0ab',32);
   for(let i=0;i<3;i++){
    const dx=104+160*i;
@@ -533,6 +785,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    icon(3+i,dx,620,95);stamp(dx,675,['排行榜','装扮','商店'][i],31,ivory,ink,0);
    touch(['board','dress','shop'][i],dx,643,148,121)
   }
+  lineup()
  }
  function vs(y,size){
   c.save();c.translate(C,y);c.rotate(-.11);
@@ -845,7 +1098,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   W=width;C=W/2;clock=pref.reduce?0:time;
   c.save();
   if(real)result(real);
-  else if(page==='home')home(inset,left);
+  else if(page==='home'||focus)home(inset,left);
   else if(page==='rank'||page==='search'||page==='room')arena(page==='room',match);
   else if(page==='roomResult')result(null);
   else if(page==='friends')friends();
@@ -853,13 +1106,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='training')training();
   else collection();
   if(outside)c.restore();
-  if(real||!['home','rank','search','room'].includes(page))animate(glints);
-  if(!real&&!pref.reduce&&enter<.16)animate(()=>{
+  if(real||!focus&&!['home','rank','search','room'].includes(page))animate(glints);
+  if(!real&&!focus&&!pref.reduce&&enter<.16)animate(()=>{
    if(enter>=.16)return;
    c.save();c.globalAlpha=.32*(1-enter/.16);c.fillStyle=navy;c.fillRect(0,0,W,720);c.restore()
   });
   c.restore()
  }
  return {palette,portrait,loadout,coins,wallet,restoreWallet,progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
-  entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home'}
+  entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home',
+  step,gesture,release,picking:()=>!!focus,inHall:()=>page==='home'||!!focus,
+  travelling:()=>!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)}
 };

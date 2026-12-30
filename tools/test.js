@@ -563,7 +563,7 @@ test('3D ringside meshes, animated joints and seating',()=>{
   assert(n>0&&n<65536&&m>0&&m%3===0);
   const joints=new Set();
   for(let i=0;i<n;i++,pos+=20)joints.add(b[pos+18]);
-  for(const j of k===2?[7]:[0,1,2,3,4,5,8,9])assert(joints.has(j));
+  for(const j of k===2?[7]:[0,1,2,3,4,5,8,9,10,11])assert(joints.has(j));
   assert.equal(joints.has(6),k===1);
   for(let i=0;i<m;i++,pos+=2)assert(b.readUInt16LE(pos)<n);
  }

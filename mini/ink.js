@@ -23,7 +23,15 @@ const paper=`
 const surface=paper+`
  // Work in display colours for the hand-picked pigments. Cool ambient
  // from the lake, a broad key from the upper right and reflected wood.
- vec3 printLight(vec3 pigment,vec3 n,vec2 pt,float gloss,float metal,float fiber){
+ // Continuous grain on the moving display figures. Nearest-cell grain
+ // aliases under subpixel breathing, especially on unmultisampled canvases.
+ float pulp(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(fleck(i),fleck(i+vec2(1.,0.)),f.x),
+             mix(fleck(i+vec2(0.,1.)),fleck(i+1.),f.x),f.y)-.5;
+ }
+ vec3 printLight(vec3 pigment,vec3 n,vec2 pt,float gloss,float metal,float fiber,float figure){
   vec3 key=normalize(vec3(.86,.77,.48));
   float d=dot(n,key),high=smoothstep(-.32,.88,d);
   float v=clamp(n.z,0.,1.),rim=1.-v;
@@ -32,8 +40,8 @@ const surface=paper+`
   spec=soft*soft;spec*=spec;
   float back=max(0.,dot(n,vec3(-.885,.44,-.12)));
   float accent=back*back;accent*=accent;
-  float tooth=fleck(floor(pt*1.07))-.5;
-  float dry=fleck(floor(pt*.45))-.5;
+  float tooth=figure>0.?pulp(pt*.46):fleck(floor(pt*1.07))-.5;
+  float dry=figure>0.?pulp(pt*.19):fleck(floor(pt*.45))-.5;
   float turn=smoothstep(-.16,.01,d+.05*dry);
   vec3 shade=mix(vec3(.471,.383,.418),vec3(1.085,.998,.913),high*.82+turn*.18);
   shade+=vec3(.12,.093,.080)*max(0.,-n.y)+vec3(.081,.111,.183)*accent;
@@ -51,10 +59,15 @@ const surface=paper+`
    c+=vec3(1.,.71,.33)*(.29*accent+.19*g+.14*high*high)*metal;
    c+=vec3(.54,.29,.13)*rim*rim*metal;
   }
-  float h=cuts(pt)*(.39+.63*fiber)*(1.-.42*high);
+  // Cabinet already has carved hatching. Never overlay a second set of
+  // razor-thin strokes on the breathing leather or stem.
+  float h=figure>0.?0.:cuts(pt)*(.39+.63*fiber)*(1.-.42*high);
   c=mix(c,vec3(.077,.036,.059),h);
   // Just the grazing angles, not a flat unlit band.
   return mix(c,vec3(.064,.025,.047),.73*(1.-smoothstep(.035,.215,v)));
+ }
+ vec3 printLight(vec3 pigment,vec3 n,vec2 pt,float gloss,float metal,float fiber){
+  return printLight(pigment,n,pt,gloss,metal,fiber,0.);
  }
 `;
 

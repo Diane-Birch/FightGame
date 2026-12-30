@@ -519,7 +519,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
      col*=vec3(.95,.83,.72);
      gloss=.37;
     }
-    col=printLight(col,n,pt,gloss,metal?1.:0.,grain);
+    col=printLight(col,n,pt,gloss,metal?1.:0.,grain,press.z);
     if(press.y==5.){
      // Occlusion of the neutral portrait: overhanging cap, near glove
      // and waistband. Only the stem lies behind these contact planes.
@@ -548,19 +548,24 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  }`);
  const attr=['point','normal','finish','paint','joint'].map(s=>gl.getAttribLocation(shader,s));
  const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press'])loc[s]=gl.getUniformLocation(shader,s);
- function draw(call,W,order,focus=0,time=0,animate=true,omit=0){
-  const {name,t,x,y,w,h,dye,clip,opacity=1,style=0}=call;
+ function prepare(name,dye){
   if((name==='Foil'||name==='Curl')&&!catalog.has(name))read('Jubilee',assetBytes('Jubilee.bin'),catalog);
   const kit=dye?.style?dye:null;
   const entry=kit?dressed(kit,name==='Mitt',/^(Hero[23]|Jade1)$/.test(name)):catalog.get(name);
   if(!entry)throw Error('Missing sculpture: '+name);
   if(!entry.batches)build(entry,name);
+  return entry
+ }
+ function draw(call,W,order,focus=0,time=0,animate=true,omit=0){
+  const {name,t,x,y,w,h,dye,clip,opacity=1,style=0,track}=call;
+  const kit=dye?.style?dye:null,entry=prepare(name,dye);
+  const scale=track?track.s:1,tx=track?track.x:0,ty=track?track.y:0;
   const [u,v,sw,sh]=entry.frame,sx=w/sw,sy=h/sh;
   const [a,b,c,d,e,f]=t,dx=x-u*sx,dy=y-v*sy;
   gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform4f(loc.X,a*sx,c*sy,a*dx+c*dy+e,2/W);
-  gl.uniform4f(loc.Y,b*sx,d*sy,b*dx+d*dy+f,2/720);
+  gl.uniform4f(loc.X,a*sx*scale,c*sy*scale,(a*dx+c*dy+e)*scale+tx,2/W);
+  gl.uniform4f(loc.Y,b*sx*scale,d*sy*scale,(b*dx+d*dy+f)*scale+ty,2/720);
   // Give each separate camera its own depth interval; no per-icon clears.
   gl.uniform4f(loc.depth,order?.01-order*.012:.99,entry.far,(order?.0119:.98)/entry.depth,0);
   if(kit){
@@ -569,10 +574,10 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    gl.uniform4f(loc.capPaint,...(kit.cap||[0,0,0]),Math.max(0,kit.look-2));
    gl.uniform4f(loc.mittPaint,...(kit.glove||[0,0,0]),kit.hand);
   }else if(dye)gl.uniform4f(loc.dye,...dye);else gl.uniform4f(loc.dye,0,0,0,0);
-  if(clip)gl.uniform4f(loc.clip,clip[0],clip[1],clip[2],clip[3]);else gl.uniform4f(loc.clip,0,0,0,0);
+  if(clip)gl.uniform4f(loc.clip,clip[0]*scale+tx,clip[1]*scale+ty,clip[2]*scale,clip[3]*scale);else gl.uniform4f(loc.clip,0,0,0,0);
   const set=name==='Gym'?1:name==='Inn'?2:name==='Stage'?3:name==='Dali'?4:!kit&&name==='Hero0'?5:0;
-  gl.uniform4f(loc.press,a<0?-1:1,set,0,0);
-  gl.uniform4f(loc.style,clip?clip[4]:0,opacity,style,focus);
+  gl.uniform4f(loc.press,a<0?-1:1,set,name.startsWith('Hero')||name.startsWith('Jade')?1:0,0);
+  gl.uniform4f(loc.style,clip?clip[4]*scale:0,opacity*(track?track.a:1),style,focus);
   const breathe=call.breathe&&animate;
   gl.uniform4f(loc.wind,call.right?time+.87:time,animate?1:0,breathe?v+sh-34:0,breathe?.011*Math.sin(time*2.6+(call.right?2:0)):0);
   for(const slot of attr)gl.enableVertexAttribArray(slot);
@@ -592,6 +597,6 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   gl.depthMask(true);
   for(const slot of attr)gl.disableVertexAttribArray(slot)
  }
- return {pantry,portrait,fitting,draw}
+ return {pantry,portrait,fitting,prepare,draw}
 };
 module.exports.finery=finery;

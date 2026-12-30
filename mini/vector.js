@@ -71,15 +71,15 @@ module.exports=function vector(gl,program,raw){
   }
   return {addColorStop(t,c){stops.push([t,color(c)])},stops,at,weight,radial,x,y,r0,r1:u}
  }
- let p,xy,rgba,view,studio,W,time,animate,order,epoch=0;
+ let p,xy,rgba,view,opacity,studio,W,time,animate,order,epoch=0;
  function reset(art){
   studio=art;epoch++;
   // Stipple only solid enamel and type. Glass, fades and additive effects
   // retain the alpha of the original control. No extra layers or samplers.
-  p=program(`attribute vec2 pos;attribute vec4 ink;uniform vec2 view;
+  p=program(`attribute vec2 pos;attribute vec4 ink;uniform vec4 view;
    varying vec4 col;varying vec2 sheet;
-   void main(){gl_Position=vec4(pos*view+vec2(-1.,1.),0.,1.);col=ink;sheet=pos;}`,
-   `varying vec4 col;varying vec2 sheet;
+   void main(){gl_Position=vec4(pos*view.xy+view.zw,0.,1.);col=ink;sheet=pos;}`,
+   `varying vec4 col;varying vec2 sheet;uniform float opacity;
     ${require('./ink.js').paper}
     void main(){
      vec3 c=col.rgb;
@@ -91,19 +91,19 @@ module.exports=function vector(gl,program,raw){
       c+=vec3(.037*dotInk+.032*fibre);
       c-=tooth*(.14+.15*value)*vec3(1.,.82,.64);
      }
-     gl_FragColor=vec4(c,col.a);
+     gl_FragColor=vec4(c,col.a*opacity);
     }`);
-  xy=gl.getAttribLocation(p,'pos');rgba=gl.getAttribLocation(p,'ink');view=gl.getUniformLocation(p,'view')
+  xy=gl.getAttribLocation(p,'pos');rgba=gl.getAttribLocation(p,'ink');view=gl.getUniformLocation(p,'view');opacity=gl.getUniformLocation(p,'opacity')
  }
  function frame(width,t,move){W=width;time=t;animate=move;order=0}
  function layer(){
   let vb,ib,version=-1,dirty=true;
   let verts=new Float32Array(3072),cols=new Uint32Array(verts.buffer),index=new Uint16Array(3072);
-  let count=0,n=0,start=0,page=0,commands=[];
+  let count=0,n=0,start=0,page=0,commands=[],track=null;
   let points=[],closed=false,clip=null,bounds=null,arc=null,t=identity;
   const saves=[];
   function flush(){
-   if(count>start)commands.push({start,count:count-start,page});
+   if(count>start)commands.push({start,count:count-start,page,track});
    start=count
   }
   function reserve(v,i){
@@ -275,8 +275,11 @@ module.exports=function vector(gl,program,raw){
    globalAlpha:1,lineWidth:1,fillStyle:'#000000',strokeStyle:'#000000',
    clearRect(){
     n=count=start=page=0;commands.length=saves.length=0;
-    t=identity;clip=null;dirty=true;ctx.globalAlpha=1
+    t=identity;clip=track=null;dirty=true;ctx.globalAlpha=1
    },
+   // Retain a single transform for a whole panel (type, frame and 3D
+   // inserts). Travel and fades never rebuild its glyphs or vertex buffers.
+   track(next){if(next!==track){flush();track=next}},
    save(){saves.push([t,clip,ctx.fillStyle,ctx.strokeStyle,ctx.lineWidth,ctx.globalAlpha])},
    restore(){if(saves.length)[t,clip,ctx.fillStyle,ctx.strokeStyle,ctx.lineWidth,ctx.globalAlpha]=saves.pop()},
    translate(x,y){transform(1,0,0,1,x,y)},scale(x,y){transform(x,0,0,y,0,0)},
@@ -304,7 +307,7 @@ module.exports=function vector(gl,program,raw){
     clip=[x*a+y*c+e,x*b+y*d+f,Math.abs(w*a),Math.abs(h*d),r*min(Math.abs(a),Math.abs(d))]
    },
    model(name,x,y,w,h,dye=null,style=0,breathe=false,right=false){
-    flush();commands.push({name,t,x,y,w,h,clip,dye,style,opacity:ctx.globalAlpha,breathe,right})
+    flush();commands.push({name,t,x,y,w,h,clip,dye,style,opacity:ctx.globalAlpha,breathe,right,track})
    },
    insert(layer){flush();commands.push({layer})}
   };
@@ -323,10 +326,14 @@ module.exports=function vector(gl,program,raw){
     dirty=false
    }
    for(const cmd of commands){
+    const g=cmd.track;
+    if(g&&g.a<=0)continue;
     if(cmd.name){studio.draw(cmd,W,order++,focus,time,animate,omit);continue}
     if(cmd.layer){cmd.layer.draw();continue}
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(p);gl.uniform2f(view,2/W,-1/360);
+    gl.useProgram(p);
+    if(g){gl.uniform4f(view,2*g.s/W,-g.s/360,2*g.x/W-1,1-g.y/360);gl.uniform1f(opacity,g.a)}
+    else{gl.uniform4f(view,2/W,-1/360,-1,1);gl.uniform1f(opacity,1)}
     gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
     gl.enableVertexAttribArray(xy);gl.enableVertexAttribArray(rgba);
     gl.vertexAttribPointer(xy,2,gl.FLOAT,false,12,cmd.page*12);

@@ -1,5 +1,5 @@
 param([string]$Browser='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
- [string[]]$Cases=@('audio','arts','touch','keys','layout','timing','gestures','ttgestures','arena','victory','feast','online','ring','sculpt','ink','strike','wardrobe','daily','inbox','news','social'))
+ [string[]]$Cases=@('audio','arts','touch','keys','layout','timing','gestures','ttgestures','arena','victory','feast','online','ring','sculpt','ink','strike','wardrobe','daily','inbox','news','social','picker','webpicker','ttpicker'))
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 node tools/smoke.js
