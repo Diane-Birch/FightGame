@@ -162,7 +162,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    tap(311,66);
    assert.equal(taps.length,3);assert(taps.every(v=>v.t===0));
    assert.equal(buffers.length,count,'touch must not synthesize or allocate PCM');
-   advance();seen('最后一击动画');tap(40,368);advance();seen('训练场')
+   advance(37);seen('最后一击动画');tap(40,368);advance(37);seen('训练场')
   }
   if(host==='tt'){
    advance(30);
@@ -172,10 +172,11 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    assert.equal(menuUploads,cached,'tap should reuse the menu vertex buffers');
    seen('排位赛')
   }
-  const press=(x,y,label)=>{tap(x,y);advance();seen(label)};
-  const back=()=>press(69,56,'排位赛');
+  const press=(x,y,label,frames=1)=>{tap(x,y);advance(frames);seen(label)};
+  const route=(x,y,label)=>press(x,y,label,37);
+  const back=()=>route(69,56,'排位赛');
   if(mobileRank){
-   press(1030,270,'开始匹配');press(1008,633,'取消匹配');
+   route(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();
    const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
    if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1});assert.equal(rank.p,4)}
@@ -196,7 +197,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    seen('重新匹配');press(769,475,'排位赛');
    // A real finish (as seat 2) uses the living podium instead of the
    // compact forfeit screen. The plate updates, not the entire menu.
-   press(1030,270,'开始匹配');press(1008,633,'取消匹配');socket.open();
+   route(1030,270,'开始匹配');press(1008,633,'取消匹配');socket.open();
    socket.receive({type:'round',seat:1,skins:[1,0],scores:[1,1],round:3,seed:8,duration:60,...rules});
    advance();seen('左侧 · 牛肝菌    你是 2P');
    socket.receive({type:'go'});advance(3);
@@ -221,16 +222,16 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    !Array.from(labels).some(s=>s.startsWith('Lv.')),'home panels flew out');
   tap(416,643);advance(20);seen('翠旋破风拳');
   assert.equal(menuUploads,held,'camera and rail reuse the menu vertex buffers');
-  press(1073,443,'3500 金币解锁');
-  press(69,56,'选择出战角色');tap(416,643);advance(20);press(1073,443,'2000 金币解锁');
-  press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');tap(69,56);advance(56);seen('排位赛');
+  press(1073,443,'3500 金币');seen('解锁角色');
+  press(69,56,'选择出战角色');tap(416,643);advance(20);press(1073,443,'2000 金币',16);seen('解锁角色');
+  press(1050,435,'本机存储不可用，未扣款');press(69,56,'选择出战角色');tap(69,56);advance(56);seen('排位赛');
   seen('七日修行');seen('Lv.1 · 初出茅庐');
-  press(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
+  route(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
   press(1008,633,'取消匹配');press(1008,633,'开始匹配');
   back();
   if(host==='wx'){
-   press(1000,496,'创建房间');press(972,590,'输入好友房间号');
+   route(1000,496,'创建房间');press(972,590,'输入好友房间号');
    for(let i=1;i<=6;i++)press(480,308,'加入房间');
    if(mobileRank){
     press(640,623,'连 接 中');socket.open();
@@ -247,30 +248,31 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
     press(640,665,'房间号');assert.equal(share.query,'room=123456');
     press(106,57,'创建房间')
    }
-   press(106,57,'排位赛');
+   route(106,57,'排位赛');
    handlers.Show({query:{room:'123456'}});advance();seen('输入好友房间号');
-   press(480,536,'创建房间');press(106,57,'排位赛')
+   press(480,536,'创建房间');route(106,57,'排位赛')
   }else{
-  press(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
+  route(1000,496,'创建房间');press(915,512,'输入 6 位房号  ·  预览');
   for(let i=1;i<=6;i++)press(475,285,'加入');
   press(805,590,'准备');press(1000,630,'开始对战');press(1000,630,'好友对决');
   advance(20);seen('胜利');
-  press(145,664,'好友房');press(1000,496,'创建房间');press(915,395,'等待好友加入');
+  press(145,664,'好友房');route(1000,496,'创建房间');press(915,395,'等待好友加入');
   press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
   }
-  press(93,288,'去训练');press(640,630,'去训练');press(45,346,'排位赛');
-  press(100,652,'胜场榜');back();
-  press(311,66,'最后一击动画');
+  route(93,288,'去训练');press(640,630,'去训练');route(45,346,'排位赛');
+  route(100,652,'胜场榜');back();
+  route(311,66,'最后一击动画');
   if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
-  press(40,368,'训练场');
-  press(260,652,'赤焰原色');press(852,341,'穿戴皮肤');press(852,576,'已穿戴');
-  press(852,271,'苍岚原色');press(1033,341,'穿戴皮肤');press(852,576,'已穿戴');
-  press(672,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
-  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,467,'6000 金币购买并穿戴');press(852,584,'购买成功，已穿戴');
-  press(920,193,'原装拳套');seen('全角色通用');press(1032,467,'回气 +5%');press(852,584,'购买成功，已穿戴');
-  press(1032,193,'训练卷');back();
-  press(260,652,'穿戴中');press(852,193,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
-  press(95,66,'游戏设置');back();tap(311,66);advance();seen('最后一击动画');seen('战斗慢放');seen('按键布局');
+  route(40,368,'训练场');
+  route(260,652,'赤焰原色');press(830,643,'穿戴皮肤',20);press(1050,435,'已穿戴');
+  press(640,57,'苍岚原色');press(1020,643,'穿戴皮肤',20);press(1050,435,'已穿戴');
+  press(474,57,'苍山夜雪');seen('已穿戴');back();
+  route(430,653,'角色');press(209,287,'苍山夜雪');press(260,643,'6000 金币',20);seen('购买并穿戴');
+  press(1050,435,'购买成功，已穿戴');
+  press(209,374,'原装拳套');seen('全角色通用');press(450,643,'回气 +5%',20);press(1050,435,'购买成功，已穿戴');
+  press(209,461,'训练卷');back();
+  route(260,652,'穿戴中');press(209,330,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
+  route(95,66,'游戏设置');back();route(311,66,'最后一击动画');seen('战斗慢放');seen('按键布局');
   if(wxMode){
    const height=host==='wx'?720:bad?1200:1080;
    const verify=()=>{
@@ -286,7 +288,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   tap(870,180);advance();seen('跳过特写，普通攻击击倒，奥义击飞');
   tap(870,336);advance();seen('震屏关闭时暂停慢放，保留你的选择');
   tap(870,336);advance();tap(870,180);advance();seen('决胜时播放特写，结算后可以回看');
-  tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
+  route(780,596,'训练场');route(1050,630,'自由训练')
  }
  if(baseline)tap(640,657);else tap(775,483);
  if(host==='wx'&&!baseline)assert(!taps.at(-1).source.stopped,'training reset clipped the menu tap');
@@ -343,10 +345,10 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  advance();seen('继续游戏');tap(751,490);advance();seen('训练场');
  assert(menuMusic.active,'lobby music resumes');
  if(host==='tt')assert.equal(screen.height,bad?1200:1080,'home restores HD');
- tap(1040,630);advance();seen('开始挑战');
+ tap(1040,630);advance(37);seen('开始挑战');
  tap(915,364);advance(85);seen('第 1 局');assert.equal(queue.length,1);
  tap(739,67);advance();seen('继续游戏');
- tap(751,490);advance();tap(1030,270);advance();tap(1008,633);advance();
+ tap(751,490);advance();tap(1030,270);advance(37);tap(1008,633);advance();
  seen('取消匹配');advance(599);seen('取消匹配');
  for(let i=0;i<310&&labels.has('取消匹配');i++)advance();
  seen('进阶人机  ·  第 1 局');advance(85);seen('羊肚菌   CPU');

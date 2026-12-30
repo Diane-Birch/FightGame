@@ -483,8 +483,10 @@ def export(name,verify=False):
             # A fixed orthographic shot has a constant line of sight even
             # under a planar flip, translation or swing. Keep all triangles
             # for tilted, translucent or heavily deforming pieces.
-            # Wearable sculptures turn through 360 degrees on a live rig.
-            front=(name!='Finery' and f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT,FOIL,CURL)
+            # Wardrobe pieces and the three lobby fighters turn through
+            # 360 degrees. Front-only export leaves holes mid-somersault.
+            front=(name!='Finery' and g['key'] not in ('Hero0','Hero1','Jade0')
+                   and f<128 and kind not in (SCARF,EYE,LASH,PETAL,PENNANT,FOIL,CURL)
                    and abs(mat[0][2])+abs(mat[1][2])<1e-6*mat[2][2]
                    and sealed(m))
             key=(m,front)

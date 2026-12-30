@@ -14,7 +14,8 @@ const douyin=typeof tt!=='undefined'&&typeof tt.createCanvas==='function';
 const platform=douyin?tt:typeof wx!=='undefined'?wx:null;
 const miniMode=!!(platform&&platform.createCanvas);
 const wechat=miniMode&&!douyin;
-let reportedMode,reportedSkin,menuInset=0,leftInset=0;
+let reportedMode,reportedSkin,reportedChoice,traceChoices=false,menuInset=0,leftInset=0;
+if(douyin)try{traceChoices=platform.getSystemInfoSync?.().platform==='devtools'}catch{}
 const androidView=!miniMode&&/Android/i.test(navigator.userAgent);
 const mobile=miniMode||androidView||/iPhone|iPad|iPod/i.test(navigator.userAgent)||
  navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches;
@@ -3531,7 +3532,7 @@ function arenaKeys(e){
   const num=k.match(/^(?:Digit|Numpad)([0-9])$/);
   if(num)action('num'+num[1]);
   if(k==='Backspace')action('erase');
-  if(k==='Escape')action('exit');
+  if(k==='Escape')menuAction('exit');
   if(k==='Tab')action('swap');
   if(k==='Enter'||k==='NumpadEnter')action(net.page==='keypad'?'join':'queue')
  }
@@ -3680,7 +3681,7 @@ let resultPlayers=null;
 function change(to){
  if(to==='play'||to==='intro'||to==='cinema')front.clearEffects();
  if(mode==='home'||mode==='result')first=true;
- const displayFigure=to==='home'||to==='result';
+ const displayFigure=to==='home'||to==='result'||to==='settings';
  if(mobile&&!miniMode&&showroom!==displayFigure){showroom=displayFigure;sizeScene()}
  if(miniMode&&to==='home'&&(quality.tier!==1||quality.hdStep)){
   quality.tier=1;quality.hdStep=quality.recovery=0;sizeScene()
@@ -3741,6 +3742,25 @@ function start(training=false,again=false,substitute=again&&bot){
 }
 function pause(){if(net)return;if(mode==='play'||mode==='intro'||mode==='cinema'||mode==='showcase'){pausedFrom=mode;pausedAt=timeIn;change('pause')}}
 let cookbook=false;
+// Only physical navigation flies the lobby out. Room events, restores
+// and scripted redirects must still be able to switch immediately.
+function menuAction(id){
+ if(front.crossing())return;
+ const opening=mode==='home'&&front.atHome()&&
+  (id==='settings'||id.startsWith('ui:')&&id!=='ui:swap');
+ const closing=mode==='home'&&front.rootPanel()&&(id==='ui:back'||id==='ui:pick')||
+  mode==='settings'&&front.atHome()&&id==='back'||
+  mode==='lobby'&&net?.page==='menu'&&(id==='exit'||id==='pause');
+ if(opening||closing){
+  const destination=opening?(id==='settings'?id:wechat&&id==='ui:friends'?'lobby':id.slice(3)):
+   mode==='home'?front.current():mode;
+  const back=destination==='settings'?'back':destination==='lobby'?'exit':'ui:back';
+  if(front.travel(destination,opening,()=>action(id),()=>action(opening?back:id))){
+   dirty=true;return
+  }
+ }
+ action(id)
+}
 function action(id){
  dirty=true;
  if(id==='waitHuman'&&match?.fill&&net?.page==='queue'){sendNet({type:'waitHuman'});return}
@@ -3871,7 +3891,7 @@ function pill(id,x,y,w,h,txt,style='dark',size=23){
 function panel(title,w,h){
  const close=mode==='pause'?'pause':net?(net.quit||net.page==='keypad'?'exit':null):'back';
  if(close)dialog={w,h,close};
- rect(c,0,0,W,H,'#160e1ed1');
+ if(mode!=='settings')rect(c,0,0,W,H,'#160e1ed1');
  const t=360-h/2;
  relief.frame(C-w/2,t,w,h,41,grad(t,h,'#143e4a','#0b2532','#061327'),gold,8);
  for(const s of [-1,1]){
@@ -5209,9 +5229,12 @@ function overlay(dt){
   }:null,menuInset,match,leftInset);
   return
  }
+ if(mode==='settings'){
+  c.model('Gym',0,0,W,H);rect(c,0,0,W,H,'rgba(4,15,33,.45)');
+  c.track(front.sheet());settingsPanel();c.track(null);return
+ }
  ambient();
- if(mode==='lobby'){arenaMenu();return}
- if(mode==='settings'){settingsPanel();return}
+ if(mode==='lobby'){c.track(front.sheet());arenaMenu();c.track(null);return}
  if(mode==='help'){if(cookbook)menuBook();else help();return}
  if(mode==='showcase'){
   effects();
@@ -5258,6 +5281,10 @@ function pointer(id,x,y,kind){
  if(portrait||hidden||graphicsLost)return;
  if(kind!==0)dirty=true;
  const X=(x-fit[0])/fit[2],Y=(y-fit[1])/fit[2];
+ if(front.crossing()){
+  if(kind<0)delete fingers[id];
+  return
+ }
  if(mode==='home'&&front.picking()){
   // Retain the underlying lobby hit list, but never deliver input through
   // the moving panels. The rail exclusively owns touches until it closes.
@@ -5265,7 +5292,7 @@ function pointer(id,x,y,kind){
   const command=front.gesture(id,X,Y,kind);
   if(command){
    const hit='ui:'+command;
-   audioOn();uiSound(hit);front.flash(X,Y,false);action(hit)
+   audioOn();uiSound(hit);front.flash(X,Y,false);menuAction(hit)
   }
   dirty=true;return
  }
@@ -5307,10 +5334,10 @@ function pointer(id,x,y,kind){
    const hit=b?.id||(outside?dialog.close:mode==='home'&&front.dismiss(X,Y)?'ui:back':null);
    const immediate=wechat&&hit!=='audio'&&mode!=='pause';
    if(immediate)uiSound(hit);
-   front.flash(X,Y,!hit);
+   if(hit!=='ui:swap'||!front.atHome())front.flash(X,Y,!hit);
    if(hit){
     const before=mode,page=front.current();
-    fingers[id]=hit;action(hit);
+    fingers[id]=hit;menuAction(hit);
     if(douyin&&(before!==mode||page!==front.current()||before==='settings'))
      lastMenuTap={ms,x:X,y:Y}
    }
@@ -5401,11 +5428,15 @@ if(miniMode){
   if(portrait||hidden||graphicsLost)return;
   const map={Space:'start',Enter:'start',Tab:'swap',KeyT:'train',KeyG:'practice',KeyJ:'jab',KeyK:'heavy',KeyL:'dash',KeyI:'super',KeyP:'pause',Escape:'pause',KeyM:'audio',KeyH:'help',KeyR:'restart'};
   const k=e.code;
+  if(front.crossing()){
+   if(k==='Escape'&&!e.repeat)front.reverse();
+   e.preventDefault();return
+  }
   if(arenaKeys(e))return;
   const picking=front.picking();
-  if(mode==='home'&&!front.atHome()&&!e.repeat&&front.key(/^Digit|^Numpad/.test(k)?e.key:k)){
+  if(mode==='home'&&!front.atHome()&&!e.repeat&&front.key(/^Digit|^Numpad/.test(k)?e.key:k,id=>menuAction('ui:'+id))){
    audioOn();uiSound(k==='Escape'?'back':front.current()==='search'?'ui:search':'key');
-   if(!picking||!front.inHall())buttons=[];
+   if(!front.crossing()&&!picking)buttons=[];
    e.preventDefault();dirty=true;return
   }
   if(mode==='layout'){
@@ -5422,7 +5453,7 @@ if(miniMode){
    return
   }
   if(mode==='settings'){
-   if(['Escape','Enter','Space'].includes(k))action('back');
+   if(['Escape','Enter','Space'].includes(k))menuAction('back');
    else if(k==='KeyM')action('audio');
    return
   }
@@ -5445,7 +5476,7 @@ function moveAxis(){
 }
 function update(dt){
  if(portrait||hidden||graphicsLost)return;
- if(mode==='home'&&front.step(dt))dirty=true;
+ if((mode==='home'||front.crossing())&&front.step(dt))dirty=true;
  if(mode==='result'){if(!reduced)timeIn+=dt;return}
  if(mode==='pause'||mode==='settings'||mode==='help'||mode==='layout')return;
  now+=dt;timeIn+=dt;kick=max(0,kick-dt*4.6);
@@ -5537,13 +5568,20 @@ function paint(dt){
   }
   // Build the other two cabinets on separate idle frames, not on the
   // first swipe. All three portraits reuse the corresponding actor GPU data.
-  if(mode==='home'&&front.inHall()&&!refresh&&warmSlot<hero.length-1&&timeIn>.08+.1*warmSlot){
+  if(mode==='home'&&!refresh)front.warm(studio);
+  if(mode==='home'&&front.inHall()&&!front.crossing()&&!refresh&&warmSlot<hero.length-1&&timeIn>.08+.1*warmSlot){
    const role=(pref.skin+(++warmSlot))%hero.length;
    studio.prepare(role===2?'Jade0':'Hero'+role,front.portrait(role))
   }
   first=false;return
  }
  refreshMenu=true;
+ // Settings shares the lobby camera. Do not boot a combat arena (or
+ // resize the mobile drawing buffer) behind a full-height options sheet.
+ if(mode==='settings'){
+  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  overlay(dt);front.effects(dt);ui.draw();first=false;return
+ }
  setCamera(dt);
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
@@ -5557,11 +5595,15 @@ function paint(dt){
 }
 if(!miniMode)window.hotpotBack=()=>{
  if(portrait||graphicsLost)return true;
+ if(front.crossing()){front.reverse();return true}
  if(mode==='layout'){leaveEditor(false);return true}
- if(mode==='settings'){action('back');return true}
- if(mode==='home'){dirty=true;if(!front.picking())buttons=[];return front.back()}
+ if(mode==='settings'){menuAction('back');return true}
+ if(mode==='home'){
+  if(front.atHome())return false;
+  menuAction('ui:back');return true
+ }
  if(mode==='help'){action('back');return true}
- if(net){action('exit');return true}
+ if(net){menuAction('exit');return true}
  if(mode==='pause'&&lockedFinish())action('pause');
  else if(mode==='pause'||mode==='result')home();else pause();
  return true
@@ -5570,10 +5612,13 @@ let menuDue=0;
 function frame(ms){
  const view=mode==='home'?front.current():mode;
  if(mode==='home'&&front.rollover()){buttons=[];dirty=true}
- if(douyin&&(view!==reportedMode||reportedSkin!==pref.skin)){
-  reportedMode=view;reportedSkin=pref.skin;
+ // In the Douyin simulator distinguish preview changes from a saved
+ // fighter change. Never log pointer samples or request device data per frame.
+ const choice=traceChoices&&mode==='home'?front.previewKey():'';
+ if(douyin&&(view!==reportedMode||reportedSkin!==pref.skin||reportedChoice!==choice)){
+  reportedMode=view;reportedSkin=pref.skin;reportedChoice=choice;
   console.log('[Hotpot] mode='+view+' training='+!!(duel&&duel.training)+' audio='+!!context+
-   ' hd='+hd+' screen='+screen.width+'x'+screen.height+' art=mesh skin='+reportedSkin);
+   ' hd='+hd+' screen='+screen.width+'x'+screen.height+' art=mesh skin='+reportedSkin+(choice?' preview='+choice:''));
  }
  if(!hidden&&!graphicsLost){
   warmSound();
@@ -5584,7 +5629,7 @@ function frame(ms){
   const still=mode==='pause'||mode==='settings'||mode==='result'||mode==='help'||portrait;
   // Keep the event loop responsive, but do not upload an identical HUD and
   // redraw every mesh on each high-refresh callback while the match is idle.
-  const travel=!portrait&&mode==='home'&&front.travelling();
+  const travel=!portrait&&(front.crossing()||mode==='home'&&front.travelling());
   const animated=!portrait&&(front.animating()||!reduced&&(mode==='home'||mode==='result'));
   if((!still&&mode!=='home')||dirty||first||travel||ms<lastPaint||(animated?ms+.5>=menuDue:ms-lastPaint>=200)){
    // Carry fractional refresh time forward instead of missing every other

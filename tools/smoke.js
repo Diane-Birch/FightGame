@@ -16,7 +16,7 @@ const on={},wx={
 `;
 const touch=`
  const emit=(kind,id,x,y)=>on[kind]({changedTouches:[{identifier:id,clientX:fit[0]+fit[2]*x,clientY:fit[1]+fit[2]*y}]});
- const tap=(x,y)=>{emit('down',91,x,y);emit('up',91,x,y);render(0)};
+ const tap=(x,y)=>{emit('down',91,x,y);emit('up',91,x,y);if(front.crossing())tick(.6);render(0)};
  render(0);check(front.current()==='welcome','new player invitation');
  tap(C-170,517);check(front.atHome(),'skip introduction');
  tap(W*.81,632);tap(W*.714+140,483);check(lessonRun.step===0,'replay guide');
@@ -151,7 +151,7 @@ const keys=`
 const arts=`
  const tap=(x,y)=>{
   pointer(81,fit[0]+x*fit[2],fit[1]+y*fit[2],1);
-  pointer(81,0,0,-1)
+  pointer(81,0,0,-1);if(front.crossing())tick(.6)
  };
  const key=code=>window.dispatchEvent(new KeyboardEvent('keydown',{code}));
  pref.audio=false;pref.skin=0;reduced=false;home();render(0);
@@ -225,7 +225,7 @@ const arts=`
 `;
 const layout=`
  const send=(x,y,kind,id=21)=>pointer(id,fit[0]+x*fit[2],fit[1]+y*fit[2],kind);
- const tap=(x,y)=>{send(x,y,1);send(x,y,-1);render(0)};
+ const tap=(x,y)=>{send(x,y,1);send(x,y,-1);if(front.crossing())tick(.6);render(0)};
  const drag=(x,y,u,v)=>{send(x,y,1);send(u,v,0);send(u,v,-1);render(0)};
  pref.audio=false;delete pref.pad;livePad=null;home();render(0);
  tap(311,66);tap(C-148,596);check(mode==='layout'&&currentPad().length===6,'open editor');
@@ -572,12 +572,12 @@ const timing=`
 `;
 const arena=`
  pref.audio=false;pref.finishCam=true;pref.slowMo=true;pref.reduce=false;reduced=false;
- const tap=(x,y)=>{pointer(65,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(65,0,0,-1);render(0)};
+ const tap=(x,y)=>{pointer(65,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(65,0,0,-1);if(front.crossing())tick(.6);render(0)};
  home();render(0);tap(311,66);check(mode==='settings','settings entry');
  tap(C+220,180);check(!loadSettings().finishCam&&pref.slowMo,'persisted finish only');
  tap(C,258);check(!pref.slowMo&&!pref.finishCam,'independent slow');
  tap(C,258);tap(C,336);check(reduced&&!pref.finishCam,'motion separate');
- tap(C,336);window.hotpotBack();check(mode==='home','Android back from settings');
+ tap(C,336);window.hotpotBack();tick(.6);check(mode==='home','Android back from settings');
  let n=0;
  for(const skin of [0,1,2])for(const who of [0,1])for(let j=0;j<12;j++)for(const attack of ['jab','heavy','super']){
   pref.skin=skin;start();change('play');duel.cpu=false;
@@ -670,7 +670,7 @@ const victory=`
 const feast=`
  pref.audio=false;pref.finishCam=true;pref.slowMo=false;reduced=false;
  function dinnerTap(x,y){
-  pointer(73,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(73,0,0,-1);render(0)
+  pointer(73,fit[0]+x*fit[2],fit[1]+y*fit[2],1);pointer(73,0,0,-1);if(front.crossing())tick(.6);render(0)
  }
  for(let i=0;i<7;i++){
   pref.skin=i%2;home();render(0);dinnerTap(W*.81,632);dinnerTap(W*.714-75,586);
@@ -901,9 +901,10 @@ const wardrobe=`
   const frame=[];
   gl.uniform4f=function(loc,...v){if(frame.length<2)frame.push(v);return uniform4f.call(gl,loc,...v)};
   try{drawKit(call,...args)}finally{gl.uniform4f=uniform4f}
-  // Compare scale only: thumbnails occupy different cells. Y baseline is
-  // anchored to the same boot position in the large dressing-room preview.
-  const signature=[frame[0][0],frame[1][1],call.h>100?frame[1][2]:0].join();
+  // Remove the rail's intentional focus magnification. Compare the actual
+  // camera scale and the large preview's planted boot position.
+  const zoom=call.track?.s||1;
+  const signature=[frame[0][0]/zoom,frame[1][1]/zoom,call.h>100?frame[1][2]:0].map(v=>v.toFixed(6)).join();
   if(frames.has(key))check(signature===frames.get(key),'skin changed body size or footing '+key);
   frames.set(key,signature)
  };
@@ -933,6 +934,7 @@ const wardrobe=`
 `;
 const sculpt='('+require('./sculptqa.js').toString()+')();';
 const picker='('+require('./pickerqa.js').toString()+')();';
+const hall='('+require('./hallqa.js').toString()+')();';
 const inkQA='('+require('./inkqa.js').toString()+')();';
 const strike='('+require('./strikeqa.js').toString()+')();';
 const daily=`
@@ -973,7 +975,7 @@ const social=`
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({growth,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker})){
+for(let [name,s] of Object.entries({growth,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker,hall,webhall:hall,tthall:hall})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -981,7 +983,7 @@ for(let [name,s] of Object.entries({growth,titles,academy,foyer,daily,inbox,news
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const input=['ttgestures','ttpicker'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker'].includes(name)?shim:'';
+ const input=['ttgestures','ttpicker','tthall'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker','hall'].includes(name)?shim:'';
  const fixture=html.replace('const module={exports:{}};',reset+'window.repeatVisit='+(name!=='touch')+';'+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');

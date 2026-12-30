@@ -159,11 +159,12 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   collect(j.scenes[0].nodes[0],0,0,0);
   rigs[role]={slots,body,cache:new Map(),combinations:new Map()}
  }
- function dressed(kit,mitt,victory){
+ function dressed(kit,mitt,victory,warming=false){
   const {role,look,hand}=kit,{slots,body,cache,combinations}=rigs[role];
   const combo=(mitt?200:victory?100:0)+(look>=3?look*10:0)+hand;
   if(combinations.has(combo))return combinations.get(combo);
   const pieces=[];
+  let ready=true;
   const group=(key,load)=>{
    const id=(mitt?'m':victory?'v':'b')+key;
    if(!cache.has(id)){
@@ -186,9 +187,14 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
      const motion=id.startsWith('Lid')?2:id.startsWith('Scarf')?1:0;
      return {mesh,finish,m,motion,px:m[3],py:m[7]}
     })};
-    build(asset);cache.set(id,asset)
+    cache.set(id,asset)
    }
-   pieces.push(cache.get(id))
+   const piece=cache.get(id);
+   if(!piece.batches){
+    if(warming){if(!advance(piece,''))ready=false}
+    else build(piece)
+   }
+   pieces.push(piece)
   };
   group('body',()=>mitt?body.filter(p=>p.id==='GloveL Matte'):body);
   if(!mitt&&look>=3)group('cap'+look,()=>[
@@ -196,6 +202,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    {mesh:ornament(role,look,0,true),id:'Torso',finish:17}
   ]);
   if(hand)group('hand'+hand,()=>(mitt?['GloveL']:['GloveL','GloveR']).map(id=>({mesh:ornament(role,0,hand),id,finish:18})));
+  if(!ready)return null;
   // Fixed per fighter, anchored at the boots. Tallest projected tips sit
   // at y=21, -22 and -11 respectively, before the idle animation.
   const size=mitt?320:[320,348,338][role];
@@ -218,10 +225,27 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   if(!parts.length)throw Error('Missing camera for '+name);
   catalog.set(name,{frame:[0,0,196,196],load:()=>parts})
  }
+ // A new set has tens of thousands of vertices. Expand a small part on
+ // each outgoing frame; a cold draw can finish exactly the same job.
+ // Suspended jobs must not share the ink pen's mutable staging arrays.
+ function warmSet(name,kit){
+  return kit?!!dressed(kit,name==='Mitt',false,true):advance(catalog.get(name),name)
+ }
+ function advance(asset,name){
+  if(asset.batches)return true;
+  if(!asset.pending)asset.pending=bake(asset,name,{});
+  if(!asset.pending.next().done)return false;
+  asset.pending=null;return true
+ }
  function build(asset,name=''){
+  const job=asset.pending||bake(asset,name,scratch);
+  while(!job.next().done){}
+  asset.pending=null
+ }
+ function* bake(asset,name,pool){
   const batches=[];
   const frame=name==='Dali'?asset.frame:null;
-  const pen=ink.pen(buffer,gl,/^(Gym|Dali|Inn|Stage)$/.test(name),/^(Medal|Seal)/.test(name),scratch,frame);
+  const pen=ink.pen(buffer,gl,/^(Gym|Dali|Inn|Stage)$/.test(name),/^(Medal|Seal)/.test(name),pool,frame);
   const bounds=[Infinity,-Infinity,null];
   const parts=asset.load();
   // Nearest opaque surfaces first for early depth rejection. Blend the
@@ -234,6 +258,8 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    part.order=part.finish&128?z:-z
   }
   parts.sort((a,b)=>(a.finish>>7)-(b.finish>>7)||a.order-b.order);
+  const limit=name==='Dali'?16000:name?9250:5300;
+  let slice=0;
   for(let j=0;j<parts.length;){
    const start=j,alpha=parts[j].finish>=128;
    let nv=0,ni=0;
@@ -250,9 +276,10 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
     // The foil has dark bevels on both sides; a fixed screen-space hull
     // would turn inside out when the reverse of a curl faces the camera.
     if(!parts[k].motion||parts[k].motion<19)pen.trace(parts[k],pos,ix,base,io-mesh.count);
-    base+=mesh.vertices
+    base+=mesh.vertices;slice+=mesh.vertices;
+    if(slice>=limit){slice=0;yield}
    }
-   const span=frame?ink.horizon(bytes,ix,alpha,false,frame,scratch):{count:ni};
+   const span=frame?ink.horizon(bytes,ix,alpha,false,frame,pool):{count:ni};
    if(span.count)batches.push({...span,vb:buffer(bytes),ib:buffer(ix.subarray(0,span.count),gl.ELEMENT_ARRAY_BUFFER),alpha})
   }
   const strokes=pen.finish();
@@ -268,7 +295,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
  attribute vec4 paint;
  attribute float finish;
  attribute vec4 joint;
- uniform vec4 wind;
+ uniform vec4 wind,vault,pivot;
  uniform vec4 X,Y,depth,dye,style,capPaint,mittPaint;
  varying vec4 tint;
  varying vec3 N,coord;
@@ -397,6 +424,22 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
    if(abs(spin)>.00001)v.xy+=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*d-d;
   }
   if(wind.z>0.)v.y+=(v.y-wind.z)*wind.w;
+  // The wardrobe and the original cabinet use different camera units.
+  // Rotate their actual relief, including the ink hull and the scarf, in
+  // camera space. Keep the rest-position coordinates for the hatching.
+  if(pivot.w!=0.){
+   vec3 r=v-vec3(pivot.xy,0.);
+   float knee=smoothstep(.06,.45,r.y/pivot.z);
+   r.x*=1.-.13*vault.z;
+   r.y*=1.-(.10+.24*knee)*vault.z;
+   r.z+=knee*pivot.z*.095*vault.z;
+   vec3 axis=vec3(-.8,0.,.6*pivot.w);
+   float c=vault.x,s=vault.y;
+   r=c*r+s*cross(axis,r)+(1.-c)*dot(axis,r)*axis;
+   facing=c*facing+s*cross(axis,facing)+(1.-c)*dot(axis,facing)*axis;
+   r.y+=vault.w*(.5*pivot.z-r.y);
+   v=r+vec3(pivot.xy,0.);
+  }
   vec3 q=vec3(v.xy,1.);
   pixel=vec2(dot(q,X.xyz),dot(q,Y.xyz));
   coord=point;
@@ -547,7 +590,7 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   gl_FragColor=vec4(col*(1.-style.w*.45),opacity);
  }`);
  const attr=['point','normal','finish','paint','joint'].map(s=>gl.getAttribLocation(shader,s));
- const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press'])loc[s]=gl.getUniformLocation(shader,s);
+ const loc={};for(const s of ['X','Y','depth','dye','clip','style','wind','capPaint','mittPaint','press','pivot','vault'])loc[s]=gl.getUniformLocation(shader,s);
  function prepare(name,dye){
   if((name==='Foil'||name==='Curl')&&!catalog.has(name))read('Jubilee',assetBytes('Jubilee.bin'),catalog);
   const kit=dye?.style?dye:null;
@@ -561,13 +604,19 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   const kit=dye?.style?dye:null,entry=prepare(name,dye);
   const scale=track?track.s:1,tx=track?track.x:0,ty=track?track.y:0;
   const [u,v,sw,sh]=entry.frame,sx=w/sw,sy=h/sh;
-  const [a,b,c,d,e,f]=t,dx=x-u*sx,dy=y-v*sy;
+  const jump=animate&&call.breathe&&track?.jump;
+  const [a,b,c,d,e,f]=t,dx=x-u*sx,dy=y-v*sy-(jump?jump.rise*h:0);
   gl.useProgram(shader);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniform4f(loc.X,a*sx*scale,c*sy*scale,(a*dx+c*dy+e)*scale+tx,2/W);
   gl.uniform4f(loc.Y,b*sx*scale,d*sy*scale,(b*dx+d*dy+f)*scale+ty,2/720);
   // Give each separate camera its own depth interval; no per-icon clears.
-  gl.uniform4f(loc.depth,order?.01-order*.012:.99,entry.far,(order?.0119:.98)/entry.depth,0);
+  // Leave room for the boots and cap to swing through the depth axis.
+  if(jump){
+   gl.uniform4f(loc.pivot,u+sw*.5,v+sh*.5,sh,a<0?-1:1);
+   gl.uniform4f(loc.vault,Math.cos(jump.turn),Math.sin(jump.turn),jump.tuck,jump.press)
+  }else gl.uniform4f(loc.pivot,0,0,1,0);
+  gl.uniform4f(loc.depth,order?.01-order*.012:.99,jump?-sh:entry.far,(order?.0119:.98)/(jump?2*sh:entry.depth),0);
   if(kit){
    const s=kit.style;
    gl.uniform4f(loc.dye,s[1]||0,s[2]||0,s[3]||0,kit.look?(kit.role?-1:1):0);
@@ -597,6 +646,6 @@ module.exports=function studio(gl,program,buffer,assetBytes,ornament,libraries=[
   gl.depthMask(true);
   for(const slot of attr)gl.disableVertexAttribArray(slot)
  }
- return {pantry,portrait,fitting,prepare,draw}
+ return {pantry,portrait,fitting,prepare,warmSet,draw}
 };
 module.exports.finery=finery;

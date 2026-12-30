@@ -135,7 +135,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  const phrases=['请多指教！','准备好了！','再来一局！'];
  let W,C,clock,enter=0,page='home',tab=0,item=0,code='',guest=false,ready=false,phrase=-1;
- let browse=pref.skin;
+ let browse=pref.skin,storeRole=pref.skin;
  const palette=(id,look=equipped[id])=>styles[id][look];
  const loadout=id=>equipped[id]*10+hand;
  function costumes(){return page==='shop'?tab===1:page==='dress'&&tab===0}
@@ -168,14 +168,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  }
  function go(next){
   if(page==='search'||next==='search')queue(next==='search');
-  outside=focus=null;
+  outside=focus=deck=null;
   viaDress=false;page=next;tab=item=0;phrase=-1;enter=0;
   notice='';
   if(next==='select'){
    item=pref.skin;
    if(from==='home')unfold(item)
   }
-  if(next==='shop'){viaSelect=false;item=owned(1)?2:1}
+  if(next==='shop'){viaSelect=false;item=pref.skin}
+  if(next==='titles')item=growth.title;
   if(next==='board'){scope=0;refreshBoard()}
   if(next==='daily'||next==='sign')rollover();
   if(next==='mail')readMail(letters()[0]);
@@ -183,15 +184,16 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(costumes())preview(pref.skin);
   if(next==='join')code='';
   if(next==='friends')guest=ready=false;
+  syncDeck()
  }
  function back(){
   if(focus){fold();return true}
   if(page==='shop'&&viaDress&&tab>0&&tab<3){
-   page='dress';tab--;viaDress=false;notice='';return true
+   page='dress';tab--;viaDress=false;notice='';syncDeck();return true
   }
   if(page==='shop'&&viaSelect){
-   const chosen=tab?pref.skin:item;go('select');item=chosen;
-   if(focus)unfold(chosen,true);
+   const chosen=tab?storeRole:item;go('select');item=chosen;
+   if(focus)unfold(chosen,true);else syncDeck();
    return true
   }
   const previous={titles:'profile',select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
@@ -209,7 +211,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    }
    case 'back':back();break;
    case 'swap':from=page;go('select');break;
-   case 'store':{const chosen=item;go('shop');viaSelect=true;item=chosen}break;
+   case 'store':storeRole=item;go('shop');viaSelect=true;item=storeRole;break;
    case 'buy':unlock();break;
    case 'pick':select(item);break;
    case 'scope':scope=+value;if(scope)friendsBoard?.show(tab);break;
@@ -218,14 +220,21 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'letter':readMail(+value);break;
    case 'gift':collect();break;
    case 'clean':clean(value==='all');break;
-   case 'browse':if(costumes())preview(+value);break;
+   case 'browse':if(costumes()||mitts())preview(+value);break;
    case 'equip':wear(false);break;
    case 'purchase':wear(true);break;
    case 'find':page='shop';tab++;notice='';viaSelect=false;viaDress=true;break;
    case 'role':from=page;go('select');item=+value;break;
    case 'level':pref.level=+value;save();break;
-   case 'tab':viaDress=false;tab=+value;notice='';item=page==='shop'&&!tab?(owned(1)?2:1):0;if(costumes()||mitts())preview(pref.skin);if(page==='board'&&scope)friendsBoard?.show(tab);break;
-   case 'item':notice='';if(focus)aim(+value);else item=+value;break;
+   case 'tab':{
+    const role=costumes()||mitts()?browse:page==='shop'&&!tab?item:pref.skin;
+    viaDress=false;tab=+value;notice='';
+    item=page==='shop'&&!tab?role:page==='dress'&&tab===2?pref.skin:0;
+    if(costumes()||mitts())preview(role);
+    if(page==='board'&&scope)friendsBoard?.show(tab);
+    break
+   }
+   case 'item':notice='';if(focus)aim(+value);else if(!deck||valid(+value,deck.count))item=+value;break;
    case 'key':code=value==='del'?code.slice(0,-1):(code+value).slice(0,6);break;
    case 'create':guest=ready=false;code='628316';go('room');break;
    case 'joinRoom':if(code.length===6){guest=true;ready=false;go('room')}break;
@@ -233,18 +242,23 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'chat':phrase=(phrase+1)%phrases.length;break;
    default:go(cmd)
   }
+  syncDeck(['tab','browse','find','store'].includes(cmd))
  }
- function key(k){
-  if(k==='Escape')return back();
+ function key(k,perform=handle){
+  if(k==='Escape'){perform('back');return true}
   if(page==='join'&&(/^[0-9]$/.test(k)||k==='Backspace')){
    handle('key/'+(k==='Backspace'?'del':k));return true
   }
   if(page==='home'||page==='training')return false;
-  if(page==='select'){
-   if(focus&&(focus.closing||focus.drag||focus.time<flight))return true;
-   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')handle('item/'+wrap(item+(k==='ArrowLeft'?-1:1)));
-   if(focus&&focus.slide)return true;
-   if(k==='Enter'||k==='Space')handle(owned(item)?'pick':'store');
+  if(focus||deck){
+   const f=focus||deck;
+   if(f.closing||f.drag||f.time<flight)return true;
+   if(k==='Tab'||k==='ArrowLeft'||k==='ArrowRight')aim(stop(f,item+(k==='ArrowLeft'?-1:1)));
+   if(f.slide||deck&&deck.since<.14)return true;
+   if(k==='Enter'||k==='Space'){
+    const id=confirmChoice();
+    if(id)perform(id)
+   }
    return true
   }
   if(k==='Tab'&&(page==='rank'||page==='room'))handle('swap');
@@ -271,6 +285,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
  }
  function effects(dt){
+  if(trip?.cut)wipe();
+  if(trip?.fitting)wardrobeTrail(trip.t);
   if(pref.reduce)sparks.length=0;
   for(let i=sparks.length-1;i>=0;i--){
    const f=sparks[i],t=f.age/(f.empty?.72:.38);
@@ -379,13 +395,14 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.model(index>=4?'Jade'+(index-4):'Hero'+index,-w/2,-h,w,h,dye,style,breathe,right);
   c.restore()
  }
- function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false,podium=null){
-  const kit=gear.appearance(i,look*10+glove);
+ function fighter(i,x,y,h,right=false,look=right?0:equipped[i],glove=right?0:hand,won=false,podium=null,shadow=null){
+  const kit=gear.appearance(i,look*10+glove),modelGroup=group;
   if(kit.aura||glove>=3){
    const tint=kit.aura||kit.light;
    shine(x,y-h*.49,h*.62,tint+'83');
-   if(!pref.reduce)animate(()=>{
-    if(kit.aura&&look===5){
+   if(kit.aura&&look===5&&!pref.reduce){
+    if(shadow)follow(shadow);
+    animate(()=>{
      c.save();c.translate(x,y-12);c.scale(1,.15);
      c.globalAlpha=.76;
      for(let n=0;n<3;n++){
@@ -393,7 +410,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
       c.strokeStyle=n===1?ivory:tint;c.lineWidth=h*.025;c.stroke()
      }
      c.restore()
-    }
+    });
+    if(shadow)follow(modelGroup)
+   }
+   if(!pref.reduce)animate(()=>{
     for(let j=0;j<(look===5?14:8);j++){
      const a=j*2.4+clock*.86,t=(j*.618+clock*.43)%1;
      const u=x+h*(.44+.05*Math.cos(a))*(j%2?-1:1),v=y-h*(.07+t*.85);
@@ -414,9 +434,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    shade.addColorStop(0,core);shade.addColorStop(.71,fade);shade.addColorStop(1,'#0b071400');
    c.fillStyle=shade;c.fillRect(-h,-h,h*2,h*2);c.restore()
   }
+  if(shadow)follow(shadow);
   pool(-.189,-.01,.62,.135,'#0e0919db','#0b091aa8');
   pool(0,-.022,.395,.136,'#0d0912ff','#100b1597');
   for(const dx of [-.175,.229])pool(dx,-.03,.162,.24,'#05040aff','#0d0814d7');
+  if(shadow)follow(modelGroup);
   // The vertex rig pins the boots, so the breathing chest, eyelids and
   // weighted scarf are drawn in a single camera without a cut at the shins.
   if(podium)c.insert({draw:()=>drawPodium(x,y,h,kit,podium.player,won,podium.draw,enter)});
@@ -496,13 +518,17 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.restore();touch(id,x,y,w,h+9)
  }
  function header(title,id='back'){
+  const saved=group;
+  if(group===gate.sheet)follow(gate.title);
   plate(69,56,78,78,grad(14,82,'#305065','#062335'));
   line([[86,56],[49,56],[64,41]],ivory,10);line([[49,56],[64,71]],ivory,10);
-  touch(id,70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length))
+  touch(id,70,56,100,96);stamp(224,54,title,Math.min(58,196/title.length));
+  follow(saved)
  }
  function background(name,shade=0){
   c.model(name,0,0,W,720);
   if(shade){c.fillStyle='rgba(4,15,33,'+shade+')';c.fillRect(0,0,W,720)}
+  if(!group)follow(gate.sheet)
  }
  function logo(){
   c.save();c.translate(C-12,84);c.rotate(-.047);
@@ -537,44 +563,67 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // A single clock drives the cabinet, its floor shadows and the retained
  // menu. Clocking backwards also lets Back interrupt a flight without a cut.
  const flight=.62,pitch=224;
- const wrap=i=>(i%hero.length+hero.length)%hero.length;
- const near=(i,p)=>i-p-hero.length*Math.round((i-p)/hero.length);
+ const valid=(i,n)=>Number.isInteger(i)&&i>=0&&i<n;
+ const stop=(f,i)=>f.count<3?Math.max(0,Math.min(f.count-1,i)):(i%f.count+f.count)%f.count;
+ const near=(i,p,n=hero.length)=>n<3?i-p:i-p-n*Math.round((i-p)/n);
  const ramp=(x,a,b)=>Math.min(1,Math.max(0,(x-a)/(b-a)));
  const smooth=t=>t*t*(3-2*t);
  const track=()=>({x:0,y:0,s:1,a:1});
  // Retain both ends of the shot, including the three alternatives for
  // the player's portrait and name. The first tap only changes uniforms.
- const hall={time:0,pos:pref.skin,closing:false,slide:null,drag:null,
-  gym:track(),shade:track(),title:track(),profile:track(),post:track(),cash:track(),
+ const hall={time:0,pos:pref.skin,count:hero.length,pitch,closing:false,slide:null,drag:null,
+  gym:track(),shade:track(),dim:track(),title:track(),profile:track(),post:track(),cash:track(),
   daily:track(),sign:track(),rank:track(),friends:track(),training:track(),nav:track(),name:track(),
-  header:track(),rail:track(),actors:hero.map(track),cards:hero.map(track),
+  header:track(),rail:track(),actors:hero.map(track),shadows:hero.map(track),cards:hero.map(track),
   borders:hero.map(track),stats:hero.map(track),avatars:hero.map(track),
   labels:hero.map(track),badges:hero.map(track),prices:hero.map(track)};
- let focus=null;
+ let focus=null,deck=null;
+ const slots=()=>Array.from({length:Math.max(styles[0].length,gloves.length,career.titles.length+1)},track);
+ const rack={time:flight,rail:track(),tabs:track(),casts:track(),title:track(),money:track(),message:track(),
+  tools:slots(),meta:track(),arrows:[track(),track()],
+  actors:slots(),shadows:slots(),cards:slots(),borders:slots(),stats:slots()};
+ const props=['挑战券','训练卷'];
+ function syncDeck(switching=false){
+  if(focus||!['shop','dress','select','titles'].includes(page)){deck=null;return}
+  const kind=costumes()?'skin':mitts()?'glove':page==='titles'?'title':
+   page==='dress'?'pose':page==='shop'&&tab===3?'prop':'role';
+  const n=kind==='skin'?styles[browse].length:kind==='glove'?gloves.length:
+   kind==='title'?career.titles.length+1:kind==='prop'?props.length:hero.length;
+  if(!valid(item,n))item=0;
+  deck=rack;
+  deck.kind=kind;deck.count=n;deck.pitch=n>3?190:pitch;deck.span=n>3?2:1;
+  deck.pos=item;deck.slide=deck.drag=null;
+  deck.since=switching&&!pref.reduce?0:.22;
+  deck.controls=null;deck.warm=0
+ }
  function unfold(i,open=false){
   enter=1;focus=hall;
   focus.time=open||pref.reduce?flight:0;focus.pos=i;
+  focus.stunt=!open&&!pref.reduce;
   focus.closing=false;focus.slide=focus.drag=null;
   if(focus.left!==undefined)pose()
  }
  function settle(){
-  hall.time=0;hall.pos=pref.skin;pose();
+  hall.time=0;hall.pos=pref.skin;hall.stunt=false;pose();
   go('home');enter=1
  }
  function aim(i){
-  const f=focus;
-  const d=near(i,f.pos);
+  const f=focus||deck;
+  if(!valid(i,f.count))return;
+  const d=near(i,f.pos,f.count);
+  if(deck&&i!==item)notice='';
   item=i;
   if(pref.reduce||Math.abs(d)<.002){
    f.pos=i;f.slide=null;
-   if(f.left!==undefined)pose();
+   if(f.left!==undefined)arrange();
    return
   }
   f.slide={start:f.pos,d,age:0,duration:.11+.15*Math.min(1,Math.abs(d))}
  }
  function release(){
-  if(!focus?.drag)return;
-  focus.drag=null;aim(item)
+  const f=focus||deck;
+  if(!f?.drag)return;
+  f.drag=null;aim(item)
  }
  function fold(){
   const f=focus;
@@ -589,8 +638,190 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const u=ramp(t,delay,.23+delay),v=u*u*(1.7-.7*u);
   place(g,x*v,y*v,1-smooth(ramp(u,.63,1)))
  }
+ // The two halves meet with every lobby button outside the viewport.
+ // Keep the old hit list alive until the seam, then commit exactly once.
+ const seam=.30,journey=.57,gate={sheet:track(),title:track()};
+ let trip=null;
+ const roots=['board','daily','mail','news','sign','profile','rank','friends','training','dress','shop'];
+ const rootPanel=()=>roots.includes(page)&&!(page==='shop'&&(viaSelect||viaDress));
+ function travel(name,opening,show,hide){
+  if(pref.reduce||trip||!W)return false;
+  const fitting=name==='shop'||name==='dress';
+  const cut=['rank','friends','lobby'].includes(name);
+  let x=-342,y=544,h=343;
+  if(fitting){x=C;y=546;h=432}
+  if(name==='training'){x=W*.28;y=568;h=435}
+  if(name==='friends'){x=W*.3;y=554;h=418}
+  if(name==='rank'){x=W*.286;y=467;h=376}
+  if(name==='profile'){x=C-294;y=552;h=337}
+  trip={name,opening,show,hide,warm:0,t:opening?0:journey,inside:!opening,
+   fitting,cut,x,y,h,dim:fitting?0:name==='training'?.22:.45};
+  enter=1;
+  return true
+ }
+ function reverse(){
+  if(trip)trip.opening=false
+ }
+ function warm(studio){
+  const q=trip;
+  if(q?.opening&&!q.inside){
+   const i=q.warm,role=pref.skin;
+   if(q.name==='rank'||q.name==='friends'||q.name==='lobby'){
+    studio.warmSet(q.name==='rank'?'Stage':q.name==='friends'?'Inn':'Dali')
+   }else if(q.name==='dress'&&i<4){
+    const code=i?(i+2)*10+hand:loadout(role);
+    if(studio.warmSet('body',gear.appearance(role,code)))q.warm++
+   }else if(q.name==='shop'&&i<hero.length){
+    const id=(role+i)%hero.length;
+    if(studio.warmSet('body',gear.appearance(id,loadout(id))))q.warm++
+   }
+  }else if(deck&&!deck.drag&&!deck.slide&&(costumes()||mitts())&&deck.warm<gloves.length+1){
+   // Preload the hidden sixth option and the adjacent glove category.
+   const i=deck.warm++;
+   if(!i)studio.prepare('Hero0',choice(stop(deck,item+3)).kit);
+   else studio.prepare('Mitt',gear.appearance(browse,10*equipped[browse]+i-1))
+  }
+ }
+ function stopTravel(){
+  place(gate.sheet,0,0);place(gate.title,0,0);trip=null
+ }
+ function reset(){
+  // A room invitation can arrive while an unrelated page is in flight.
+  // Never fire its delayed click after the external redirect.
+  if(trip&&!trip.delivering)stopTravel();
+  go('home')
+ }
+ function travelStep(dt){
+  const q=trip;
+  q.t=Math.max(0,Math.min(journey,q.t+(q.opening?dt:-dt)));
+  const inside=q.t>=seam;
+  if(inside!==q.inside){
+   q.inside=inside;
+   q.delivering=true;
+   try{if(inside)q.show();else q.hide()}finally{q.delivering=false}
+   enter=1
+  }
+  const v=(1-ramp(q.t,seam,journey))**3;
+  // Only the controls move on the far side. No camera pop for the
+  // fighter when entering the fitting room or practice veranda.
+  const k=1-.067*v;
+  place(gate.sheet,C*(1-k)+36*v,360*(1-k)+121*v,1-v,k);
+  place(gate.title,-174*v,-28*v,1-v);
+  if(!inside&&hall.left!==undefined)pose();
+  if(q.opening?q.t===journey:q.t===0)stopTravel()
+ }
+ // Cover only a change of sets (the inn, the ring, or the 3D arena).
+ // Both edges of the ink slash travel in the same direction.
+ function wipe(){
+  const t=trip.t;
+  if(t<=.173||t>=.427)return;
+  const a=(W+380)*smooth(ramp(t,.309,.427))-190;
+  const b=(W+380)*smooth(ramp(t,.173,.291))-190;
+  c.save();c.transform(1,0,-.21,1,76,0);
+  c.fillStyle=grad(0,720,'#071b2a','#143947','#110f1b');
+  c.fillRect(a,0,b-a,720);
+  // Tapered brush strokes keep moving even at the seam, where both
+  // gold edges are out of shot and the set changes behind the ink.
+  const span=b-a,run=(t-.173)/.254;
+  for(let i=0;i<18&&span>3;i++){
+   const y=24+i*39+(i*73%23),h=3+i*11%23;
+   const u=(i*.38197+run*(.91+(i%4)*.13))%1;
+   const x=a+(u*.74+.13)*span,r=Math.min(.27,u,1-u)*span*(.39+i%5*.105);
+   c.fillStyle=i%7===1?'#e6a34485':i%2?'#2aa1aa55':'#060d1a80';
+   c.beginPath();c.moveTo(x-r,y+8);c.lineTo(x+r,y-9);
+   c.lineTo(x+.57*r,y-5+Math.min(h,r*.058));c.closePath();c.fill()
+  }
+  if(span>440){
+   const s=smooth(ramp(span,440,W));
+   c.save();c.translate((a+b)*.5+(run-.5)*306,360);c.rotate(-.095);c.globalAlpha=.94*s;
+   c.beginPath();c.arc(0,0,143,0,Math.PI*2);c.fillStyle=grad(-143,286,'#145161','#092032','#100e1c');c.fill();
+   ring(0,0,143,'#060e1ca6',25);ring(0,0,143,'#48b9ae',7);ring(0,0,128,'#2d8084',3);
+   for(const dy of [9,0]){
+    const col=dy?ink:gold;
+    c.beginPath();c.arc(0,10+dy,86,Math.PI,2*Math.PI);
+    c.lineTo(-86,10+dy);c.closePath();c.strokeStyle=col;c.lineWidth=18;c.stroke();
+    line([[-26,10+dy],[-34,64+dy],[34,64+dy],[26,10+dy]],col,18)
+   }
+   star(92,-105,22,ivory,4,run*2);star(-119,71,10,gold,4,run*2);
+   c.restore()
+  }
+  for(const [edge,s] of [[a,-1],[b,1]]){
+   c.fillStyle=ink;c.fillRect(edge-10,0,20,720);
+   c.fillStyle=gold;c.fillRect(edge-4,0,8,720);
+   c.fillStyle='#f95f23';c.fillRect(edge+19*s,0,5,720);
+   for(let i=0;i<8;i++){
+    const z=edge-s*(23+i%3*15),y=i*99;
+    line([[z,y],[z,y+53]],i%2?'#207277':'#34757c',4)
+   }
+  }
+  c.restore()
+ }
+ function wardrobeTrail(t){
+  const u=ramp(t,.134,.53);
+  if(u<=0||u>=1)return;
+  const a=Math.sin(Math.PI*u),spin=u*2.7,x=C-.09*W*(1-smooth(ramp(t,.134,seam)));
+  c.save();c.translate(x,0);
+  c.globalAlpha=.79*a;
+  shine(0,291,285,'#ffd75b4a');
+  for(let i=0;i<12;i++){
+   const p=(u*1.4+i*.382)%1;
+   const dx=(114+93*Math.sin(i*6.16+spin))*(i&1?1:-1);
+   const y=24+501*(1-p),size=13*Math.sin(Math.PI*p);
+   line([[dx,y],[dx+(i&1?-4:4),y+size*4.8]],i%3?gold:ivory,1.7*a);
+   star(dx,y,size,i%3?ivory:gold,4,i+spin)
+  }
+  c.translate(0,526);c.scale(1,.18);
+  for(const dir of [-1,1]){
+   c.rotate(Math.PI);
+   c.beginPath();c.arc(0,0,165+41*a,spin*2,spin*2+2.08*a);
+   c.lineWidth=10;c.strokeStyle=dir>0?ivory:gold;c.stroke()
+  }
+  c.restore()
+ }
+ // Anticipation, a tucked front somersault and a short heel rebound.
+ // The shadow stays on the veranda; only the live mesh leaves the floor.
+ const jump={};
+ function somersault(t){
+  const take=smooth(ramp(t,0,.077)),air=ramp(t,.077,.498);
+  const crouch=take*(1-smooth(ramp(t,.077,.132)));
+  const land=Math.sin(Math.PI*ramp(t,.487,.567)),bounce=Math.sin(Math.PI*ramp(t,.567,flight));
+  jump.tuck=Math.sin(Math.PI*air);
+  jump.turn=2*Math.PI*air-.48*Math.sin(2*Math.PI*air)-.14*crouch+.089*land;
+  jump.rise=.226*4*air*(1-air)*(1-.27*air);
+  jump.press=.112*crouch+.105*land-.024*bounce;
+  return jump
+ }
+ function landing(){
+  if(!focus?.stunt||pref.reduce)return;
+  const t=focus.time,g=focus.actors[pref.skin],x=g.x+C*g.s,y=g.y+550*g.s;
+  const a=ramp(t,.122,.49);
+  if(a>0&&a<1){
+   const v=Math.sin(Math.PI*a);
+   c.save();c.translate(x,y-g.s*530*(.5+jump.rise));c.rotate(-.75+a*4.2);
+   c.scale(g.s*.89,g.s*.81);
+   for(const s of [-1,1]){
+    c.scale(-1,-1);
+    for(let i=0;i<2;i++){
+     c.beginPath();c.arc(0,0,307+16*i,.4*i,.48*i+v*(i?.69:1.08));
+     c.strokeStyle=i?'#ffce65':'#fff6cf';c.lineWidth=(i?3:7)*v;c.stroke()
+    }
+   }
+   c.restore()
+  }
+  const u=ramp(t,.488,flight);
+  if(u<=0||u>=1)return;
+  const fade=1-u*u;
+  c.save();c.translate(x,y-9);c.globalAlpha=fade;
+  c.save();c.scale(1,.155);ring(0,0,120+176*Math.sqrt(u),'#ffeab0',7*fade);c.restore();
+  for(const s of [-1,1])for(let i=0;i<4;i++){
+   const dx=s*(111+24*i+(111-i*11)*Math.sqrt(u)),dy=-(32+17*i)*Math.sin(u*2.96);
+   line([[dx,dy],[dx+s*(30-i*5)*fade,dy-7-i*3]],i%2?gold:ivory,5*fade);
+   if(i===1)star(dx,dy,11*fade,ivory,4,u)
+  }
+  c.restore()
+ }
  function pose(left){
-  const f=hall,t=f.time;
+  const f=hall,q=trip&&!trip.inside?trip:null,t=q?q.t:f.time;
   if(left!==undefined){f.left=left;f.right=C+Math.min(519,W*.338)}
   fly(f.title,t,.02,0,-192);
   fly(f.profile,t,.01,-97,-216);
@@ -603,23 +834,34 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   fly(f.training,t,.048,210,172);
   fly(f.nav,t,.018,-107,183);
   fly(f.name,t,0,-76,222);
-  const z=smooth(ramp(t,.125,.566)),zoom=1+.056*z;
-  const reveal=smooth(ramp(t,.307,flight));
+  const move=q?smooth(ramp(t,.024,seam)):0;
+  const z=q?0:smooth(ramp(t,.125,.566)),zoom=1+.056*z;
+  const reveal=q?0:smooth(ramp(t,.307,flight));
   place(f.gym,C*(1-zoom),340*(1-zoom),1,zoom);
-  place(f.shade,0,0,z);
+  place(f.shade,0,0,q?.fitting?move:z);
+  place(f.dim,0,0,q?move*q.dim:0);
   place(f.header,f.left-91*(1-reveal),0,reveal);
   place(f.rail,0,165*(1-reveal),reveal);
+  const leap=f.stunt&&focus&&!pref.reduce?somersault(t):null;
+  // Jump out of frame before handing off from the detailed lobby
+  // sculpture to the articulated fitting rig (and vice versa).
+  const hop=q?.fitting?ramp(t,.062,seam):0;
+  const bend=q?.fitting?Math.sin(Math.PI*ramp(t,0,.094)):0;
   for(let i=0;i<hero.length;i++){
    const d=near(i,f.pos),r=Math.abs(d),accent=1-smooth(ramp(r,0,.94));
    const chosen=i===pref.skin;
    place(f.avatars[i],f.profile.x,f.profile.y,chosen?f.profile.a:0);
    place(f.labels[i],f.name.x,f.name.y,chosen?f.name.a:0);
-   const s=(406+124*z)/530*(1-.14*(1-accent));
+   const s=(q?406+(q.h-406)*move:406+124*z)/530*(1-.14*(1-accent)-.071*bend);
    // Move complete, opaque sculptures clear of the camera. Fading the
    // triangles individually would reveal the eyes through the cap.
    const pan=d*(482+r*r*(C+65));
-   const x=W*.337+(C-W*.337)*z+pan;
-   place(f.actors[i],x-s*C,541+9*z-550*s,Math.abs(pan)<C+428?1:0,s);
+   const x=W*.337+(q?(q.x-W*.337)*move:(C-W*.337)*z)+pan;
+   const feet=q?541+(q.y-541)*move:541+9*z;
+   place(f.actors[i],x-s*C,feet-550*s-618*hop*(.68+.32*hop),Math.abs(pan)<C+428?1:0,s);
+   f.actors[i].jump=chosen&&leap;
+   const shadow=s*(leap?1-.32*leap.tuck+.4*leap.press:1-.43*hop);
+   place(f.shadows[i],x-shadow*C,feet-550*shadow,f.actors[i].a*(leap?1-.48*leap.tuck:1-.8*hop),shadow);
    const a=reveal*(1-smooth(ramp(r,1,1.5))),k=.925+.105*accent;
    const y=645-13*accent+f.rail.y;
    place(f.cards[i],C*(1-k)+pitch*d,y-645*k,a,k);
@@ -629,8 +871,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    place(f.stats[i],(1-reveal)*123,32*d,reveal*(1-smooth(ramp(r,.03,.34))))
   }
  }
+ function arrange(){if(deck)poseDeck();else pose()}
  function step(dt){
-  const f=focus;
+  if(trip)travelStep(dt);
+  const f=focus||deck;
   if(!f)return false;
   if(f.slide){
    const move=f.slide;
@@ -639,16 +883,25 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    f.pos=move.start+move.d*(1-(1-u)**3);
    if(u>=1){f.pos=item;f.slide=null}
   }
+  if(deck){
+   f.since=Math.min(.22,f.since+dt);
+   if(f.left!==undefined)poseDeck();
+   return false
+  }
   if(!f.closing)f.time=Math.min(flight,f.time+dt);
-  else if(!f.slide){
+  else{
+   // Returning from an unconfirmed preview recentres the original hero
+   // while the camera pulls back, not in a separate blocking animation.
    f.time-=dt;
    if(f.time<=0){settle();return true}
   }
+  if(f.time>=flight)f.stunt=false;
   pose();return false
  }
  function target(x,y){
-  const f=focus;
+  const f=focus||deck;
   if(Math.abs(x-f.left-69)<55&&Math.abs(y-56)<54)return 'back';
+  if(deck)return deckTarget(x,y);
   if(Math.abs(x-f.right)<164&&Math.abs(y-443)<53)return 'confirm';
   if(y<562||y>712)return null;
   const d=Math.round((x-C)/pitch);
@@ -659,12 +912,15 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // A horizontal flick on the hero or the rail moves one stop, a longer
  // drag tracks the finger. Cancels and stray fingers cannot confirm.
  function gesture(id,x,y,kind){
-  const f=focus;
-  if(!f||f.closing||f.time<flight)return;
+  const f=focus||deck;
+  if(!f||trip||f.closing||f.time<flight)return;
   const ms=Date.now();
   if(kind===1){
-   if(!f.drag&&x>=0&&x<=W&&y>=0&&y<=720)
-    f.drag={id,x,y,last:x,lastY:y,ms,v:0,hit:f.slide?null:target(x,y),moved:false};
+   if(!f.drag&&x>=0&&x<=W&&y>=0&&y<=720){
+    const zone=target(x,y),hit=f.slide&&zone!=='back'?null:zone;
+    const cmd=hit==='confirm'&&(!deck||deck.controls&&deck.since>=.14)?confirmChoice():null;
+    f.drag={id,x,y,last:x,lastY:y,ms,v:0,hit,cmd,moved:false}
+   }
    return
   }
   const g=f.drag;
@@ -675,7 +931,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const dx=x-g.x,dy=y-g.y;
   if(!g.moved&&Math.max(Math.abs(dx),Math.abs(dy))>12){
    g.moved=true;g.start=f.pos;
-   g.swipe=g.hit!=='back'&&g.hit!=='confirm'&&Math.abs(dx)>Math.abs(dy)*.82;
+   g.swipe=typeof g.hit!=='string'&&Math.abs(dx)>Math.abs(dy)*.82;
    if(g.swipe)f.slide=null
   }
   if(g.swipe){
@@ -684,22 +940,26 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    }
    // On a fast touch the OS may deliver only down and up. Animate from
    // the last visible position instead of jumping to the last sample.
-   if(kind===0){f.pos=g.start-dx/pitch;pose()}
+   if(kind===0){
+    f.pos=g.start-dx/f.pitch;
+    if(f.count<3)f.pos=stop(f,f.pos);
+    arrange()
+   }
   }
   if(kind!==-1)return;
   f.drag=null;
   if(g.swipe){
    const flick=ms-g.ms<90&&Math.abs(g.v)>.55&&Math.abs(dx)>27;
-   const n=flick&&Math.abs(dx)<pitch*.5?Math.round(g.start)-Math.sign(dx):Math.round(g.start-dx/pitch);
-   aim(wrap(n));return
+   const n=flick&&Math.abs(dx)<f.pitch*.5?Math.round(g.start)-Math.sign(dx):Math.round(g.start-dx/f.pitch);
+   aim(stop(f,n));return
   }
   if(g.moved||g.hit===null||g.hit!==target(x,y))return;
-  if(g.hit==='back')return 'back';
-  if(g.hit==='confirm')return owned(item)?'pick':'store';
-  if(g.hit)aim(wrap(item+g.hit))
+  if(g.hit==='confirm')return g.cmd&&g.cmd===confirmChoice()?g.cmd:null;
+  if(typeof g.hit==='string')return g.hit;
+  if(g.hit)aim(stop(f,item+g.hit))
  }
- function footlights(){
-  follow(hall.shade);
+ function footlights(shade=hall.shade){
+  follow(shade);
   c.fillStyle=grad(0,720,'#0c112a97','#0d0e205c','#130b22c7');c.fillRect(0,0,W,720);
   shine(C,294,435,'#fff1ad68');
   // Foreshortened brass inlay, behind the contact shadows.
@@ -755,6 +1015,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   background('Gym');
   const x=W*.337,y=541,bx=W*.813,bw=Math.min(460,W*.302);
   follow();animate(glints);
+  follow(f.dim);c.fillStyle='#040f21';c.fillRect(0,0,W,720);
   footlights();
   follow(f.title);logo();
   follow(f.profile);
@@ -790,8 +1051,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(growth.sign<7&&growth.last<rewards.day())dot(sx+46,410);
   touch('sign',sx,461,136,133);
   for(let i=0;i<hero.length;i++){
-   follow(f.actors[i]);fighter(i,C,550,530)
+   follow(f.actors[i]);fighter(i,C,550,530,false,equipped[i],hand,false,null,f.shadows[i])
   }
+  follow();animate(landing);
   // Keep the career ribbon and the name on one plate, below both shoes.
   const tag=x+25,base=y+6;
   for(let i=0;i<hero.length;i++){
@@ -847,7 +1109,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }else background('Inn');
   animate(glints);
   header(room?'好友房':'排位赛');
-  fighter(pref.skin,a,467,376);
+  follow();fighter(pref.skin,a,467,376);follow(gate.sheet);
   if(room){
    plate(C,57,451,69);text(C-97,56,'房间号',31,ivory);text(C+78,56,code.slice(0,3)+' '+code.slice(3),40,gold);
    if(ready||guest)fighter(j,b,467,390,true);
@@ -927,7 +1189,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  function training(){
   background('Gym',.22);header('训练场');
   const x=W*.28,p=W*.714;
-  fighter(pref.skin,x,568,435);
+  follow();fighter(pref.skin,x,568,435);follow(gate.sheet);
   chip('swap',x,606,277,64,hero[pref.skin]+'   ⇄','teal',31);
   modal(p,374,646,560,grad(95,552,'#145267','#041c30'),gold,42);
   icon(6,p-164,146,135);stamp(p+24,150,'人机挑战',50);
@@ -942,7 +1204,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  function friends(){
   background('Inn',.28);header('好友房');
   const x=W*.3;
-  fighter(pref.skin,x,554,418);
+  follow();fighter(pref.skin,x,554,418);follow(gate.sheet);
   const p=W*.716;
   modal(p,356,556,528,grad(95,528,'#12475d','#041c30'),gold,45);
   icon(1,p,154+5*Math.sin(clock*3),198);stamp(p,263,'好友切磋',46);
@@ -1053,75 +1315,211 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    text(C-265,y,title,28,gold);text(C-145,y,detail,24,ivory,null,0,'left')
   })
  }
- function wardrobe(shop,p){
-  const mitt=mitts(),list=mitt?gloves:styles[browse],kit=gear.appearance(browse,mitt?equipped[browse]*10+item:item*10+hand);
-  const tone=mitt?kit.light:kit.aura||gold,rank=Math.max(0,item-2);
-  const key=purchaseKey(),price=cost(key),locked=price&&!purchases.has(key),on=(mitt?hand:equipped[browse])===item;
-  const x=C-279;
-  shine(x,362,226,tone+'55');
-  plate(x,178,222,43,ink,tone);
-  text(x,177,mitt?list[item][4]:['经典配色','精致','稀有','传说'][rank],23,tone);
-  fighter(browse,x,536,320,false,kit.look,kit.hand);
-  stamp(x,576,mitt?list[item][0]:hero[browse]+' · '+list[item][0],31);
-  text(x,613,notice||'余额  '+coins()+' 金币',21,notice?mint:gold);
-  if(mitt){
-   for(const side of [-1,1]){
-    line([[p+side*100,254],[p+side*240,254]],'#66bdbb88',2);
-    star(p+side*86,254,7,gold)
-   }
-   text(p,254,'全角色通用',24,gold)
-  }else hero.forEach((s,i)=>chip('browse/'+i,p+(i-1)*180,254,168,46,s,browse===i?'teal':'dark',23));
-  list.forEach(([name],i)=>{
-   const cx=p+(i%3-1)*180,cy=341+126*Math.floor(i/3),selected=i===item;
-   const k=mitt?'g'+i:'s'+browse+i,paid=!cost(k)||purchases.has(k);
-   const active=(mitt?hand:equipped[browse])===i;
-   const edge=mitt?gloves[i][2]:[mint,mint,mint,'#83dfff','#d7a4ff',gold][i];
-   plate(cx,cy,167,116,grad(cy-58,116,selected?'#207c86':'#173b54','#041e32'),selected?gold:'#457081',17);
-   if(selected)box(cx-80,cy-55,160,110,14,'#ffe78b0d',gold,1);
-   if(mitt){
-    const shape=gear.appearance(browse,10*equipped[browse]+i);
-    c.model('Mitt',cx-70,cy-51,79,79,shape)
-   }else figure(browse===2?4:browse,cx-31,cy+24,75,false,i,0,false,false,0);
-   text(cx+39,cy-11,active?'穿戴中':paid?'已拥有':cost(k)+' 金',18,active?mint:gold);
-   text(cx,cy+36,name,21,edge);touch('item/'+i,cx,cy,167,116)
-  });
-  chip(on?null:locked?shop?'purchase':'find':'equip',p,584,362,66,
-   on?'已穿戴':locked?shop?price+' 金币购买并穿戴':'前往商店':mitt?'穿戴拳套':'穿戴皮肤',on?'dark':'red',27)
- }
- function catalog(shop){
-  const p=C+212;
-  if(page!=='select')tabs(shop?['角色','皮肤','拳套','道具']:['皮肤','拳套','特写'],p,193,540);
-  if(page==='select'||shop&&tab===0){
-   if(!shop)text(p,191,'选择拳手  ·  确认出战',29,gold);
-   fighter(item,C-292,539,350);stamp(C-292,589,hero[item],38);
-   hero.forEach((name,i)=>{
-    const x=p+(i-1)*180;
-    plate(x,361,170,231,i===item?'#157878':'#041f32',i===item?gold:'#598797',25);
-    figure(i===2?4:i,x,395,140);text(x,415,name,26,ivory);
-    text(x,451,pref.skin===i?'当前出战':owned(i)?'已拥有':'未解锁',21,owned(i)?mint:gold);
-    touch('item/'+i,x,361,170,231)
-   });
-   text(p,512,notice||(shop?'余额  '+coins()+' 金币':hero[item]+'  ·  '+skill[item]),24,gold);
-   const on=item===pref.skin;
-   chip(on?null:owned(item)?'pick':shop?'buy':'store',p,579,345,72,
-    on?'当前出战':owned(item)?'确认出战':shop?prices[item]+' 金币解锁':'前往商店',on?'dark':'red',31);
-   return
+ // Every rail has one preview selection and a separate, explicit commit.
+ // Only the latter may change equipment, coins, title or the active fighter.
+ const wares=['角色','皮肤','拳套','道具'],closet=['皮肤','拳套','特写'];
+ const categories=()=>page==='shop'?wares:page==='dress'?closet:[];
+ function choice(i){
+  const kind=deck.kind,shop=page==='shop';
+  if(kind==='skin'||kind==='glove'){
+   const mitt=kind==='glove',key=mitt?'g'+i:'s'+browse+i;
+   const price=cost(key),locked=price&&!purchases.has(key);
+   const on=(mitt?hand:equipped[browse])===i;
+   const kit=gear.appearance(browse,mitt?equipped[browse]*10+i:i*10+hand);
+   return {role:browse,kit,name:(mitt?gloves:styles[browse])[i][0],
+    tone:mitt?kit.light:[mint,mint,mint,'#83dfff','#d7a4ff',gold][i],
+    tag:mitt?gloves[i][4]:['经典配色','精致','稀有','传说'][Math.max(0,i-2)],
+    hint:mitt?'拳套属性仅训练与人机生效':!owned(browse)?'可提前穿戴，角色需单独解锁':'',
+    status:on?'穿戴中':locked?price+' 金币':'已拥有',
+    action:on?null:locked?shop?'purchase':'find':'equip',
+    cta:on?'已穿戴':locked?shop?'购买并穿戴':'前往商店':mitt?'穿戴拳套':'穿戴皮肤',price:locked?price:0}
   }
-  if(costumes()||mitts()){wardrobe(shop,p);return}
-  const list=shop?['挑战券','训练卷']:hero;
-  if(shop)icon([2,8][item],C-287,365,286);else fighter(item,C-292,557,344,false,equipped[item],hand,true);
-  stamp(C-290,599,list[item],36);
-  list.forEach((s,i)=>{
-   const x=p+(i-(list.length-1)/2)*(shop?264:180);
-   plate(x,377,shop?232:170,241,i===item?'#147079':'#041f32',i===item?gold:'#598797',28);
-   if(shop)icon([2,8][i],x,358,151);else figure(victory(i),x,431,155);
-   text(x,461,s,26,ivory);touch('item/'+i,x,377,shop?232:170,241)
+  if(kind==='prop')return {name:props[i],tag:'道具',status:'未开售',cta:'道具暂未开售',tone:gold};
+  if(kind==='title'){
+   const [name,hint,key,goal]=i?career.titles[i-1]:[career.rank(growth,pref.skin),'熟练度称号'];
+   const ok=!i||growth[key]>=goal,on=growth.title===i;
+   return {name,tag:hint,status:on?'佩戴中':ok?'已解锁':growth[key]+' / '+goal,
+    cta:on?'已佩戴':ok?'确认佩戴':'未解锁',action:ok&&!on?'title/'+i:null,
+    hint:'完整对局累计  ·  训练场不计入称号',tone:ok?gold:ivory}
+  }
+  const on=pref.skin===i,paid=owned(i),pose=kind==='pose';
+  return {role:i,name:hero[i],tag:skill[i],tone:gold,
+   status:on?'出战中':paid?'已拥有':prices[i]+' 金币',
+   cta:pose?'外观预览':on&&shop?'当前出战':paid?'确认出战':shop?'解锁角色':'前往商店',
+   action:pose||on&&shop?null:paid?'pick':shop?'buy':'store',price:!paid&&!pose?prices[i]:0}
+ }
+ function confirmChoice(){
+  return deck?choice(item).action:owned(item)?'pick':'store'
+ }
+ function tabY(i){return 330+(i-(categories().length-1)*.5)*87}
+ function deckTarget(x,y){
+  const f=deck;
+  if(Math.abs(x-f.right)<166&&Math.abs(y-f.lower-435)<51)return 'confirm';
+  if(Math.abs(x-f.nav)<117){
+   for(let i=0;i<categories().length;i++)if(Math.abs(y-tabY(i))<38)return i===tab?null:'tab/'+i
+  }
+  if((costumes()||mitts())&&Math.abs(y-57)<36){
+   const i=Math.round((x-C)/f.spacing)+1;
+   if(valid(i,hero.length)&&Math.abs(x-C-(i-1)*f.spacing)<f.spacing*.48)return i===browse?null:'browse/'+i
+  }
+  if(y<565||y>714)return null;
+  const d=x-C;
+  if(Math.abs(Math.abs(d)-f.edge)<44)return d<0?-1:1;
+  const n=Math.round(d/f.pitch);
+  if(Math.abs(n)>f.span||f.count<3&&!valid(item+n,f.count))return null;
+  return n
+ }
+ function poseDeck(){
+  const f=deck;
+  const show=gate.sheet.a,bump=(1-f.since/.22)**3;
+  place(f.title,f.left-156*(1-show),-36*(1-show),show);
+  place(f.tabs,-247*(1-show),24*(1-show),show);
+  place(f.money,143*(1-show),-110*(1-show),show);
+  place(f.casts,0,-106*(1-show),show);
+  place(f.rail,0,164*(1-show),show);
+  place(f.message,148*(1-show),f.lower,notice&&!f.drag?.swipe&&!f.slide?show:0);
+  place(f.meta,239*(1-show)+56*bump,f.lower,show);
+  for(let i=0;i<2;i++){
+   const end=f.count===2&&(i?f.pos>=1:f.pos<=0);
+   place(f.arrows[i],0,f.rail.y,show*(end?.34:1))
+  }
+  const t=trip?.fitting?trip.t:journey;
+  const drop=ramp(t,seam,.49),air=1-drop*(.54+.46*drop);
+  const bend=Math.sin(Math.PI*ramp(t,.481,journey));
+  for(let i=0;i<f.count;i++){
+   const d=near(i,f.pos,f.count),r=Math.abs(d),accent=1-smooth(ramp(r,0,.98));
+   const k=.916+.116*accent,y=646-14*accent+f.rail.y+52*bump;
+   const a=show*(1-smooth(ramp(r,f.span,f.span+.5)));
+   place(f.cards[i],C*(1-k)+f.pitch*d,y-645*k,a,k);
+   place(f.borders[i],f.cards[i].x,f.cards[i].y,a*accent,k);
+   const pan=d*(453+r*r*(C+96));
+   const s=1-.14*(1-accent)-.054*bump-.054*bend;
+   const live=Math.abs(pan)<C+339?1:0;
+   place(f.actors[i],C*(1-s)+pan+65*bump,546*(1-s)-618*air,live,s);
+   const shadow=s*(1-.43*air);
+   place(f.shadows[i],C*(1-shadow)+pan+65*bump,546*(1-shadow),live*(1-.8*air),shadow);
+   place(f.stats[i],f.meta.x,f.lower+48*d,show*(1-smooth(ramp(r,.007,.41))))
+  }
+  // Repeated labels (e.g. buy / wear) share one mesh and stay still
+  // while two adjacent items use the same action.
+  if(f.controls){
+   for(const i of f.controls.values())f.tools[i].a=0;
+   for(let i=0;i<f.count;i++){
+    const g=f.tools[f.controlId[i]],d=near(i,f.pos,f.count);
+    const same=f.controlId[stop(f,i-Math.sign(d))]===f.controlId[i];
+    const a=same&&Math.abs(d)<=1?show:f.stats[i].a;
+    if(a>g.a)place(g,f.meta.x,f.meta.y,a)
+   }
+  }
+ }
+ function card(i,v){
+  const f=deck,wide=f.count<=3,w=wide?214:183;
+  const u=C-w*.235,x=C+w*.208;
+  follow(f.cards[i]);
+  plate(C,645,w,110,grad(590,110,'#1c4656','#081624'),'#bc9f75',22);
+  if(f.kind==='glove')c.model('Mitt',u-49,598,94,94,v.kit);
+  else if(f.kind==='prop')icon([2,8][i],u,646,77);
+  else if(f.kind==='title')icon(i===0?0:3,u,644,65);
+  else{
+   const id=v.role;
+   figure(f.kind==='pose'?victory(id):id===2?4:id,u-4,687,86,id===1,v.kit?.look??equipped[id],0,false,false,hand)
+  }
+  text(x,628,v.name,Math.min(wide?26:22,98/v.name.length),v.tone,ink,4);
+  box(x-46,650,92,29,12,ink);
+  text(x,664,v.status,v.status.length>5?17:19,v.price?gold:mint);
+  follow(f.borders[i]);
+  box(C-w/2-1,589,w+2,112,23,'#00000000','#ffbd47',6);
+  box(C-w/2+1,591,w-2,108,21,'#00000000','#fff8bc',2);
+  star(C+w/2-12,594,13,ivory,4)
+ }
+ function details(i,v){
+  const f=deck,x=f.right;
+  follow(f.stats[i]);
+  const hue=f.kind==='glove'||f.kind==='title'?'#076975':'#a42016';
+  c.save();c.translate(x,222);c.rotate(-.072);c.transform(1,0,-.18,1,0,0);
+  box(-158,-59,316,111,12,ink,ink,7);
+  box(-156,-65,312,105,11,grad(-65,108,hue,'#21151f'),gold,3);
+  line([[-173,-47],[-94,-56],[68,-57]],gold,4);
+  line([[-95,30],[102,29],[172,19]],ivory,4);
+  stamp(0,-12,v.name,Math.min(61,262/v.name.length),ivory,ink,0);
+  plate(0,71,285,51,navy,v.tone,16);
+  text(0,70,v.tag,Math.min(29,258/v.tag.length),v.tone,ink,5);
+  c.restore();
+  if(v.price){
+   plate(x,356,192,44,ink,gold);
+   icon(7,x-70,356,49);text(x+14,356,v.price+' 金币',24,gold,ink,5)
+  }else if(f.kind==='title')text(x,368,v.status,27,gold,ink,6)
+ }
+ function showroom(inset,left){
+  const f=deck;
+  f.left=left;f.nav=Math.max(left+115,C-Math.min(474,W*.337));f.right=C+Math.min(488,W*.32);
+  // Some landscape runtimes place the capsule a full row below the
+  // status bar. Keep both the angled name and its hit target clear.
+  f.lower=inset?45:0;
+  f.edge=f.count>3?Math.min(534,C-left-34):376;
+  f.spacing=inset>0&&W<1350?154:166;
+  const list=Array.from({length:f.count},(_,i)=>choice(i));
+  f.controls=new Map();
+  f.controlId=list.map(({cta},i)=>{
+   if(!f.controls.has(cta))f.controls.set(cta,i);
+   return f.controls.get(cta)
   });
-  text(p,569,shop?'道具暂未开售':'外观预览',30,gold)
+  poseDeck();
+  background('Gym');footlights(null);
+  follow(f.title);header(panels[page]);
+  if(page==='dress'||page==='shop'){
+   follow(f.money);
+   const x=W-inset-114;
+   plate(x,57,190,51);icon(7,x-78,57,61);relief.type(x+16,57,String(coins()),31);
+   follow(f.tabs);
+   categories().forEach((s,i)=>{
+    const y=tabY(i),on=tab===i;
+    if(on){
+     button(null,f.nav+6,y,222,65,s,34,true);
+    }else chip(null,f.nav-5,y,191,61,s,'dark',29)
+   });
+   if(costumes()||mitts()){
+    follow(f.casts);
+    hero.forEach((s,i)=>chip(null,C+(i-1)*f.spacing,57,f.spacing-15,51,s,browse===i?'light':'dark',25));
+    if(mitts())text(C,109,'全角色通用',21,gold,ink,6)
+   }
+  }
+  if(f.kind==='title'){follow();fighter(pref.skin,C,546,432)}
+  for(const [i,v] of list.entries()){
+   follow(f.actors[i]);
+   if(f.kind==='prop')icon([2,8][i],C,343,327);
+   else if(f.kind!=='title'){
+    fighter(v.role,C,546,432,false,v.kit?.look??equipped[v.role],v.kit?.hand??hand,f.kind==='pose',null,f.shadows[i])
+   }
+  }
+  for(const sign of [-1,1]){
+   follow(f.arrows[sign>0?1:0]);
+   const x=C+f.edge*sign;
+   plate(x,641,62,65);
+   arrows(x,641,30,ivory,sign)
+  }
+  for(const [i,v] of list.entries()){
+   details(i,v);card(i,v)
+  }
+  for(const [label,i] of f.controls){
+   follow(f.tools[i]);
+   const {action}=list[i];
+   if(action)button(null,f.right,435,317,79,label,Math.min(42,225/label.length),action==='find'||action==='store');
+   else chip(null,f.right,435,270,69,label,'dark',31)
+  }
+  follow(f.meta);
+  const {hint}=list[0];
+  if(hint)text(f.right,f.lower?507:517,hint,Math.min(23,343/hint.length),ivory,ink,6);
+  if(notice){
+   follow(f.message);
+   plate(f.right,110,Math.max(190,notice.length*22+34),43,ink,mint);
+   text(f.right,110,notice,22,mint)
+  }
+  follow()
  }
  function profile(){
   const i=pref.skin,x=C+165,xp=career.xp(growth,i),lv=career.level(xp),n=lv===30?100:xp%100;
-  fighter(i,C-294,552,337);
+  follow();fighter(i,C-294,552,337);follow(gate.sheet);
   chip('swap',C-294,574,255,55,hero[i]+'   ⇄','teal',26);
   stamp(x,201,ranks.me?.name||'山野拳手',40);
   text(x,259,(ranks.me?ranks.me.tier+'  '+ranks.me.points+' 分':'未定级')+'   ·   '+career.title(growth,i),26,gold);
@@ -1132,18 +1530,6 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   text(x,493,'每位拳手达到 5 级，自动奖励 200 金币',21,gold);
   chip('titles',x-126,565,234,62,'我的称号','light',26);
   chip('@settings',x+126,565,234,62,'游戏设置','teal',26)
- }
- function badges(){
-  chip('title/0',C,185,524,63,(growth.title?'切换熟练度称号':'佩戴中')+'  ·  '+career.rank(growth,pref.skin),'light',26);
-  career.titles.forEach(([name,hint,k,goal],i)=>{
-   const x=C+(i%2?245:-245),y=291+Math.floor(i/2)*128,ok=growth[k]>=goal;
-   plate(x,y,464,111,ok?'#125257':navy,ok?gold:'#48717a',18);
-   text(x-92,y-20,name,28,ok?gold:ivory);
-   text(x+116,y-19,ok?growth.title===i+1?'已佩戴':'点击佩戴':growth[k]+' / '+goal,22,ok?mint:ivory);
-   text(x,y+23,hint,21,ivory);
-   touch('title/'+(i+1),x,y,460,108)
-  });
-  text(C,670,notice||'完整对局累计  ·  训练场不计入称号',22,gold,ink,5)
  }
  function sign(){
   stamp(C,182,'苍山七日修行',42);
@@ -1177,15 +1563,11 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='mail')mailbox();
   else if(page==='news')news();
   else if(page==='sign')sign();
-  else if(page==='titles')badges();
   else if(page==='welcome')welcome();
   else if(page==='profile')profile();
-  else catalog(page==='shop');
-  const hints={shop:tab===3?'':'排位首胜额外奖励 100 金币',daily:notice||'北京时间 0 点刷新  ·  前四项可在训练场完成  ·  胜场按整场结算',
+  const hints={daily:notice||'北京时间 0 点刷新  ·  前四项可在训练场完成  ·  胜场按整场结算',
    mail:notice||'一键清理会保留未领取的附件',board:scope?'好友榜仅展示已同步的微信好友战绩':'排位胜 +20  ·  负 −10  ·  补位同分'};
-  if(mitts())text(C,687,'拳套属性仅训练与人机生效',23,ivory,ink,6);
-  else if(costumes()&&!owned(browse))text(C,687,'可提前穿戴，角色需单独解锁',23,ivory,ink,6);
-  else if(hints[page])text(C,669,hints[page],23,ivory,ink,6)
+  if(hints[page])text(C,669,hints[page],23,ivory,ink,6)
  }
  function draw(width,time,dt,real,inset,match,left=0){
   outside=null;lift=0;moving.length=0;
@@ -1193,6 +1575,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.save();
   if(real)result(real);
   else if(page==='home'||focus)home(inset,left);
+  else if(deck)showroom(inset,left);
   else if(page==='rank'||page==='search'||page==='room')arena(page==='room',match);
   else if(page==='roomResult')result(null);
   else if(page==='friends')friends();
@@ -1200,6 +1583,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='training')training();
   else collection();
   if(outside)c.restore();
+  follow();
   if(real||!focus&&!['home','rank','search','room'].includes(page))animate(glints);
   if(!real&&!focus&&!pref.reduce&&enter<.16)animate(()=>{
    if(enter>=.16)return;
@@ -1208,7 +1592,10 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   c.restore()
  }
  return {palette,portrait,loadout,coins,wallet,restoreWallet,finish,receipt:r=>{receipt=r},progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
-  entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home',
-  step,gesture,release,picking:()=>!!focus,inHall:()=>page==='home'||!!focus,
-  travelling:()=>!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)}
+  entering:()=>!!lift,handle,back,key,current:()=>page,reset,atHome:()=>page==='home',
+  travel,reverse,rootPanel,warm,crossing:()=>!!trip,sheet:()=>gate.sheet,
+  previewKey:()=>deck?deck.kind+':'+(costumes()||mitts()?browse+':':'')+item:focus?'role:'+item:'',
+  step,gesture,release,picking:()=>!!(focus||deck),inHall:()=>page==='home'||!!focus,
+  travelling:()=>!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)||
+   !!deck&&(deck.since<.22||!!deck.slide||!!deck.drag?.swipe)}
 };
