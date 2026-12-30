@@ -798,8 +798,10 @@ test('wardrobe persists independent styles, shared gloves and legacy dyes in one
  const act=(...ids)=>ids.forEach(id=>ui.handle(id));
  assert.deepEqual([0,1,2].map(ui.loadout),[10,20,10]);
  act('dress','item/4','equip');assert.equal(ui.loadout(0),10);
- blocked=true;act('find','purchase');assert.equal(wallet,'legacy');assert.equal(ui.coins(),2680);
+ blocked=true;act('find','purchase');assert.equal(wallet,'legacy');assert.equal(ui.coins(),500);
  blocked=false;
+ const initial=ui.wallet();
+ ui.restoreWallet({...initial,journal:{...initial.journal,bank:50000}});
  for(let i=0;i<3;i++)for(let j=3;j<=5;j++){
   act('shop','tab/1','browse/'+i,'item/'+j,'purchase','purchase');
   ui=load();assert.equal(ui.loadout(i),10*j);
@@ -811,14 +813,14 @@ test('wardrobe persists independent styles, shared gloves and legacy dyes in one
   ui=load();assert.deepEqual([0,1,2].map(ui.loadout),[50+j,50+j,50+j]);
   assert(ornament(0,0,j).nor.every(Number.isFinite))
  }
- assert.equal(ui.coins(),2400);assert(JSON.parse(wallet).legacy);
+ assert.equal(ui.coins(),13600);assert(JSON.parse(wallet).legacy);
  for(let j=0;j<6;j++)for(let i=0;i<3;i++){
   act('dress','browse/'+i,'item/'+j,'equip','tab/1','item/'+j,'equip');
-  ui=load();assert.equal(ui.loadout(i),11*j);assert.equal(ui.coins(),2400)
+  ui=load();assert.equal(ui.loadout(i),11*j);assert.equal(ui.coins(),13600)
  }
  blocked=true;act('dress','item/0','equip');assert.equal(ui.loadout(0),55);
  wallet='{"items":["s09","g6","g3","g3",42],"glove":5,"looks":[5,5,5]}';
- ui=load();assert.equal(ui.loadout(0),0);assert.equal(ui.coins(),2660)
+ ui=load();assert.equal(ui.loadout(0),0);assert.equal(ui.coins(),500)
 });
 test('glove modifiers are small, local only and never enter authoritative arenas',()=>{
  const {Arena}=require('../mini/duel');
@@ -1448,24 +1450,24 @@ test('seven daily receipts, midnight rollover, mailbox and shared gift survive a
   writeWallet:s=>{if(blocked)throw Error('quota');raw=s}});
  let ui=load();
  const act=(...ids)=>ids.forEach(id=>ui.handle(id));
- act('daily','claim/0','claim/6');assert.equal(ui.coins(),2680);
+ act('daily','claim/0','claim/6');assert.equal(ui.coins(),500);
  for(let i=0;i<10;i++)ui.progress('impact',i%3+1);
  ui.progress('super');ui.progress('match',false);
  act('claim/6');assert.equal(ui.wallet().journal.mask,0);
  for(let i=0;i<3;i++)ui.progress('match',true);
  for(let i=0;i<7;i++)act('claim/'+i,'claim/'+i);
  assert.equal(ui.wallet().journal.mask,127);
- assert.equal(ui.coins(),2990);
+ assert.equal(ui.coins(),810);
  const yesterday=ui.wallet();yesterday.journal.day--;raw=JSON.stringify(yesterday);ui=load();
- assert.equal(ui.coins(),2990);assert.equal(ui.wallet().journal.mask,0);
+ assert.equal(ui.coins(),810);assert.equal(ui.wallet().journal.mask,0);
  act('mail','clean/all');assert.equal(ui.wallet().journal.mail&4,0);
- blocked=true;act('gift');assert.equal(ui.coins(),2990);
+ blocked=true;act('gift');assert.equal(ui.coins(),810);
  blocked=false;act('gift','gift','clean/one','news');
  ui=load();act('mail','gift','clean/all');
- assert.equal(ui.coins(),3990);assert.equal(ui.wallet().journal.mail,31);assert.equal(ui.wallet().journal.news,1);
+ assert.equal(ui.coins(),1810);assert.equal(ui.wallet().journal.mail,31);assert.equal(ui.wallet().journal.news,1);
  act('dress','tab/1','item/1','equip');
  for(const id of [0,1,2])assert.equal(ui.loadout(id),1);
- assert.equal(ui.coins(),3990)
+ assert.equal(ui.coins(),1810)
 });
 test('friend board ignores stale responses and switches score and win order',()=>{
  const pending=[],labels=[];
@@ -1479,5 +1481,47 @@ test('friend board ignores stale responses and switches score and win order',()=
  assert(labels.indexOf('B')>=0&&labels.indexOf('B')<labels.indexOf('A'));
  show({type:'board',tab:1});pending[2].success({data});
  assert(labels.indexOf('A')<labels.indexOf('B'))
+});
+test('seven check-ins, repeated purchases, old inventory and per-fighter titles',()=>{
+ const {career}=require('../mini/duel'),rewards=require('../mini/rewards');
+ const clock=Date.now;
+ let day=rewards.day(),raw='',block=true;
+ const load=()=>require('../mini/front')({pref:{skin:0},hero:['a','b','c'],readWallet:()=>raw,readLooks:()=>'',
+  writeWallet:s=>{if(block)throw Error('quota');raw=s}});
+ try{
+  Date.now=()=>day*86400000;
+  let ui=load();
+  const act=(...ids)=>ids.forEach(id=>ui.handle(id));
+  act('sign','checkin');assert.equal(ui.coins(),500);block=false;
+  for(let i=0;i<7;i++){
+   ui=load();act('sign','checkin','checkin');assert.equal(ui.wallet().career.sign,i+1);
+   day+=i===3?3:1
+  }
+  act('checkin');assert.equal(ui.coins(),2500);assert.deepEqual(ui.wallet().items,['g3','s05']);
+  act('shop','item/2','buy');assert(!ui.wallet().jade);
+  act('item/1','buy','buy');assert.equal(ui.coins(),500);
+  const stats={falls:0,pots:2,low:true,parries:10};
+  for(let i=0;i<14;i++)ui.finish(1,true,stats,true);
+  assert.equal(ui.coins(),850);ui=load();
+  const c=ui.wallet().career;
+  assert.equal(c.xp0,0);assert.equal(c.xp1,420);assert.equal(c.xp2,0);
+  assert.equal(career.rank(c,1),'菌林新秀');assert.equal(career.level(4000),30);
+  act('titles','title/1');assert.equal(ui.wallet().career.title,0);
+  act('title/3');assert.equal(career.title(load().wallet().career,0),'弹反大师');
+  day++;ui.rollover();assert.equal(ui.coins(),850);
+  ui.restoreWallet({morel:true,jade:true,items:['g5','s05']});assert.equal(ui.coins(),500)
+ }finally{Date.now=clock}
+});
+test('first win and online earnings cap roll over, rank and room XP remain independent',()=>{
+ const {career}=require('../mini/duel');
+ let c=career.read(null,12);
+ assert.equal(career.award(c,2,true,'room').coins,20);
+ assert.equal(career.award(c,1,false,'rank').coins,20);
+ for(let i=0;i<8;i++)assert.equal(career.award(c,1,true,'rank').first,i===0);
+ assert.equal(c.best,8);assert.equal(c.net1,430);assert.equal(c.net2,30);
+ assert.equal(c.rankGold,400);assert.equal(career.award(c,1,false,'rank').coins,0);
+ assert.equal(c.streak,0);assert.equal(c.best,8);
+ c=career.read({career:c},13);
+ assert.equal(c.netBank,400);assert.equal(career.award(c,1,true,'rank').coins,150)
 });
 console.log(tests,'checks passed')

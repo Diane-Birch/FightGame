@@ -1,5 +1,6 @@
 'use strict';
 
+const {career}=require('./duel.js');
 const rewards=require('./rewards.js');
 module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,hero,levels,save,miniMode,queue,ranks,refreshBoard,skill,readWallet,writeWallet,readLooks,friendsBoard,drawPodium,caption}){
  const ink='#160d15',navy='#0b2832',gold='#ffcb6b',ivory='#ffe7bb',mint='#9fe3d5';
@@ -9,10 +10,12 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   [32,854,384,329],[449,844,348,354],[846,850,379,350]];
  const poses=[[16,11,606,580],[677,2,556,586],[15,599,594,618],[677,600,558,615]];
  const panels={select:'选择出战角色',board:'排行榜',daily:'每日挑战',shop:'商店',dress:'装扮',profile:'拳手档案',training:'训练场',friends:'好友房',join:'加入房间'};
+ Object.assign(panels,{welcome:'初入苍山',sign:'七日修行',titles:'拳手称号'});
  panels.mail='我的邮件';panels.news='游戏公告';
  let from='home',viaSelect=false,viaDress=false,notice='',scope=0,journal=rewards.normalize();
  const gear=require('./gear.js'),{styles,gloves}=gear;
- const prices=[0,40,50];
+ const prices=career.roles;
+ let growth=career.read(null,rewards.day()),receipt;
  // Preserve both old wallet formats and the free unlock for returning players.
  let morel=false,legacy=pref.skin===1,jade=pref.skin===2;
  function owned(i){
@@ -23,10 +26,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  const purchases=new Set(),equipped=[0,0,0];
  let hand=0;
  const cost=key=>key[0]==='g'?gloves[+key[1]][3]:gear.prices[+key[2]];
- const coins=()=>2680+journal.bank+rewards.earnings(journal.mask)+(journal.mail&2?1000:0)
-  -(morel?prices[1]:0)-(jade?prices[2]:0)-Array.from(purchases).reduce((n,k)=>n+(k==='g1'&&journal.mail&2?0:cost(k)),0);
+ const coins=()=>career.balance(wallet());
  function wallet(paid=morel,green=jade,items=purchases,looks=equipped,glove=hand){
-  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove,journal}
+  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove,journal,career:growth}
  }
  function record(...args){writeWallet(JSON.stringify(wallet(...args)))}
  function restoreWallet(raw,local=false){
@@ -37,6 +39,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   jade=raw?.jade===true||local&&pref.skin===2;
   if(Array.isArray(raw?.items))for(const k of raw.items)
    if(typeof k==='string'&&/^(g[1-5]|s[0-2][3-5])$/.test(k))purchases.add(k);
+  growth=career.read({...wallet(),career:raw?.career},journal.day);
   const old=raw?.looks||(local?JSON.parse(readLooks()||'[]'):[]);
   for(let i=0;i<3;i++){
    const v=old?.[i];
@@ -48,22 +51,41 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const saved=readWallet();
   restoreWallet(saved==='morel'||saved==='legacy'?{[saved]:true}:JSON.parse(saved||'{}'),true)
  }catch(_){}
- function commit(next,items=purchases){
-  try{writeWallet(JSON.stringify({...wallet(morel,jade,items),journal:next}))}
+ function commit(next,items=purchases,advance=growth){
+  try{writeWallet(JSON.stringify({...wallet(morel,jade,items),journal:next,career:advance}))}
   catch{notice='保存失败，请重试';return false}
-  journal=next;
+  journal=next;growth=advance;
   if(items!==purchases)for(const key of items)purchases.add(key);
   return true
  }
  function rollover(){
   if(rewards.day()<=journal.day)return false;
   journal=rewards.normalize(journal);notice='';
-  commit(journal);return true
+  commit(journal,purchases,career.read(wallet(),journal.day));return true
  }
  function progress(type,value){
   rollover();
   const next=rewards.advance(journal,type,value);
   if(next)commit(next)
+ }
+ function checkin(){
+  rollover();
+  if(page!=='sign'||growth.last>=journal.day||growth.sign>=7)return;
+  const g=career.gifts[growth.sign],items=new Set(purchases);
+  if(typeof g==='string')items.add(g);
+  if(commit(journal,items,{...growth,sign:growth.sign+1,last:journal.day}))
+   notice='领取成功  ·  '+giftName(g)
+ }
+ const giftName=g=>typeof g==='number'?g+' 金币':g==='g3'?gloves[3][0]:styles[0][5][0];
+ function finish(i,win,stats,solo){
+  rollover();
+  const v={...growth};
+  v.falls+=stats.falls;v.pots+=stats.pots;v.parries+=stats.parries;
+  v.dry=stats.falls?0:v.dry+1;v.dryBest=Math.max(v.dryBest,v.dry);
+  if(win&&stats.low)v.clutch=1;
+  const gain=solo?career.award(v,i,win,'solo'):null;
+  const next=rewards.advance(journal,'match',win)||journal;
+  if(commit(next,purchases,v)&&gain)receipt=gain
  }
  const complete=([,,key,goal])=>journal[key]>=goal;
  const readyTask=(t,i)=>complete(t)&&!(journal.mask&1<<i);
@@ -83,7 +105,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   if(page!=='mail'||item!==0||journal.mail&6)return;
   const owned=purchases.has('g1');
   if(commit({...journal,mail:journal.mail|3},new Set([...purchases,'g1'])))
-   notice=owned?'已领取 1000 金币，重复拳套返还 10 金币':'已领取 1000 金币和海盐缠带拳套'
+   notice=owned?'已领取 1000 金币，重复拳套自动抵扣':'已领取 1000 金币和海盐缠带拳套'
  }
  function clean(all){
   if(page!=='mail')return;
@@ -93,7 +115,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   notice=all&&!(journal.mail&2)?'已保留未领取的福利':'清理完成'
  }
  function unlock(){
-  if(page!=='shop'||tab!==0||!prices[item]||owned(item)||coins()<prices[item])return;
+  if(page!=='shop'||tab!==0||!prices[item]||owned(item))return;
+  if(coins()<prices[item]){notice='金币不足';return}
   try{
    record(morel||item===1,jade||item===2);
    morel=morel||item===1;jade=jade||item===2;notice='购买成功'
@@ -154,7 +177,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(next==='shop'){viaSelect=false;item=owned(1)?2:1}
   if(next==='board'){scope=0;refreshBoard()}
-  if(next==='daily')rollover();
+  if(next==='daily'||next==='sign')rollover();
   if(next==='mail')readMail(letters()[0]);
   if(next==='news'&&!journal.news)commit({...journal,news:1});
   if(costumes())preview(pref.skin);
@@ -171,13 +194,19 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    if(focus)unfold(chosen,true);
    return true
   }
-  const previous={select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
+  const previous={titles:'profile',select:from,join:'friends',room:'friends',search:'rank',roomResult:'room'};
   if(page==='home')return false;
   go(previous[page]||'home');return true
  }
  function handle(id){
   const [cmd,value]=id.split('/');
   switch(cmd){
+   case 'checkin':checkin();break;
+   case 'title':{
+    const id=+value,t=career.titles[id-1];
+    if(page==='titles'&&(id===0||t&&growth[t[2]]>=t[3])&&commit(journal,purchases,{...growth,title:id}))notice='已佩戴  ·  '+career.title(growth,pref.skin);
+    break
+   }
    case 'back':back();break;
    case 'swap':from=page;go('select');break;
    case 'store':{const chosen=item;go('shop');viaSelect=true;item=chosen}break;
@@ -517,7 +546,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
  // the player's portrait and name. The first tap only changes uniforms.
  const hall={time:0,pos:pref.skin,closing:false,slide:null,drag:null,
   gym:track(),shade:track(),title:track(),profile:track(),post:track(),cash:track(),
-  daily:track(),rank:track(),friends:track(),training:track(),nav:track(),name:track(),
+  daily:track(),sign:track(),rank:track(),friends:track(),training:track(),nav:track(),name:track(),
   header:track(),rail:track(),actors:hero.map(track),cards:hero.map(track),
   borders:hero.map(track),stats:hero.map(track),avatars:hero.map(track),
   labels:hero.map(track),badges:hero.map(track),prices:hero.map(track)};
@@ -568,6 +597,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   fly(f.cash,t,.039,52,-124);
   fly(f.post,t,.056,122,-165);
   fly(f.daily,t,.047,-324,8);
+  fly(f.sign,t,.025,-332,49);
   fly(f.rank,t,0,W*.437,-67);
   fly(f.friends,t,.026,W*.465,49);
   fly(f.training,t,.048,210,172);
@@ -707,7 +737,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    stamp(C+42,626,hero[i],27);
    follow(f.prices[i]);
    box(C-5,650,94,29,11,ink);
-   text(C+42,664,on?'已解锁':prices[i]+' 金币',20,on?mint:gold);
+   text(C+42,664,on?'已解锁':prices[i]+' 金币',on?20:18,on?mint:gold);
    follow(f.badges[i]);
    box(C-5,650,94,29,11,hue);text(C+42,664,'出战中',20,ivory);
    follow(f.borders[i]);
@@ -753,13 +783,27 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   badge('daily',94,262,91);stamp(94,323,'每日挑战',26,ivory,ink,0);plate(94,364,82,33);text(94,364,rewards.tasks.filter(complete).length+'/7',23,ivory);
   if(rewards.tasks.some(readyTask))dot(140,230);
   c.restore();touch('daily',94+offset,289,140,185);
+  follow(f.sign);
+  const sx=94+offset;
+  plate(sx,461,124,124,grad(399,124,'#167e79','#04273b'),gold,24);
+  icon(7,sx,438,82);stamp(sx,493,'七日修行',25,ivory,ink,0);
+  if(growth.sign<7&&growth.last<rewards.day())dot(sx+46,410);
+  touch('sign',sx,461,136,133);
   for(let i=0;i<hero.length;i++){
    follow(f.actors[i]);fighter(i,C,550,530)
   }
+  // Keep the career ribbon and the name on one plate, below both shoes.
+  const tag=x+25,base=y+6;
   for(let i=0;i<hero.length;i++){
-   follow(f.labels[i]);chip(null,x+37,y+4,216,50,hero[i]+'   ⇄','teal',27)
+   follow(f.labels[i]);
+   const lv=career.level(career.xp(growth,i)),title=career.title(growth,i);
+   plate(tag,base,346,50,grad(base-25,50,'#087f81','#02323e'),'#91dbce',22);
+   relief.type(tag-109,base,hero[i],28);
+   box(tag-57,base-16,175,32,16,'#072130');
+   text(tag+30,base,'Lv.'+lv+' · '+title,title.length>4?18:20,lv>=10?mint:gold);
+   relief.type(tag+141,base,'⇄',28)
   }
-  touch('swap',x+37,y+4,216,50);
+  touch('swap',tag,base,346,54);
   touch('swap',x,350,365,350);
   // The Douyin capsule can sit below the status bar in landscape.
   const compact=miniMode&&inset>0;
@@ -821,7 +865,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    text(C,580,ready?'房间演示  ·  开始后预览结算':'房间演示  ·  仅预览，不发送邀请',21,ivory,ink,6)
   }else{
    plate(C,62,414,73);icon(0,C-170,54,99);text(C-45,60,ranks.me?.tier||'未定级',36,ivory);text(C+102,60,ranks.me?ranks.me.points+' 分':'—',29,gold);
-   chip(null,C,115,254,43,'真人排位  ·  三局两胜','light',24);
+   chip(null,C,115,254,43,'同段排位  ·  三局两胜','light',24);
    vs(320,Math.min(136,W*.093));
    chip(search?null:'swap',a,500,315,59,hero[pref.skin],'red',34);
    if(!search){arrows(a-123,501,27,gold,-1);arrows(a+123,501,27)}
@@ -834,11 +878,12 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
     if(!search)touch('role/'+i,x,637,100,115)
    }
    if(!search)chip('@help',424,646,211,75,'招式表','dark',27,8);
+   else if(match.fill)chip(match.human?null:'@waitHuman',424,646,192,67,match.human?'仅匹配真人':'只等真人','dark',24);
    stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
    button(search?'rank':'search',W-272,633,446,118,search?'取消匹配':'开始匹配',51,search,0);
    if(search){
     const elapsed=Math.floor(match.ms/1000);
-    text(C,563,(match.online?'正在寻找玩家':'本地匹配')+'  ·  '+elapsed+' 秒  ·  10–15 秒补入人机',22,ivory,ink,6);
+    text(C,563,(match.online?'正在寻找玩家':'本地匹配')+'  ·  '+elapsed+' 秒  ·  '+(match.human?'仅限同段位真人':match.fill?'优先真人，超时陪练补位':'优先匹配同段位'),22,ivory,ink,6);
     if(!pref.reduce)animate(()=>{
      c.save();const t=clock%1;c.globalAlpha=1-t;ring(b,321,76+88*t,mint,5);c.restore()
     })
@@ -860,7 +905,9 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   icon(win?0:4,p,99,178);
   stamp(p,213,online?online.ranked?'排位赛':'好友对决':real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
   text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
-  text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
+  if(online?.rewardError)text(p,363,'成长奖励未保存',24,gold);
+  else if(real?.done&&receipt)text(p,363,'Lv.'+receipt.up+'   经验 +'+receipt.exp+'   金币 +'+receipt.coins+(receipt.first?'  首胜':''),26,mint);
+  else text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
   line([[p-w*.43,407],[p+w*.43,407]],gold,3);
   if(online){
    const r=online.rating,waiting=online.vote===online.seat;
@@ -871,7 +918,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    if(online.ranked||!waiting&&!online.gone)button('@again',p,611,w*.91,133,online.ranked?'重新匹配':'再战一场',68,false,4);
    return
   }
-  text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory);
+  text(p,451,real?.bot?'进阶人机  ·  不计段位':real?levels[real.difficulty??pref.level]+'  ·  '+(real.done?'挑战结束':'三局两胜'):'好友房   '+code,28,ivory);
   chip('@home',145,664,224,62,'返回大厅','dark',26);
   if(real&&real.replay)chip('@replay',414,664,220,62,'回看终结','teal',26);
   if(!real)text(p,529,'结算预览  ·  不计入战绩',21,ivory,ink,6);
@@ -886,7 +933,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   icon(6,p-164,146,135);stamp(p+24,150,'人机挑战',50);
   levels.forEach((s,i)=>chip('level/'+i,p+(i-1)*183,254,164,67,s,pref.level===i?'light':'dark',29));
   button('@start',p,364,481,93,'开始挑战',43,false,4);
-  chip('@train',p,483,530,70,'自由训练','teal',32);
+  chip('@train',p-140,483,250,70,'自由训练','teal',29);
+  chip('@guide',p+140,483,250,70,'新手引导','light',29);
   [['help','招式表'],['menuBook','食材图鉴'],['arts','奥义演示'],['demo','特写预览']].forEach(([id,s],i)=>{
    chip('@'+id,p+(i-1.5)*149,586,135,61,s,'dark',22)
   })
@@ -931,7 +979,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(!ranks.lists){text(C,400,ranks.status,32,ivory);return}
   const {top,position}=ranks.lists[tab];
-  if(!top.length)text(C,393,'暂无战绩，完成首场真人排位即可上榜',29,ivory);
+  if(!top.length)text(C,393,'暂无战绩，完成首场排位即可上榜',29,ivory);
   function row(r,i,place){
    const y=265+i*67,me=i===5;
    box(C-494,y-28,988,57,17,me?'#157878':'#011e30aa',me?mint:null);
@@ -1072,11 +1120,54 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   text(p,569,shop?'道具暂未开售':'外观预览',30,gold)
  }
  function profile(){
-  fighter(pref.skin,C-284,576,350);
-  stamp(C+164,236,ranks.me?.name||'山野拳手',47);icon(0,C+28,335,113);text(C+216,337,ranks.me?ranks.me.tier+' · '+ranks.me.points+' 分':'暂无排位数据',30,gold);
-  text(C+175,439,'人机战绩   '+pref.wins+' 胜 / '+pref.played+' 场',30,ivory);
-  text(C+175,499,'最高连击   '+pref.best,28,mint);
-  chip('@settings',C+175,580,265,66,'游戏设置','teal',28)
+  const i=pref.skin,x=C+165,xp=career.xp(growth,i),lv=career.level(xp),n=lv===30?100:xp%100;
+  fighter(i,C-294,552,337);
+  chip('swap',C-294,574,255,55,hero[i]+'   ⇄','teal',26);
+  stamp(x,201,ranks.me?.name||'山野拳手',40);
+  text(x,259,(ranks.me?ranks.me.tier+'  '+ranks.me.points+' 分':'未定级')+'   ·   '+career.title(growth,i),26,gold);
+  text(x,319,hero[i]+'   Lv.'+lv+'   '+career.rank(growth,i),28,ivory);
+  box(x-233,350,466,16,8,ink);if(n)box(x-233,350,4+4.62*n,16,8,mint);
+  text(x,398,lv===30?'熟练度已满':n+' / 100 经验   ·   5 / 10 / 20 / 30 级晋升',21,mint);
+  text(x,445,'人机  '+pref.wins+' 胜 / '+pref.played+' 场    最高连击  '+pref.best,23,ivory);
+  text(x,493,'每位拳手达到 5 级，自动奖励 200 金币',21,gold);
+  chip('titles',x-126,565,234,62,'我的称号','light',26);
+  chip('@settings',x+126,565,234,62,'游戏设置','teal',26)
+ }
+ function badges(){
+  chip('title/0',C,185,524,63,(growth.title?'切换熟练度称号':'佩戴中')+'  ·  '+career.rank(growth,pref.skin),'light',26);
+  career.titles.forEach(([name,hint,k,goal],i)=>{
+   const x=C+(i%2?245:-245),y=291+Math.floor(i/2)*128,ok=growth[k]>=goal;
+   plate(x,y,464,111,ok?'#125257':navy,ok?gold:'#48717a',18);
+   text(x-92,y-20,name,28,ok?gold:ivory);
+   text(x+116,y-19,ok?growth.title===i+1?'已佩戴':'点击佩戴':growth[k]+' / '+goal,22,ok?mint:ivory);
+   text(x,y+23,hint,21,ivory);
+   touch('title/'+(i+1),x,y,460,108)
+  });
+  text(C,670,notice||'完整对局累计  ·  训练场不计入称号',22,gold,ink,5)
+ }
+ function sign(){
+  stamp(C,182,'苍山七日修行',42);
+  text(C,238,'累计登录  ·  中断不重置  ·  第七日领取牛肝菌皮肤',23,ivory);
+  const ready=growth.last<rewards.day()&&growth.sign<7;
+  career.gifts.forEach((g,i)=>{
+   const x=C+(i-3)*139,got=i<growth.sign,now=ready&&i===growth.sign;
+   plate(x,383,127,226,grad(270,226,...(now?['#ad481c','#63162a']:got?['#1d625e','#06303b']:['#164358','#071c30'])),now?ivory:gold,20);
+   text(x,304,'第 '+(i+1)+' 天',22,ivory);
+   if(g==='s05')figure(0,x,425,100,false,5,0,false,false,0);
+   else if(g==='g3')c.model('Mitt',x-48,330,96,96,gear.appearance(0,3));
+   else icon(7,x,378,78);
+   text(x,443,giftName(g),21,gold);
+   text(x,475,got?'已领取':now?'可领取':'待开启',18,got?mint:ivory)
+  });
+  chip('checkin',C,560,380,68,ready?'领取今日奖励':growth.sign===7?'七日修行已完成':'明日再来',ready?'light':'dark',28);
+  text(C,614,notice||'北京时间零点刷新  ·  已购买的同款自动抵扣',20,mint)
+ }
+ function welcome(){
+  icon(6,C,227,150);stamp(C,341,'一拳把对手打下锅！',49);
+  text(C,412,'移动、出拳、闪避、绝招  ·  四步入门',28,ivory);
+  chip('back',C-170,517,258,76,'跳过','dark',30);
+  chip('@guide',C+145,517,312,76,'开始学拳','light',32);
+  text(C,601,'随时可以从训练场重新学习',22,mint)
  }
  function collection(){
   background('Gym',.45);header(panels[page]);
@@ -1085,10 +1176,13 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   else if(page==='daily')daily();
   else if(page==='mail')mailbox();
   else if(page==='news')news();
+  else if(page==='sign')sign();
+  else if(page==='titles')badges();
+  else if(page==='welcome')welcome();
   else if(page==='profile')profile();
   else catalog(page==='shop');
-  const hints={shop:tab===3?'':'测试价  ·  使用金币解锁',daily:notice||'北京时间 0 点刷新  ·  前四项可在训练场完成  ·  胜场按整场结算',
-   mail:notice||'一键清理会保留未领取的附件',board:scope?'好友榜仅展示已同步的微信好友战绩':'真人胜 +20  ·  负 −10  ·  人机不计分'};
+  const hints={shop:tab===3?'':'排位首胜额外奖励 100 金币',daily:notice||'北京时间 0 点刷新  ·  前四项可在训练场完成  ·  胜场按整场结算',
+   mail:notice||'一键清理会保留未领取的附件',board:scope?'好友榜仅展示已同步的微信好友战绩':'排位胜 +20  ·  负 −10  ·  补位同分'};
   if(mitts())text(C,687,'拳套属性仅训练与人机生效',23,ivory,ink,6);
   else if(costumes()&&!owned(browse))text(C,687,'可提前穿戴，角色需单独解锁',23,ivory,ink,6);
   else if(hints[page])text(C,669,hints[page],23,ivory,ink,6)
@@ -1113,7 +1207,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   });
   c.restore()
  }
- return {palette,portrait,loadout,coins,wallet,restoreWallet,progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
+ return {palette,portrait,loadout,coins,wallet,restoreWallet,finish,receipt:r=>{receipt=r},progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
   entering:()=>!!lift,handle,back,key,current:()=>page,reset:()=>go('home'),atHome:()=>page==='home',
   step,gesture,release,picking:()=>!!focus,inHall:()=>page==='home'||!!focus,
   travelling:()=>!!focus&&(focus.time<flight||!!focus.slide||!!focus.drag?.swipe||focus.closing)}

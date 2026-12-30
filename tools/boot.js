@@ -54,7 +54,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    drawImage(image){if(image.drawn)for(const s of image.drawn)labels.add(s)}});
   return {drawn,style:{},addEventListener:bind,getContext:t=>t==='webgl'?gl:ctx2}
  };
- const screen=canvas(),storage=()=>bad?'{"skin":9,"played":7,"level":99,"best":null,"wins":"oops","pad":{"jab":false}}':'{';
+ const screen=canvas(),storage=key=>key==='pot2-role'?JSON.stringify({journal:{bank:30000}}):bad?'{"skin":9,"played":7,"level":99,"best":null,"wins":"oops","pad":{"jab":false}}':'{';
  const save=(key,value)=>{
   if(key==='pot2-role'&&!JSON.parse(value).morel)return;
   throw Error('simulated quota')
@@ -82,7 +82,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   if(host==='wx'&&!baseline&&!bad){
    const pad={width:1280,stick:[135,567,1],jab:[1195,556,1],heavy:[1147,429,1],
     dash:[1064,581,1],super:[1031,457,1],guard:[953,549,1],parry:[887,628,1]};
-   ctx.wx.getStorageSync=key=>key==='pot2'?JSON.stringify({pad}):storage()
+   ctx.wx.getStorageSync=key=>key==='pot2'?JSON.stringify({pad}):storage(key)
   }
   if(host==='tt'){
    ctx.tt=ctx.wx;delete ctx.wx;
@@ -178,7 +178,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    press(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();
    const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
-   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5});assert.equal(rank.p,4)}
+   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1});assert.equal(rank.p,4)}
    const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5}:{};
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
    advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
@@ -211,13 +211,16 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    press(145,664,'排位赛')
   }
   const held=menuUploads;
+  seen('七日修行');seen('Lv.1 · 初出茅庐');
   tap(440,355);advance(40);seen('选择出战角色');
-  assert(!labels.has('排位赛')&&!labels.has('每日挑战'),'home panels flew out');
+  assert(!labels.has('排位赛')&&!labels.has('每日挑战')&&!labels.has('七日修行')&&
+   !Array.from(labels).some(s=>s.startsWith('Lv.')),'home panels flew out');
   tap(416,643);advance(20);seen('翠旋破风拳');
   assert.equal(menuUploads,held,'camera and rail reuse the menu vertex buffers');
-  press(1073,443,'50 金币解锁');
-  press(69,56,'选择出战角色');tap(416,643);advance(20);press(1073,443,'40 金币解锁');
+  press(1073,443,'3500 金币解锁');
+  press(69,56,'选择出战角色');tap(416,643);advance(20);press(1073,443,'2000 金币解锁');
   press(852,579,'本机存储不可用，未扣款');press(69,56,'选择出战角色');tap(69,56);advance(56);seen('排位赛');
+  seen('七日修行');seen('Lv.1 · 初出茅庐');
   press(1030,270,'开始匹配');press(174,638,'前往商店');press(69,56,'开始匹配');
   if(host==='tt')assert(audioStarts>0,'no menu sound on native gain nodes');
   press(1008,633,'取消匹配');press(1008,633,'开始匹配');
@@ -227,7 +230,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    for(let i=1;i<=6;i++)press(480,308,'加入房间');
    if(mobileRank){
     press(640,623,'连 接 中');socket.open();
-    assert.deepEqual(socket.messages[0],{type:'rules',p:5});
+    assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:false,growth:1});
     assert.equal(socket.messages[1].type,'join');assert.equal(socket.messages[1].code,'111111');
     socket.receive({type:'missing'});advance();seen('房间不存在、已满或已关闭')
    }
@@ -259,7 +262,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   press(260,652,'赤焰原色');press(852,341,'穿戴皮肤');press(852,576,'已穿戴');
   press(852,271,'苍岚原色');press(1033,341,'穿戴皮肤');press(852,576,'已穿戴');
   press(672,271,'牛肝菌 · 苍山夜雪');seen('已穿戴');back();
-  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,467,'30 金币购买并穿戴');press(852,584,'购买成功，已穿戴');
+  press(430,653,'角色');press(790,193,'牛肝菌 · 苍山夜雪');press(1033,467,'6000 金币购买并穿戴');press(852,584,'购买成功，已穿戴');
   press(920,193,'原装拳套');seen('全角色通用');press(1032,467,'回气 +5%');press(852,584,'购买成功，已穿戴');
   press(1032,193,'训练卷');back();
   press(260,652,'穿戴中');press(852,193,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
@@ -281,7 +284,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   tap(870,336);advance();tap(870,180);advance();seen('决胜时播放特写，结算后可以回看');
   tap(780,596);advance();seen('训练场');press(1050,630,'自由训练')
  }
- if(baseline)tap(640,657);else tap(915,483);
+ if(baseline)tap(640,657);else tap(775,483);
  if(host==='wx'&&!baseline)assert(!taps.at(-1).source.stopped,'training reset clipped the menu tap');
  advance(5);seen('木桩');tap(640,69);advance();seen('持防');
  if(host==='wx'&&!baseline){

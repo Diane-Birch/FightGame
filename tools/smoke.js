@@ -10,16 +10,20 @@ const on={},wx={
  createImage(){throw Error('image requested')},
  getWindowInfo(){return {windowWidth:innerWidth,windowHeight:innerHeight,pixelRatio:devicePixelRatio}},
  getFileSystemManager(){return {readFileSync(name){return Uint8Array.from(atob(window.pack[name]),c=>c.charCodeAt(0)).buffer}}},
- getStorageSync(){return ''},setStorageSync(){},onTouchStart(fn){on.down=fn},onTouchMove(fn){on.move=fn},
+ getStorageSync(k){return k==='pot2-guide-v1'&&window.repeatVisit?1:''},setStorageSync(){},onTouchStart(fn){on.down=fn},onTouchMove(fn){on.move=fn},
  onTouchEnd(fn){on.up=fn},onTouchCancel(fn){on.cancel=fn},onWindowResize(fn){on.resize=fn},onHide(fn){on.hide=fn},onShow(fn){on.show=fn}
 };
 `;
 const touch=`
  const emit=(kind,id,x,y)=>on[kind]({changedTouches:[{identifier:id,clientX:fit[0]+fit[2]*x,clientY:fit[1]+fit[2]*y}]});
  const tap=(x,y)=>{emit('down',91,x,y);emit('up',91,x,y);render(0)};
- render(0);tap(W*.81,632);tap(W*.714+224,586);check(cut.demo===1,'preview');
+ render(0);check(front.current()==='welcome','new player invitation');
+ tap(C-170,517);check(front.atHome(),'skip introduction');
+ tap(W*.81,632);tap(W*.714+140,483);check(lessonRun.step===0,'replay guide');
+ tap(C+389,166);check(mode==='home','leave lesson');
+ tap(W*.81,632);tap(W*.714+224,586);check(cut.demo===1,'preview');
  tick(1.9);render(0);check(cut.moment==='tooth'&&cut.frame.loose,'3D tooth');
- tap(C,320);check(mode==='home'&&pref.played===0,'preview exit');tap(W*.81,632);tap(W*.714,483);check(mode==='play'&&duel.training,'training');
+ tap(C,320);check(mode==='home'&&pref.played===0,'preview exit');tap(W*.81,632);tap(W*.714-140,483);check(mode==='play'&&duel.training,'training');
  emit('down',1,135,567);emit('move',1,188,539);tick(.47);
  check(duel.p[0].z<0&&duel.p[0].x>-1,'diagonal');
  emit('down',2,W-101,592);tick(.13);check(duel.p[0].atk&&stick,'multitouch');
@@ -131,6 +135,7 @@ const keys=`
  check(mode==='result'&&camera.dist===18&&snapshot===JSON.stringify([scores,pref.played,pref.wins]),'skip and stats');
  check(done&&scores[1]===2,'best of three');key('Escape');check(mode==='home','return');key('Tab');check(front.current()==='select'&&pref.skin===0,'open selector');
  tick(.68);key('Tab');tick(.3);key('Enter');check(front.current()==='shop','locked fighter');
+ front.restoreWallet({...front.wallet(),journal:{...front.wallet().journal,bank:50000}});
  front.handle('item/2');front.handle('buy');front.handle('buy');
  const receipt=localStorage.getItem('pot2-role');
  check(JSON.parse(receipt).jade&&!JSON.parse(receipt).morel,'independent jade unlock');
@@ -229,7 +234,7 @@ const layout=`
  tap(W-138,102);check(mode==='settings','save');tap(C+140,596);
  pref.pad=read().pad;livePad=null;
  check(currentPad()[1].x===W-460&&currentPad()[0].r===136.5,'reload stored pad');
- tap(W*.81,632);tap(W*.714,483);tick(.1);render(0);send(223,505,1);send(305,505,0);
+ tap(W*.81,632);tap(W*.714-140,483);tick(.1);render(0);send(223,505,1);send(305,505,0);
  check(stick&&stick.x===223&&stick.dx>.98&&stick.dx<=1,'stick distance');
  send(W-460,349,1,22);tick(.06);
  check(duel.p[0].atk.id==='jab'&&stick,'relocated multitouch');
@@ -240,7 +245,7 @@ const layout=`
  check(mode==='layout'&&editor.from==='settings','settings editor');
  tap(102,108);check(currentPad()[0].x===135,'reset preview');
  tap(270,46);check(mode==='settings'&&currentPad()[0].x===223,'cancel preserves');
- tap(C-148,596);tap(261,108);tap(W-138,102);tap(C+140,596);tap(W*.81,632);tap(W*.714,483);
+ tap(C-148,596);tap(261,108);tap(W-138,102);tap(C+140,596);tap(W*.81,632);tap(W*.714-140,483);
  check(mode==='play'&&currentPad()[0].x===W-223,'mirror');
  send(460,349,1);check(fingers[21]==='jab'&&!stick,'left hand punch');send(460,349,-1);
  send(W-223,505,1);check(stick&&stick.x===W-223,'right hand stick');send(W-223,505,-1);
@@ -877,6 +882,7 @@ const wardrobe=`
   if(frames.has(key))check(signature===frames.get(key),'skin changed body size or footing '+key);
   frames.set(key,signature)
  };
+ front.restoreWallet({...front.wallet(),journal:{...front.wallet().journal,bank:50000}});
  const initial=front.coins();
  for(let i=0;i<3;i++){
   front.handle('browse/'+i);
@@ -894,7 +900,7 @@ const wardrobe=`
   front.handle('item/'+j);front.handle('purchase');buttons=[];render(0);
   check(front.loadout(0)===50+j,'glove '+j)
  }
- check(initial-front.coins()===280,'one charge per item');
+ check(initial-front.coins()===36900,'one charge per item');
  for(let i=0;i<3;i++){
   pref.skin=i;start(true);render(0);duel.input('jab');tick(.12);render(0);home()
  }
@@ -908,8 +914,25 @@ const daily=`
  start(true);duel.p[0].x=-.94;duel.p[1].x=.94;duel.input('jab');tick(.3);
  check(front.wallet().journal.hits===1,'real training punch');
  home();front.handle('daily');front.handle('claim/0');front.handle('claim/0');
- check(front.coins()===2690,'first task paid once');
+ check(front.coins()===510,'first task paid once');
  front.progress('super');render(.4);render(0)`;
+const growth=`
+ home();front.handle('welcome');render(.4);render(0);action('guide');
+ check(lessonRun.step===0,'tutorial');action('skipGuide');check(mode==='home','skip');
+ for(let i=0;i<3;i++){
+  pref.skin=i;front.handle('training');action('guide');render(0);
+  keys.KeyD=true;tick(.92);keys.KeyD=false;
+  check(lessonRun.step===1,'approach '+lessonRun.step);action('jab');tick(.24);action('jab');tick(.63);
+  check(lessonRun.step===2,'double jab '+lessonRun.hits);
+  for(let k=0;k<140&&duel.lesson.phase!=='windup';k++)tick(.025);
+  tick(.135);action('dash');tick(.65);
+  check(lessonRun.step===3,'dodge '+duel.lesson.phase);action('super');tick(2.3);
+  check(lessonRun.step===4,'ultimate '+i);action('tryBout');
+  check(mode==='intro'&&duel.level===0,'first challenge');home()
+ }
+ front.handle('sign');render(.4);render(0)`;
+const titles=`home();front.handle('profile');render(.4);render(0);front.handle('titles');buttons=[];render(.4);render(0)`;
+const academy=`home();front.handle('training');render(.4);render(0);action('guide');render(0)`;
 const foyer=`home();menuInset=170;render(.4);render(0)`;
 const inbox=`home();front.handle('mail');render(.4);render(0)`;
 const news=`home();front.handle('news');render(.4);render(0)`;
@@ -925,7 +948,7 @@ const social=`
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker})){
+for(let [name,s] of Object.entries({growth,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -934,7 +957,7 @@ for(let [name,s] of Object.entries({foyer,daily,inbox,news,social,wardrobe,touch
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
  const input=['ttgestures','ttpicker'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker'].includes(name)?shim:'';
- const fixture=html.replace('const module={exports:{}};',reset+input+'const module={exports:{}};')
+ const fixture=html.replace('const module={exports:{}};',reset+'window.repeatVisit='+(name!=='touch')+';'+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');
  fs.writeFileSync('work/'+name+'QA.html',fixture

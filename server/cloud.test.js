@@ -68,6 +68,26 @@ test('wardrobe merges purchases, serializes quick changes and isolates accounts'
  login('a',a);assert.deepEqual(w,a.wallet);
  assert.equal(requests.length,0)
 });
+test('arena rewards arriving before a wallet acknowledgement survive pending offline changes',()=>{
+ const {career}=require('../mini/duel'),{normalize,day}=require('../mini/rewards');
+ let w={...empty,career:career.read(null,day()),journal:normalize()};
+ const requests=[],memory={};
+ const wx={getStorageSync:k=>memory[k],setStorageSync:(k,v)=>memory[k]=v,
+  login:o=>o.success({code:'test'}),request:o=>requests.push(o)};
+ const sync=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true,
+  {read:()=>w,restore:value=>w=value});
+ const respond=(statusCode,data)=>requests.shift().success({statusCode,data});
+ respond(200,{token:'token',owner:'a',progression:1,wardrobe:{revision:1,wallet:w},save:{skin:0},revision:1});
+ const online=structuredClone(w);career.award(online.career,0,true,'rank');
+ sync.dress(JSON.stringify(w={...w,journal:{...w.journal,hits:1}}));
+ sync.credit({revision:2,wallet:online});
+ respond(409,{revision:2,wallet:online});
+ assert.equal(w.career.net0,50);assert.equal(w.journal.hits,1);
+ assert.equal(requests.length,1);assert.equal(requests[0].data.revision,2);
+ respond(200,{revision:3,wallet:w});
+ sync.credit({revision:2,wallet:online});assert.equal(requests.length,0);
+ assert.equal(career.balance(w),650)
+});
 test('reward receipts are idempotent across devices, legacy saves, retries and midnight',async t=>{
  let record={revision:0,wallet:null};
  const store={login:async()=>({id:1,revision:0}),wardrobe:async()=>record,
@@ -93,7 +113,18 @@ test('reward receipts are idempotent across devices, legacy saves, retries and m
  const second=await send(1,next);assert.deepEqual(second.wallet.journal,next);
  const third=await send(2,{...normalize(),hits:1,mask:1,mail:7});
  assert.equal(third.wallet.journal.mask,3);assert.equal(third.wallet.journal.bank,10);
- const legacy=await send(3);assert.deepEqual(legacy.wallet,third.wallet)
+ const legacy=await send(3);assert.deepEqual(legacy.wallet,third.wallet);
+ const {career}=require('../mini/duel');
+ const initial=career.read(legacy.wallet,day());
+ const submit=(revision,c,items=[])=>post('wardrobe',{revision,wallet:{...legacy.wallet,items,career:c}});
+ assert.equal((await submit(4,{...initial,sign:2,last:day()})).status,422);
+ assert.equal((await submit(4,{...initial,net0:900,netBank:9000},['s15'])).status,422);
+ const receipt=await submit(4,{...initial,sign:1,last:day(),net0:900,netBank:9000});
+ assert.equal(receipt.wallet.career.net0,0);assert.equal(receipt.wallet.career.netBank,0);
+ assert.equal((await submit(5,{...receipt.wallet.career,sign:2})).status,422);
+ assert.equal((await submit(4,initial)).status,409);
+ assert.equal((await send(5)).status,422);
+ assert.equal(record.wallet.career.sign,1)
 });
 test('MySQL login, isolation, revisions, validation and arena storage',{skip:!process.env.TEST_MYSQL_PORT},async t=>{
  const store=await openStore({DB_NAME:'fightgame_test',DB_USER:'root',DB_PORT:process.env.TEST_MYSQL_PORT});
