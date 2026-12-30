@@ -181,7 +181,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1});assert.equal(rank.p,4)}
    const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5}:{};
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
-   advance();seen('匹配成功');socket.receive({type:'go'});advance(3);
+   advance();seen('匹配成功');seen('左侧 · 牛肝菌    你是 1P');socket.receive({type:'go'});advance(3);
    if(host==='wx'){
     const actions=()=>socket.messages.filter(m=>m.a).map(m=>[m.a,m.g]);
     tap(887,628);assert.deepEqual(actions(),[],'removed button still active');
@@ -198,7 +198,11 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    // compact forfeit screen. The plate updates, not the entire menu.
    press(1030,270,'开始匹配');press(1008,633,'取消匹配');socket.open();
    socket.receive({type:'round',seat:1,skins:[1,0],scores:[1,1],round:3,seed:8,duration:60,...rules});
+   advance();seen('左侧 · 牛肝菌    你是 2P');
    socket.receive({type:'go'});advance(3);
+   touch('Start',207,567);tap(1048,617);touch('End',207,567);
+   const roll=socket.messages.find(m=>m.a==='dash');
+   assert(roll&&roll.x===-1&&roll.z===0,'2P right thumb rolls toward the opponent');
    socket.receive({type:'sync',state:{p:[{hp:0},{hp:22,sore:-1,best:4}],winner:1,reason:'击倒'}});
    socket.receive({type:'score',scores:[1,2],done:true});advance(28);seen('K.O.');
    advance(55);seen('胜利');seen('2 : 1');seen('最高连击  4');seen('正在结算积分…');

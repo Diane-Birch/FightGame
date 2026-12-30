@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const Perspective=require('../mini/perspective');
 const {Duel,STEP,R,MAX_HP,DASH,GUARD_LOCK,shieldStage,moves}=require('../mini/duel');
 let tests=0;
 function test(name,run){run();tests++;console.log('PASS '+name)}
@@ -1523,5 +1524,88 @@ test('first win and online earnings cap roll over, rank and room XP remain indep
  assert.equal(c.streak,0);assert.equal(c.best,8);
  c=career.read({career:c},13);
  assert.equal(c.netBank,400);assert.equal(career.award(c,1,true,'rank').coins,150)
+});
+test('both seats stay left through two orbits, with screen-relative analogue input',()=>{
+ const g=field(),[a,b]=g.p,views=[new Perspective(),new Perspective()];
+ for(const hz of [30,60,120]){
+  let last;
+  for(let i=0;i<=6*hz;i++){
+   const t=i*Math.PI*2/(3*hz);
+   b.x=a.x+1.9*Math.cos(t);b.z=a.z+1.9*Math.sin(t);g.facePair();
+   const pair=views.map((v,seat)=>{
+    const {p}=v.scene(g,seat,g,[],1/hz);
+    assert.ok(p[1-seat].x-p[seat].x>1.38);
+    assert.ok(Math.sin(p[seat].dir)>0);
+    const axis=v.input(g,seat,.6,-.3);
+    assert.ok(Math.abs(v.x(...axis)-.6)<1e-8&&Math.abs(v.z(...axis)+.3)<1e-8);
+    assert.ok(Math.abs(Math.hypot(...v.input(g,seat,-1,1))-1)<1e-8);
+    return p
+   });
+   assert.ok(Math.abs(pair[0][0].x+pair[1][0].x)<1e-8&&pair[0][0].z===pair[1][0].z);
+   // Compare bases, not raw angles: the wrap through +/-pi must be invisible.
+   const {c,s}=views[0];
+   if(last)assert.ok(c*last.c+s*last.s>.99);
+   last={c,s}
+  }
+ }
+});
+test('holding forward on both clients closes the gap without orbiting on contact',()=>{
+ const {Arena}=require('../mini/duel');
+ const g=new Arena([0,1],11),views=[new Perspective(),new Perspective()];
+ let locked;
+ for(let i=0;i<180;i++){
+  g.frame(views.map((v,seat)=>{
+   v.scene(g,seat,g,[],1/60);
+   return [...v.input(g,seat,1,0).map(x=>Math.round(100*x)/100),false]
+  }));
+  if(i===60)locked=views[0].yaw;
+  if(i>60)assert.ok(Math.abs(views[0].yaw-locked)<.03)
+ }
+ assert.ok(g.p[1].x-g.p[0].x<1.7)
+});
+test('mixed prediction ticks cannot spin the view through a double roll',()=>{
+ const g=field(1.08),shown=Object.create(g);
+ shown.p=g.p.map(f=>({...f,dash:.09}));
+ for(const seat of [0,1]){
+  const v=new Perspective();
+  for(const gap of [1.08,.2,0,-.16,.03,.8,1.08]){
+   shown.p[0].x=-gap/2;shown.p[1].x=gap/2;
+   const p=v.scene(g,seat,shown,[],1/120).p;
+   assert.ok(p[1-seat].x-p[seat].x>.9&&Math.sin(p[seat].dir)>0);
+   assert.equal(v.yaw,0);
+   assert.equal(shown.p[0].x,-gap/2);assert.equal(g.p[0].x,-.54)
+  }
+ }
+});
+test('mirrored hits, food and finish stay on their marks without mutating prediction',()=>{
+ const g=field(),v=new Perspective(),shown=Object.create(g);
+ shown.p=g.p.map(f=>({...f}));const [a,b]=shown.p;
+ a.x=1;b.x=-2;b.z=2;
+ a.atk={dir:Math.atan2(-3,2),point:[-2,1,2]};
+ b.impact={rx:-1,rz:0};b.eat={x:b.x,z:b.z};
+ shown.food=[{sx:a.x,sz:a.z,x:b.x,z:b.z}];
+ shown.finishShot={ax:a.x,az:a.z,bx:b.x,bz:b.z,ex:0,ez:1};
+ const events=[{i:0,x:b.x,z:b.z,rx:-1,rz:0}];
+ const before=JSON.stringify([g,shown,events]);
+ for(const seat of [1,0]){
+  const stage=v.scene(g,seat,shown,events,1/60),[from,to]=stage.p;
+  assert.deepEqual(from.atk.point,[to.x,1,to.z]);
+  assert.equal(stage.food[0].sx,from.x);assert.equal(stage.food[0].z,to.z);
+  assert.equal(to.eat.x,to.x);assert.equal(v.effects[0].x,to.x);
+  assert.equal(v.effects[0].rz,to.impact.rz);
+  assert.equal(stage.finishShot.ax,from.x);assert.equal(stage.finishShot.bz,to.z);
+  assert.equal(JSON.stringify([g,shown,events]),before)
+ }
+});
+test('a training reset or rematch restores the initial controls before the first frame',()=>{
+ const v=new Perspective(),g=new Duel(0,-1);
+ g.p[0].x=2;g.p[1].x=-2;v.scene(g,0,g,[],.016);
+ assert.ok(v.input(g,0,1,0)[0]<0);
+ const yaw=v.yaw;
+ g.p[1].x=g.p[0].x;g.p[1].z=g.p[0].z;v.scene(g,0,g,[],.016);
+ assert.equal(v.yaw,yaw);
+ g.setPractice(1);assert.deepEqual(v.input(g,0,1,0),[1,0]);
+ const next=field();assert.deepEqual(v.input(next,1,1,0),[-1,0]);
+ assert.deepEqual(v.input(next,1,0,0),[0,0])
 });
 console.log(tests,'checks passed')

@@ -4,6 +4,7 @@ const {Arena,Duel,moves,R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes
 const gear=require('./gear.js'),engraving=require('./ink.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
+const Perspective=require('./perspective.js'),perspective=new Perspective();
 const {atan2,hypot,sqrt,pow}=Math;
 let W=1280,H=720,C=640;
 const PI=Math.PI,T=PI*2,{max,min,cos,sin,exp,abs}=Math;
@@ -509,8 +510,7 @@ function project(x,y,z){
 // separate cutaway or a second match clock. A draw has no winning fighter.
 const WIN_START=.32,WIN_CUT=2.77;
 function winSide(){
- const [a,b]=duel.p;
- return (b.x<a.x?-1:1)*(duel.winner===0?1:-1)
+ return hudRight(duel.winner)?-1:1
 }
 function counterFocus(f){
  const a=f.atk;
@@ -543,6 +543,12 @@ function setCamera(dt){
   v.x=mix(v.x,w.x+winSide()*1.25,k);
   v.z=mix(v.z,w.z,k);v.y=mix(v.y,1.34,k);
   v.zoom=mix(v.zoom,131,k);v.s=mix(v.s,.28,k);v.c=sqrt(1-v.s*v.s)
+ }
+ // At the lip, a slow pan must not leave both anchors on the same
+ // half of the display. Keep some lead room without snapping to centre.
+ if(!home&&!close){
+  const mid=(a.x+b.x)*.5,slack=abs(b.x-a.x)*.22;
+  v.x=clamp(v.x,mid-slack,mid+slack)
  }
  v.sx=reduced?0:kick*sin(now*162)*8;v.sy=reduced?0:kick*cos(now*145)*6;
 }
@@ -973,7 +979,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
   const a=f.atk,age=a.age+duel.after;
   f={...f,atk:age<a.m[0]+a.m[1]?{...a,age}:null}
  }
- const id=f.i,sg=id?-1:1,home=mode==='home'||mode==='settings'||mode==='lobby';
+ const id=f.i,sg=hudRight(id)?-1:1,home=mode==='home'||mode==='settings'||mode==='lobby';
  const losing=duel.winner===1-id,won=duel.winner===id;
  const fall=losing?sat(duel.after*1.82):0,out=losing&&duel.reason==='落锅';
  const t=duel.fxTime*5+id*2.1,walk=f.walk;
@@ -2187,7 +2193,7 @@ function feastRenderer(){
 let chargeBytes;
 const ringHistory=new WeakMap();
 function ringState(f,t){
- const key=net?.play?net.play.game.p[f.i]:f;
+ const key=net?.play?net.play.game.p[f.i]:f.ringOwner||f;
  let s=ringHistory.get(key);
  if(!s){
   s={target:f.chi,from:f.chi,units:f.chi,at:t-1,span:0,cast:-10};
@@ -2683,7 +2689,7 @@ const smooth=(a,b,t)=>{const x=sat((t-a)/(b-a));return x*x*(3-2*x)};
 function openCut(replay=false,shot=duel.finishShot,moment='',demo=0){
  if(!shot)return;
  const dx=shot.bx-shot.ax,dz=shot.bz-shot.az,dist=hypot(dx,dz);
- const s=abs(dx)>.14?Math.sign(dx):(shot.attacker?-1:1);
+ const s=hudRight(shot.attacker)?-1:1;
  const yaw=atan2(dz*s,dx*s);
  cut={...shot,s,yaw,t:0,replay,out:shot.reason==='落锅',moment,demo,
   length:moment?(demo?1.38:DETAIL_END):CUT_END,
@@ -3219,8 +3225,7 @@ function event(e){
  }
  remember(e)
 }
-// A plate owns one display lane, not a seat or a simulation timer. Keep
-// its launch side even if the fighters roll past one another midway through.
+// Keep each fighter's announcements in the same lane as their health bar.
 function remember(e){
  const skin=duel.p[e.i].skin,item={...e,born:now,skin};
  const busy=s=>fx.some(f=>f.card?.side===s&&now-f.born<f.card.life+f.card.delay&&f.card.retired===undefined);
@@ -3294,16 +3299,10 @@ function previewArts(page){
 let swipes={};
 // Online matches use the page origin. No credentials or persistent account.
 let net=null;
-const own=()=>duel.p[net?net.seat:0];
-// Position belongs to the current view; seat, score and inputs never change hands.
-let sideDuel,leftSeat=0;
-const hudRight=i=>i!==leftSeat;
-function alignHud(){
- const [a,b]=duel.p;
- const gap=project(b.x,b.y,b.z)[0]-project(a.x,a.y,a.z)[0];
- if(sideDuel!==duel||abs(gap)>12)leftSeat=gap<0?1:0;
- sideDuel=duel
-}
+// Ownership never depends on predicted positions, fighter type or facing.
+const localSeat=()=>net?.seat??0;
+const own=()=>duel.p[localSeat()];
+const hudRight=i=>i!==localSeat();
 function disconnect(){
  if(!net)return;
  const old=net;net=null;
@@ -3605,7 +3604,7 @@ function arenaOverlay(){
  if(mode==='intro'){
   c.save();c.globalAlpha=smooth(0,.144,timeIn);
   text(C,275,round===1?'匹配成功':'第 '+round+' 局',64,gold,ink,11);
-  text(C,366,(hudRight(net.seat)?'右侧':'左侧')+' · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
+  text(C,366,'左侧 · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
   c.restore();
   return
  }
@@ -3626,7 +3625,7 @@ function arenaOverlay(){
   endCall(duel.reason,duel.winner<0?0:winSide(),now-net.resultAt,1.18);return
  }
  panel(draw?'平 局':won?(done?'擂 主！':'拿下一局'):(done?'惜 败':'失去一局'),660,400);
- text(C,313,scores[leftSeat]+'  :  '+scores[1-leftSeat],70,gold,ink,7);
+ text(C,313,scores[net.seat]+'  :  '+scores[1-net.seat],70,gold,ink,7);
  if(done&&net.ranked){
   const r=net.rating;
   text(C,385,(net.forfeit?'对手离开 · ':'')+(r?r.tier+'  '+r.points+' 分  ·  '+r.wins+' 胜 '+r.losses+' 负':net.unrated?'积分保存失败':'正在结算积分…'),24,cream);
@@ -4439,7 +4438,7 @@ function hud(){
  const active=mode==='play'&&duel.winner===null;
  if(active&&!duel.training&&a.hp===a.trail&&b.hp===b.trail){
   const held=Object.values(fingers);
-  const key=[W,gaugeEdge(),leftSeat,a.skin,b.skin,outfitCode(0,a.skin),outfitCode(1,b.skin),a.hp,b.hp,a.lifeline,b.lifeline,...scores,
+  const key=[W,gaugeEdge(),a.skin,b.skin,outfitCode(0,a.skin),outfitCode(1,b.skin),a.hp,b.hp,a.lifeline,b.lifeline,...scores,
    round,Math.ceil(duel.duration-duel.time),
    net?net.seat:-1,net?.bot,pref.audio,held.includes('audio'),held.includes('pause')].join();
   cachedArt('score',key,scoreboard)
@@ -5005,7 +5004,7 @@ function announcements(){
    caption(label,kind,tone,C,food?178:545,food?min(W*.18,297):248,age,life,1,dismiss);
    continue
   }
-  const f=duel.p[side===1?leftSeat:1-leftSeat],guarded=f.guard||f.shield<100;
+  const f=duel.p[side===1?localSeat():1-localSeat()],guarded=f.guard||f.shield<100;
   const since=f.flavour?duel.time-f.flavour.at:Infinity;
   let badges=0;
   for(let j=0;j<f.buff.length;j++)if(f.buff[j]||since<1.24&&f.flavour.k===j)badges++;
@@ -5440,9 +5439,9 @@ if(miniMode){
  screen.oncontextmenu=e=>e.preventDefault();
 }
 function moveAxis(){
- if(stick)return [stick.dx,stick.dz];
- return [Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft)),
-         Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp))]
+ const x=stick?stick.dx:Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft));
+ const z=stick?stick.dz:Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp));
+ return perspective.input(duel,localSeat(),x,z)
 }
 function update(dt){
  if(portrait||hidden||graphicsLost)return;
@@ -5506,10 +5505,12 @@ function update(dt){
 }
 function render(dt){
  if(graphicsLost)return;
- if(!net||mode!=='play'||net.page!=='fight'||duel.winner!==null)return paint(dt);
- const game=duel;
- duel=net.play.view;
- try{paint(dt)}finally{duel=game}
+ if(cut||portrait||mode!=='play'&&mode!=='intro'&&mode!=='pause'&&mode!=='layout')return paint(dt);
+ const game=duel,events=fx;
+ const shown=net?.page==='fight'&&mode==='play'&&game.winner===null?net.play.view:game;
+ duel=perspective.scene(game,localSeat(),shown,events,mode==='pause'||mode==='layout'?0:dt);
+ fx=perspective.effects;
+ try{paint(dt)}finally{duel=game;fx=events}
 }
 let menuStamp='',refreshMenu=true;
 function paint(dt){
@@ -5544,7 +5545,6 @@ function paint(dt){
  }
  refreshMenu=true;
  setCamera(dt);
- alignHud();
  gl.clearColor(.09,.05,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(first)background(bg.ctx);
  const omit=(!cut&&engraving.covered(camera,W,R)?1:0)|(quality.tier>=2?2:0);

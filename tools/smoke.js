@@ -103,7 +103,9 @@ const keys=`
  const previousMatches=pref.played;
  pref.skin=0;home();action('demo');tick(1.38*3+CUT_END+.1);check(mode==='home'&&pref.played===previousMatches,'demo');
  for(const skin of [0,1])for(const s of [-1,1])for(const dist of [1.98,2.28]){
-  const q={ax:0,az:0,bx:s*dist,bz:0,ex:s*dist,ez:0,move:skin?'cyclone':'fin',attacker:0,skin,other:1-skin,before:13,after:0,reason:'击倒'};
+  // Simulate a finisher after the players have circled each other. The
+  // attacker must enter from their HUD side, not the raw world-X side.
+  const q={ax:0,az:0,bx:-s*dist,bz:0,ex:-s*dist,ez:0,move:skin?'cyclone':'fin',attacker:s>0?0:1,skin,other:1-skin,before:13,after:0,reason:'击倒'};
   openCut(true,q);tick(.9);const glove=cut.frame.glove[0];
   check(cut.frame.pressure===0,'no premature dent');
   tick(.36);render(0);const peak=cut.frame;
@@ -183,7 +185,7 @@ const arts=`
   start();duel.cpu=false;change('play');scores=[1,0];
   duel.p[0].chi=100;duel.p[0].x=-facing;duel.p[1].x=facing;duel.p[1].hp=8;
   duel.input('super',0,[facing,0]);tick(.75);
-  check(done&&mode==='cinema'&&cut.special&&!cut.replay,'clinch with art');
+  check(done&&mode==='cinema'&&cut.special&&!cut.replay&&cut.s===1,'local clinch stays left');
   tick(1.26-cut.t);render(0);check(apparitions.length===1&&cut.frame.pressure===1,'special close-up');
   key('Space');key('Enter');key('KeyR');tap(C,310);check(mode==='cinema','no early result');
   key('Escape');const saved=cut.t;tick(1);check(mode==='pause'&&cut.t===saved,'pause in slow motion');key('Escape');
@@ -809,13 +811,31 @@ const online=`
  check(net.page==='finished'&&net.rating.points===20,'opponent disconnected before final snapshot');
  action('leave');check(mode==='home'&&!net,'return from rank');
  home();
+ const rings=drawCharge,write=text;
+ let bodies=0,labels=0;
+ drawCharge=(a,b,v)=>{
+  if(net?.page==='fight'){
+   const x=f=>project(f.x,f.y,f.z)[0];
+   check(x(own())<C&&x(duel.p[1-net.seat])>C,'local fighter and rival straddle the centre');
+   bodies++
+  }
+  rings(a,b,v)
+ };
+ text=(x,y,label,...rest)=>{
+  if(y===33&&/我方$|对手$/.test(label)){
+   check((x<C)===label.endsWith('我方'),'health label on local side');
+   labels++
+  }
+  write(x,y,label,...rest)
+ };
  for(const seat of [0,1]){
   lobby();
   receiveArena({type:'round',seat,skins:[1,1],scores:[1,0],round:2,seed:24,duration:60});
   const [a,b]=duel.p,other=duel.p[1-seat];
   other.chi=100;own().chi=37;
   render(1/120);
-  check(a.x<0&&b.x>0&&leftSeat===0&&own().i===seat,'spawn and seat');
+  check(a.x<0&&b.x>0&&!hudRight(seat)&&hudRight(other.i)&&own().i===seat,'local HUD, unchanged seats');
+  keys.KeyD=true;check(moveAxis()[0]===(seat?-1:1),'forward key per seat');delete keys.KeyD;
   check(ringHistory.has(own())&&!ringHistory.has(other),'local meter only');
   receiveArena({type:'go'});
   const state=JSON.stringify(duel),draw=drawCharge;
@@ -837,9 +857,12 @@ const online=`
   check(ringHistory.has(own())&&!ringHistory.has(other),'stable local ring through prediction');
   const [left,right]=net.play.view.p;
   left.x=1;right.x=-1;render(1/60);
-  check(hudRight(a.i)&&!hudRight(b.i)&&own().i===seat&&scores[0]===1,'swap bars not seats');
+  check(!hudRight(seat)&&hudRight(other.i)&&own().i===seat&&scores[0]===1,'no swap on crossover');
+  check(left.x===1&&right.x===-1&&duel===net.play.game,'view coordinates stay out of prediction');
+  keys.KeyA=true;check(perspective.x(...moveAxis())<-.999,'backpedal after crossover');delete keys.KeyA;
+  left.x=right.x=3.9;left.z=-.91;right.z=1;render(1/60);
   left.x=-.01;right.x=.01;render(1/60);
-  check(leftSeat===1,'overlap hysteresis');
+  check(!hudRight(seat)&&hudRight(other.i),'no swap on overlap');
   event({type:'super',i:other.i});
   render(1/60);
   check(!ringHistory.has(other),'no remote meter flash');
@@ -864,6 +887,8 @@ const online=`
   check(net.coolUntil>now,'early roll shows remaining cooldown');
   home()
  }
+ drawCharge=rings;text=write;
+ check(bodies>=12&&labels>=8,'projected both seats and their health labels');
 `;
 const wardrobe=`
 

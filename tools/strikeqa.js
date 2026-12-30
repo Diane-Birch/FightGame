@@ -39,7 +39,7 @@ module.exports=function strikeQA(){
  }
  function fight(skin=0){
   pref.skin=skin;start();change('play');duel.cpu=false;
-  const [a,b]=duel.p;a.x=-1.12;b.x=1.12;a.z=b.z=0;duel.facePair();alignHud();
+  const [a,b]=duel.p;a.x=-1.12;b.x=1.12;a.z=b.z=0;duel.facePair();
   return [a,b]
  }
  const [a,b]=fight();a.chi=b.chi=100;
@@ -54,8 +54,9 @@ module.exports=function strikeQA(){
  check(old.retired>0&&cards().some(o=>o.label==='精准闪避！'&&o.delay>0),'interrupt without restarting');
  fight();duel.input('jab');duel.tapGuard(1);tick(.26);
  check(cards().length===1&&cards()[0].side===-1&&cards()[0].label==='精准格挡！','parry has no duplicate guard');
- const [l,r]=duel.p;l.x=1.2;r.x=-1.2;alignHud();
- check(cards()[0].side===-1,'launched call retains side on crossover');
+ const [l,r]=duel.p;l.x=1.2;r.x=-1.2;duel.facePair();render(.016);
+ check(cards()[0].side===-1&&!hudRight(0)&&hudRight(1),'launched call retains side on crossover');
+ remember({type:'super',i:0});check(cards().at(-1).side===1,'new local call stays on the left');
  const [actorAtEdge]=fight();remember({type:'super',i:0});tick(.21);render(0);
  const word=cards()[0],wide=word.w;
  actorAtEdge.x=-2.84;actorAtEdge.z=-2.75;
