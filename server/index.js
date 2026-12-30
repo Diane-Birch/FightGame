@@ -13,7 +13,7 @@ function releaseBites(game,inputs) {
   return first||second;
 }
 
-function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) {
+function createServer({intro=2000, interval=2800, duration=60,store,verify,deploy}={}) {
   const sessions=new Map(),ranked=new Set();
   const {league,identity}=require('./league'),ladder=league(store);
   const api=store&&require('./cloud').cloudApi(store,verify,sessions);
@@ -21,6 +21,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
   const gzip = gzipSync(page);
   const server = http.createServer((req,res)=>{
     if(!/^[a-z0-9.:[\]-]+$/i.test(req.headers.host||''))return res.writeHead(400).end();
+    if(deploy&&req.url==='/ops/game-release')return deploy.handle(req,res,guests.size>0);
     if(api&&req.url.startsWith('/cloud/'))return api(req,res);
     if(req.method!=='GET' && req.method!=='HEAD') return res.writeHead(405).end();
     if(req.url==='/health') return res.writeHead(200,{'Content-Type':'text/plain'}).end('hotpot-v1');
@@ -203,6 +204,7 @@ function createServer({intro=2000, interval=2800, duration=60,store,verify}={}) 
     }
   }
   server.on('upgrade',(req,socket,head)=>{
+    if(deploy?.draining())return socket.destroy();
     const ip=req.socket.remoteAddress;
     const origin=req.headers.origin;
     const mobile=req.url==='/arena/ranked';
@@ -246,7 +248,9 @@ if(require.main===module){
       store=await require('./cloud').openStore();
       if(!process.env.DY_SECRET||!process.env.DY_APP_ID)console.warn('抖音登录未配置');
     }
-    createServer({store}).listen(port,store?'127.0.0.1':process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
+    const gateway='C:/Program Files/FightGameDeploy/gateway.cjs';
+    const deploy=store&&process.platform==='win32'&&require('node:fs').existsSync(gateway)?require(gateway)():null;
+    createServer({store,deploy}).listen(port,store?'127.0.0.1':process.env.HOST||'0.0.0.0',()=>console.log('Hotpot listening on '+port));
   }
   start().catch(()=>{console.error('数据库初始化失败，请检查本机连接和权限');process.exitCode=1});
 }

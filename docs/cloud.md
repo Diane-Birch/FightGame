@@ -20,7 +20,26 @@
 
 ## 当前 Windows 部署的维护
 
-### 从已提交的版本更新
+### 通过现有 HTTPS 签名部署
+
+仅在用户明确要求部署服务器时执行。提交或推送到 GitHub 不触发部署。使用首次配置时的 Windows 账号，在仓库根目录运行。
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -File tools/deploy/publish.ps1 -Action Status
+powershell.exe -NoProfile -NonInteractive -File tools/deploy/publish.ps1 -Action Publish
+```
+
+- `Status` 只查询状态。核对 `current` 和 `phase`，有在线连接或待处理请求时先等待。`Publish` 要求本地和远端 main 一致，工作树中已跟踪文件无改动，线上提交是本地提交的祖先。测试通过后，从提交打包，通过 `https://game.3feather.cn/ops/game-release` 上传并等待结果。切换会短暂重启 FightGameAPI，原登录会话会失效。
+- 接收端和更新任务各自验签，并检查时间戳和包摘要。任务每分钟检查一次，只处理 Play.html、mini/duel.js、server 下的 index.js、league.js、cloud.js 和 schema.sql，拒绝数据库结构变化。切换前暂停新对局连接，再查在线状态。遇到 `busy` 等空闲后重试，`rejected` 先排查部署前检查，`rolled-back` 表示已恢复旧版本，`failed` 需管理员检查备份和任务。超时先查询状态，避免重复提交。
+- 同版本可用 `-Action Verify` 发送签名包，核对线上六个文件和登录路由，不替换文件、不重启。部署通过后还要做公网及双人对战检查。数据库、依赖、启动配置、接收端和更新任务的变更需另行安排维护。
+
+**一次性安装** 先确保现网已运行与本地一致的游戏文件，允许 server/index.js 存在接入部署的差异。在本机用 `-Action Bootstrap` 生成安装文件。签名私钥保留在当前用户的 Windows CNG 密钥存储中，禁止导出。只将 `work/Install-FightGame-<提交号前10位>.ps1` 传到服务器，管理员对照本机输出校验 SHA256，在无玩家时执行。不要运行模板。看到 `FightGameDeploy installed` 后从本机执行 Verify。安装文件和密钥均不入库。
+
+安装目录为 `C:\Program Files\FightGameDeploy`。FightGameDeploy 以 SYSTEM 运行固定的本地脚本，游戏进程仍使用 LOCAL SERVICE，仅收件目录允许游戏账号写入。初始备份在 private/original，常规更新保留最近三份备份。换电脑、丢失密钥或怀疑签名权限泄露时，先由管理员禁用 FightGameDeploy，核对现网文件和备份，清空待处理请求并重新配对公钥后再启用。不要将私钥、服务器配置或登录凭据放进发布包。
+
+### 手工维护与首次部署
+
+已安装签名部署时，手工替换会使版本记录失准。先停用更新任务，维护后由管理员重新核对线上文件和版本再恢复。
 
 1. 先打包、测试、提交并核对 `main`。在仓库根目录运行 `node tools/windows-release.js`，从当前 HEAD 生成 `work/release-<提交号前10位>/FightGame-<提交号前10位>.ps1` 和同名 ZIP。包中仅含 Play.html、共享对战逻辑和四个服务端文件。依赖或启动方式变化时需另行处理。
 2. 将这两个文件传至服务器 `C:\FightGameCloud`，保持文件名不变，无需解压。在服务器管理员 PowerShell 运行 `& 'C:\FightGameCloud\FightGame-<提交号前10位>.ps1' -CheckPackage` 仅校验发布包。不要直接运行源码模板。
