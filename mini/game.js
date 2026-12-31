@@ -502,13 +502,13 @@ const rect=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
 function circle(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,T);c.fill()}
 function poly(c,p,col){c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle=col;c.fill()}
 
-const stageCamera={},camera={unit:1,figure:1,counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0};
+const stageCamera={},camera={unit:1,figure:1,counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0,anchorY:0,shakeY:0};
 function project(x,y,z){
  const v=camera,dx=x-v.x,dz=z-v.z,h=y-v.y,k=v.zoom/(1-(h*v.s+dz*v.c)/v.dist);
  return [C+dx*k+v.sx,360+(dz*v.s-h*v.c)*k+v.sy,k]
 }
-// Offsets on the fighter grow from the soles. World coordinates and the
-// projection of the stage, dropped food and hit locations never change.
+// Figure scale grows from the soles; it doesn't rescale the stage,
+// dropped food or hit locations. The lens applies equally to all of them.
 function bodyPoint(f,height){
  const p=project(f.x,f.y+height*camera.figure,f.z);
  p[2]*=camera.figure;
@@ -536,8 +536,33 @@ function stageView(){
 function inRing(){
  return mode==='play'||mode==='intro'||mode==='pause'||mode==='layout'
 }
-// Both rims must fit between the gauges and the bottom of a 16:9 phone.
+// Neutral framing at the opening stance, with room for both rims on 16:9.
 const wideShot={z:1.84,y:1.96,s:.405,zoom:53},classicShot={z:.5,y:1.38,s:.36,zoom:84};
+const openingGap=hypot(3.76,.5),lens={round:null,push:0,speed:0};
+function ringPush(dt){
+ // Never follow a stick, a predicted pose, the fighters' midpoint or their
+ // bearing. Both seats sample the same confirmed ground-plane distances.
+ const game=net?.play?.game||duel;
+ if(lens.round!==game||reduced||game.tasting||mode==='intro'){
+  lens.round=game;lens.push=lens.speed=0
+ }
+ if(mode!=='play'||reduced||game.tasting||portrait)return lens.push;
+ // A roll through the contact radius must not cause an extra punch-in.
+ const [a,b]=game.p,d=max(1.68,hypot(b.x-a.x,b.z-a.z));
+ const t=(openingGap-d)*.27;
+ const push=(game.wideRing?.19:.14)*t/sqrt(1+t*t);
+ // Limit, don't add, the pull-back at the lip. This keeps tall caps below
+ // the clock without doubling the zoom speed as a fighter retreats.
+ const rim=sqrt(max(a.x*a.x+a.z*a.z,b.x*b.x+b.z*b.z))/game.radius;
+ const target=min(push,mix(.10,-.065,smooth(.46,.98,rim)));
+ // Exact critically damped step. A resize or a graphics quality change
+ // isn't a new round; neither it nor a late packet should snap the lens.
+ const rate=16,h=min(.05,dt),decay=exp(-rate*h),gap=lens.push-target;
+ const step=(lens.speed+rate*gap)*h;
+ lens.push=target+(gap+step)*decay;
+ lens.speed=(lens.speed-rate*step)*decay;
+ return lens.push
+}
 function setCamera(dt){
  if(cut){camera.unit=camera.figure=1;directCut();return}
  const [a,b]=duel.p;
@@ -551,16 +576,20 @@ function setCamera(dt){
  v.counter=drive;
  const close=duel.tasting&&duel.closeTaste&&!end;
  v.inspect=mix(v.inspect,close?1:0,factor);
- // The wide stage keeps its fixed framing. Ease back to the authored rig
- // size for the food inspection and victory close-ups, not on contact.
+ // Ease back to the authored rig size only for inspection and victory.
  v.figure=unit===1?1:mix(1.18,1,max(v.inspect,end?smooth(WIN_START,.94,duel.after):0));
- // Never use a player's location, separation or jump height to move the
- // live camera. Ease back only after leaving a food inspection.
  if(field&&!end&&!close){
   const shot=duel.wideRing?wideShot:classicShot,k=v.inspect>.001?factor:1;
+  const extra=shot.zoom*ringPush(dt),c=sqrt(1-shot.s*shot.s);
+  // The pot centre projects below screen centre. Compensate the lens
+  // offset in the shared projection so stage, feet and drops scale about
+  // that exact pixel, with no lateral tracking or change of pitch.
+  const pivot=(shot.y*c-shot.z*shot.s)/(1+(shot.y*shot.s+shot.z*c)/v.dist);
+  v.anchorY=mix(v.anchorY,-extra*pivot,k);
   v.x=mix(v.x,0,k);v.z=mix(v.z,shot.z,k);v.y=mix(v.y,shot.y,k);
-  v.s=mix(v.s,shot.s,k);v.zoom=mix(v.zoom,shot.zoom,k)
+  v.s=mix(v.s,shot.s,k);v.zoom=mix(v.zoom,shot.zoom+extra,k)
  }else{
+  v.anchorY=mix(v.anchorY,0,factor);
   const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
   const zoom=close?144:home?118:106*unit;
   const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
@@ -577,7 +606,8 @@ function setCamera(dt){
   v.z=mix(v.z,w.z,k);v.y=mix(v.y,1.34,k);
   v.zoom=mix(v.zoom,131,k);v.s=mix(v.s,.28,k);v.c=sqrt(1-v.s*v.s)
  }
- v.sx=reduced?0:kick*sin(now*162)*8;v.sy=reduced?0:kick*cos(now*145)*6;
+ v.sx=reduced?0:kick*sin(now*162)*8;v.shakeY=reduced?0:kick*cos(now*145)*6;
+ v.sy=v.anchorY+v.shakeY
 }
 function background(c){
  c.clearRect();c.model('Dali',0,0,W,H);
@@ -3676,7 +3706,7 @@ function arenaOverlay(){
   const f=own(),[x,y,k]=bodyPoint(f,f.skin===1?3.49:3.07);
   // Slide beside the cap at the far rim instead of pinning the arrow
   // through the player's head when the clock occupies the space above it.
-  const side=1-smooth(136,177,y-camera.sy);
+  const side=1-smooth(136,177,y-camera.shakeY);
   const px=x-side*1.55*k,py=clamp(y-14,142,571);
   text(px,py,'我',18,cream,ink,5);
   c.save();c.translate(px,py);c.rotate(-side*1.38);
@@ -4080,7 +4110,7 @@ function settingsPanel(){
  };
  option('finishCam',180,'最后一击动画',pref.finishCam?'决胜时播放特写，结算后可以回看':'跳过特写，普通攻击击倒，奥义击飞',pref.finishCam);
  option('slow',258,'战斗慢放',reduced?'震屏关闭时暂停慢放，保留你的选择':'精准防御、救场和伤势特写时放慢速度',pref.slowMo);
- option('motion',336,'震屏与动效','关闭可减少画面晃动、闪避翻转和残影',!reduced);
+ option('motion',336,'震屏与动效','关闭后画面不再推近，减少翻转和残影',!reduced);
  option('audio',414,'总声音','控制打击音效、按键提示音和配乐',pref.audio);
  option('music',492,'背景配乐',pref.audio?'大厅、对战和结算时播放背景音乐':'总声音已关，开启后恢复配乐设置',pref.music);
  if(miniMode){
@@ -5185,7 +5215,7 @@ function damageType(e,x,y,age,life=.64){
 function captionRoom(f,side,inset,base,span){
  const [x,y,k]=bodyPoint(f,1.49);
  const beside=C+side*(x-C-camera.sx)-inset-.86*k;
- const above=(y-camera.sy-base-(f.skin===1?1.57:1.16)*k-8)/(2*span);
+ const above=(y-camera.shakeY-base-(f.skin===1?1.57:1.16)*k-8)/(2*span);
  return max(above,beside)
 }
 function announcements(){

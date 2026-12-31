@@ -918,23 +918,50 @@ const online=`
   check(duel.footwork&&net.play.preview.footwork,'planted footwork in both simulation and prediction');
   render(1/120);
   const v=stageView();
-  check(duel.radius===R&&camera.unit===.5&&baseZoom===84&&camera.zoom===53&&v.zoom===camera.zoom*2,'fixed full-ring framing');
+  check(duel.radius===R&&camera.unit===.5&&baseZoom===84&&camera.zoom===53&&v.zoom===camera.zoom*2,'neutral opening framing');
   check(camera.figure===1.18&&v.figure===camera.figure,'wide fighter and shadow share a separate render scale');
-  const me=own(),old=[me.x,me.z],mark=()=>[...project(0,0,0),...project(-3.5,0,2.7),...project(1.88,0,-.25)];
+  receiveArena({type:'go'});
+  const me=own(),old=[me.x,me.z],idle=duel.p[1-seat],sign=seat?-1:1;
+  const mark=()=>{
+   const [x,y]=project(0,0,0);
+   const point=(u,w)=>{
+    const [px,py,k]=project(sign*u,0,w);
+    return [(px-x)/camera.zoom,(py-y)/camera.zoom,k/camera.zoom]
+   };
+   return [x,y,...point(-3.5,2.7),...point(idle.x,idle.z)]
+  };
   const anchors=mark();
+  const planted=()=>check(camera.figure===1.18&&mark().every((p,j)=>abs(p-anchors[j])<1e-6),'pot centre pinned, drops and idle feet share just the lens scale');
+  const preview=net.play.view.p[seat];
+  preview.x=idle.x;preview.z=idle.z-1.7;render(.04);
+  check(camera.zoom===53,'unconfirmed input cannot move the lens');
+  [preview.x,preview.z]=old;
   for(let i=0;i<12;i++){
    const t=i*PI/6;
    me.x=(R-.04)*cos(t);me.z=(R-.04)*sin(t);
-   render(1/30);
-   check(camera.figure===1.18&&mark().every((p,j)=>abs(p-anchors[j])<1e-6),'fighter size, pot, drop and idle feet locked at every distance')
+   render(1/30);planted()
   }
-  [me.x,me.z]=old;
+  check(camera.zoom<50,'separating pulls back');
   for(const [x,z] of [[0,0],[R-.1,.4],[-2.7,6.3]]){
    const k=v.zoom/(1+(v.y*v.s-(z/2-v.z)*v.c)/v.dist);
    const [sx,sy]=project(x,0,z);
    check(abs(sx-C-(x/2-v.x)*k-v.sx)+abs(sy-360-((z/2-v.z)*v.s+v.y*v.c)*k-v.sy)<.001,'shadow contact at both scales')
   }
-  receiveArena({type:'go'});
+  me.x=idle.x-sign*1.72;me.z=idle.z;
+  for(let i=0;i<60;i++)setCamera(1/60);
+  const close=camera.zoom;
+  check(close>57&&close<59,'close combat pushes in');planted();
+  for(let i=0;i<24;i++){
+   me.x=idle.x+1.72*cos(i*PI/12);me.z=idle.z+1.72*sin(i*PI/12);me.y=sin(i*PI/24);
+   setCamera(1/60);planted();
+   check(abs(camera.zoom-close)<.001,'constant spacing: no pumping on orbit, jump or crossover')
+  }
+  me.x=-sign*8.6;me.y=0;
+  first=true;render(1/120);
+  check(camera.zoom<close&&camera.zoom>close-.16,'resize does not snap a moving lens');
+  reduced=true;render(1/30);
+  check(camera.zoom===53&&camera.sy===0,'reduced motion keeps a fixed view');
+  [me.x,me.z]=old;reduced=false;
   const sent=[],pad=currentPad();
   net.socket={readyState:1,send(raw){sent.push(JSON.parse(raw))},close(){}};
   const thumb=pad[0],tap=(i,p,offset=0)=>pointer(i,fit[0]+fit[2]*p.x,fit[1]+fit[2]*(p.y+offset),1);
@@ -952,6 +979,20 @@ const online=`
  }
  drawCharge=rings;text=write;
  check(bodies>=12&&labels>=8&&crossed>=2,'projected both seats, crossovers and fixed health labels');
+ const rates=[30,60,120].map(hz=>{
+  start(true);const [a,b]=duel.p;
+  render(0);a.x=-R+.2;
+  for(let n=0;n<hz/5;n++)setCamera(1/hz);
+  const zoom=camera.zoom;
+  pause();setCamera(.12);check(camera.zoom===zoom,'pause freezes the lens');action('pause');
+  for(let n=0;n<hz;n++)setCamera(1/hz);
+  check(camera.zoom>43&&camera.zoom<45,'bounded long shot');
+  a.x=-.84;b.x=.84;a.z=b.z=R-.25;
+  for(let n=0;n<hz;n++)setCamera(1/hz);
+  check(camera.zoom>49&&camera.zoom<50&&project(0,3*camera.figure,.25-R)[1]>130&&project(0,0,R+1.3)[1]<685,'lip framing clears clock and charge ring');
+  home();return zoom
+ });
+ check(max(...rates)-min(...rates)<1e-6,'same lens response at 30, 60 and 120 Hz');
 `;
 const names=`
  lobby();
