@@ -16,9 +16,9 @@ module.exports=function social(wx,gl,program,dirty){
   catch{end(false)}
  }
  function share(me){
-  if(!me||!me.wins&&!me.losses)return;
-  const {name,tier,points,wins,losses}=me;
-  latest=JSON.stringify({name,tier,points,wins,losses});upload()
+  if(!me||!me.wins&&!me.losses){latest=null;return}
+  const {name,tag,tier,points,wins,losses}=me;
+  latest=JSON.stringify({name,tag,tier,points,wins,losses});upload()
  }
  function show(tab){
   try{

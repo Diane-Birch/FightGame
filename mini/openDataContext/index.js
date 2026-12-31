@@ -13,7 +13,7 @@ function message(s){clear();text(494,184,s,27)}
 function parse(raw){
  try{
   const r=JSON.parse(raw);
-  if(typeof r.name!=='string'||typeof r.tier!=='string'||!r.wins&&!r.losses||
+  if(typeof r.name!=='string'||!r.name||r.name.length>8||typeof r.tier!=='string'||!r.wins&&!r.losses||
      ![r.points,r.wins,r.losses].every(n=>Number.isSafeInteger(n)&&n>=0))return;
   return r
  }catch{}
@@ -22,8 +22,10 @@ function render(data,tab,me){
  const rows=[];
  for(const f of data){
   const entry=f.KVDataList?.find(v=>v.key==='arenaV1'),r=parse(entry?.value);
-  if(!r||me&&me.name===r.name)continue;
-  r.label=Array.from(f.nickname||r.name).slice(0,9).join('');rows.push(r)
+  if(!r)continue;
+  // Old arenaV1 records only had the generated name, never a custom alias.
+  if(me&&(me.tag&&r.tag?me.tag===r.tag:r.name===(me.tag?'拳手'+me.tag.slice(0,6).toUpperCase():me.name)))continue;
+  rows.push(r)
  }
  if(me)rows.push(me);
  const key=tab?'wins':'points';
@@ -39,7 +41,7 @@ function render(data,tab,me){
   ctx.fillStyle=i===5?'#f6bd71':'#875839';ctx.fillRect(0,top,1976,3);
   ctx.fillStyle=place<=3?gold:'#306474';ctx.fillRect(0,top,10,108);
   text(63,y,place,27,place<=3?gold:ivory);
-  text(264,y,r===me?'我 · '+r.name:r.label,23);
+  text(264,y,i===5?'我 · '+r.name:r.name,23);
   text(528,y,r.tier,25,gold);
   text(692,y,r.wins+' 胜 '+r.losses+' 负',23,tab?gold:ivory);
   text(884,y,r.points+' 分',25,tab?ivory:gold)

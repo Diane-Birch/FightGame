@@ -1263,7 +1263,8 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   plate(291,0,238,98);text(291,0,real?real.scores.join(' : '):'2 : 1',74,ivory);c.restore();
   icon(win?0:4,p,99,178);
   stamp(p,213,online?online.ranked?'排位赛':'好友对决':real?.bot?'排位陪练':real?'人机挑战':'好友对决',61);
-  text(p,300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',33,gold);
+  if(online?.vs)text(p,274,online.vs,23,ivory);
+  text(p,online?.vs?319:300,real?'第 '+real.round+' 局   ·   '+real.reason:'山野拳手   VS   洱海小霸王',online?.vs?27:33,gold);
   if(online?.rewardError)text(p,363,'成长奖励未保存',24,gold);
   else if(real?.done&&receipt)text(p,363,'Lv.'+receipt.up+'   经验 +'+receipt.exp+'   金币 +'+receipt.coins+(receipt.first?'  首胜':''),26,mint);
   else text(p,363,real?'最高连击  '+real.stats:'三局两胜   ·   不计段位',30,ivory);
@@ -1344,7 +1345,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    box(C-494,y-28,988,57,17,me?'#157878':'#011e30aa',me?mint:null);
    text(C-431,y,place?String(place):'—',27,place<=3?gold:ivory);
    face(me?pref.skin:r.skin,C-333,y,50,true);
-   text(C-173,y,me?'我 · '+nickname():r.name,me?23:25,ivory);
+   text(C-173,y,me?'我 · '+r.name:r.name,me?23:25,ivory);
    text(C+34,y,r.tier,26,gold);
    text(C+198,y,r.wins+' 胜 '+r.losses+' 负',24,tab?gold:ivory);
    text(C+390,y,r.points+' 分',26,tab?ivory:gold)

@@ -952,6 +952,21 @@ const online=`
  drawCharge=rings;text=write;
  check(bodies>=12&&labels>=8&&crossed>=2,'projected both seats, crossovers and fixed health labels');
 `;
+const names=`
+ lobby();
+ const players=['七彩野生蘑菇大王','蓝莓芝士小拳手A'];
+ receiveArena({type:'round',names:players,seat:1,skins:[0,1],scores:[1,0],round:2,seed:24,duration:60});
+ receiveArena({type:'go'});
+ const writeName=text;
+ let countNames=0;
+ text=(x,y,label,...args)=>{
+  if(y===33&&players.includes(label)){
+   check(players[+(x<C)]===label,'player nickname on correct side');
+   countNames++
+  }
+  writeName(x,y,label,...args)
+ };
+ update(.04);render(.04);check(countNames>=2,'both game nicknames visible')`;
 const wardrobe=`
 
  pref.skin=0;home();front.handle('shop');front.handle('tab/1');
@@ -1043,14 +1058,14 @@ const social=`
  let receive;
  (function(wx){${fs.readFileSync('mini/openDataContext/index.js','utf8')}})({
   getSharedCanvas:()=>shared,onMessage:f=>receive=f,getFriendCloudStorage:o=>o.success({data:[
-   {nickname:'苍山拳手',KVDataList:[{key:'arenaV1',value:JSON.stringify({name:'拳手ABC123',tier:'白银',wins:8,losses:2,points:140})}]}
+   {nickname:'微信用户',KVDataList:[{key:'arenaV1',value:JSON.stringify({tag:'abc1234567891234',name:'苍山拳手',tier:'白银',wins:8,losses:2,points:140})}]}
   ]})
  });
  wx.getOpenDataContext=()=>({canvas:shared,postMessage:receive});
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
  home();front.handle('board');front.handle('scope/1');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({growth,profile,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker,hall,webhall:hall,tthall:hall})){
+for(let [name,s] of Object.entries({growth,profile,names,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker,hall,webhall:hall,tthall:hall})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -1058,7 +1073,7 @@ for(let [name,s] of Object.entries({growth,profile,titles,academy,foyer,daily,in
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const input=['ttgestures','ttpicker','tthall'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker','hall','profile'].includes(name)?shim:'';
+ const input=['ttgestures','ttpicker','tthall'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker','hall','profile','names'].includes(name)?shim:'';
  const fixture=html.replace('const module={exports:{}};',reset+'window.repeatVisit='+(name!=='touch')+';'+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');

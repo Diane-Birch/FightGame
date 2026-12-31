@@ -41,6 +41,10 @@ async function openStore(env=process.env){
     return r.affectedRows===1
    }catch(e){if(e.code==='ER_DUP_ENTRY')return false;throw e}
   },
+  async nicknames(){
+   const [rows]=await pool.query("SELECT player_id,revision,JSON_UNQUOTE(JSON_EXTRACT(wallet,'$.nickname')) AS nickname FROM player_wardrobes WHERE JSON_CONTAINS_PATH(wallet,'one','$.nickname')");
+   return rows
+  },
   async ratings(){
    const [rows]=await pool.query('SELECT id,skin,points,wins,losses FROM arena_ratings');
    return rows
@@ -142,7 +146,7 @@ async function credit(store,id,skin,won,kind){
  }
  throw Error('Wardrobe conflict')
 }
-function cloudApi(store,verify=exchange,sessions=new Map()){
+function cloudApi(store,verify=exchange,sessions=new Map(),publishName){
  let reset=0,count=0;
  return async(req,res)=>{
   const reply=(status,body={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
@@ -163,6 +167,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     if(!hash)return reply(401);
     const {id,revision,save}=await store.login(hash);
     const wardrobe=store.wardrobe?await store.wardrobe(id):undefined;
+    if(wardrobe?.wallet?.nickname)publishName?.(id,wardrobe.revision,wardrobe.wallet.nickname);
     const token=randomBytes(32).toString('hex');
     sessions.set(token,{id,until:now+3600000});
     return reply(200,{progression:1,profile:1,token,owner:hash.toString('hex'),revision,save,wardrobe})
@@ -187,6 +192,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     if(journal?.mail&2&&!wallet.items.includes('g1'))wallet.items.push('g1');
     if(!reconcile(wallet,old,Math.floor((now+28800000)/86400000)))return reply(422,current);
     if(!await store.dress(session.id,revision,wallet))return reply(409,await store.wardrobe(session.id));
+    if(wallet.nickname)publishName?.(session.id,revision+1,wallet.nickname);
     return reply(200,{revision:revision+1,wallet})
    }
    if(!valid(data.save))return reply(400);

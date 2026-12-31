@@ -54,6 +54,8 @@ function closet(tt,ui,send){
    const base=status===200?wallet:s.synced||res.wallet;
    s.revision=res.revision;s.synced=res.wallet;
    s.wallet=combine(s.wallet,res.wallet,base);
+   if(status===200&&res.wallet?.nickname&&res.wallet.nickname===s.wallet.nickname)
+    ui.published?.(res.wallet.nickname);
    try{persist(s,s.wallet)}catch{return}
    if(!equal(s.wallet,ui.read()))ui.restore(s.wallet);
    if(status===200||retry)flush(s,status===200)

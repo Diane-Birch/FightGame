@@ -315,6 +315,60 @@ test('WeChat: authenticated private rooms, invitation, separate accounts and no 
   assert.equal((await reader.read('board')).me.points,0)
 });
 
+test('mobile names follow authenticated accounts across boards, ranked matches, rooms and renames',async t=>{
+  const {identity}=require('./league');
+  const key=id=>identity({token:'k'},new Map([['k',{id,until:Infinity}]]),true);
+  const wallets=new Map();
+  const store={
+    login:async hash=>({id:hash[0],revision:0}),
+    wardrobe:async id=>wallets.get(id)||{revision:0,wallet:null},
+    dress:async(id,rev,wallet)=>{wallets.set(id,{revision:rev+1,wallet});return true},
+    ratings:async()=>[1,2,3].map(id=>({id:key(id),points:30-id,wins:id,losses:0,skin:0})),
+    nicknames:async()=>[{player_id:3,revision:1,nickname:'离线玩家'},{player_id:1,revision:1,nickname:'旧快照'}]
+  };
+  const connect=await fixture(t,{store,verify:async s=>Buffer.from([Number(s)]),intro:5000});
+  const a=await connect(true),b=await connect(true);
+  async function post(path,body,token){
+    const res=await fetch('http://'+a.host+'/cloud/'+path,{method:'POST',
+      headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
+    return {status:res.status,...await res.json()}
+  }
+  const login=async code=>(await post('wx-login',{code})).token;
+  const x=await login('1'),y=await login('2');
+  const rename=(token,nickname,revision=0)=>post('wardrobe',{revision,wallet:{
+    morel:false,legacy:false,jade:false,items:[],looks:[0,0,0],glove:0,nickname}},token);
+  assert.equal((await rename(x,'赤松')).status,200);
+  assert.equal((await rename(x,'火锅大王',1)).status,200);
+  assert.equal((await rename(y,'小蓝莓')).status,200);
+  assert.equal((await rename(x,'旧版重试',1)).status,409);
+  async function board(token){
+    const c=await connect(true);c.send('board',{token});return c.read('board')
+  }
+  const {me,lists}=await board(x);
+  assert.equal(me.name,'火锅大王');
+  assert.deepEqual(lists[0].top.map(r=>r.name),['火锅大王','小蓝莓','离线玩家']);
+  assert.deepEqual(lists[1].top.map(r=>r.name),['离线玩家','小蓝莓','火锅大王']);
+  assert(!lists[0].top.some(r=>r.id||r.tag||r.wallet));
+  for(const peer of [a,b])peer.send('rules',{wideRing:true,footwork:true});
+  a.send('rank',{token:x,name:'忽略',comboRules:true,paced:true});await a.read('waiting');
+  b.send('rank',{token:y,comboRules:true,paced:true});
+  for(const peer of [a,b]){
+    const start=await peer.read('round');
+    assert.deepEqual(start.names,['火锅大王','小蓝莓']);assert.equal(start.footwork,true)
+  }
+  a.ws.close();await b.read('left');
+  assert.equal((await rename(x,'小蓝莓',2)).status,200);
+  const mine=await board(x),other=await board(y);
+  assert.equal(mine.me.tag,me.tag);assert.notEqual(mine.me.tag,other.me.tag);
+  assert.equal(mine.me.name,other.me.name);
+  const host=await connect(true),guest=await connect(true);
+  host.send('create',{token:y});
+  const {code}=await host.read('room');
+  assert.equal((await rename(x,'新名A',3)).status,200);
+  guest.send('join',{token:await login('1'),code});
+  for(const peer of [host,guest])assert.deepEqual((await peer.read('round')).names,['小蓝莓','新名A'])
+});
+
 test('mobile: login required, identical accounts blocked, disconnect scored only after go',async t=>{
   const store={login:async id=>({id,revision:0}),ratings:async()=>[],saveRatings:async()=>{}};
   const connect=await fixture(t,{store,verify:async code=>Buffer.from(code)});

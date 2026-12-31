@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-const {Arena,Duel,moves,R,BASE_R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
+const {Arena,Duel,career,moves,R,BASE_R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
 const gear=require('./gear.js'),engraving=require('./ink.js');
 const {Mixer,Bank}=require('./sound.js');
 const {Netplay}=require('./netplay.js');
@@ -3399,6 +3399,13 @@ function arenaSocket(auth){
 const ranks={me:null,lists:null,status:'',humanOnly:false,network:false};
 const friendsBoard=wechat?require('./social.js')(platform,gl,program,()=>{buttons=[];dirty=true}):null;
 let boardSocket=null;
+function publishNickname(name){
+ if(!ranks.me)return refreshBoard();
+ if(ranks.me.name===name)return;
+ ranks.me={...ranks.me,name};
+ if(ranks.lists)for(const {position,top} of ranks.lists)if(top[position-1])top[position-1].name=name;
+ friendsBoard?.share(ranks.me);buttons=[];dirty=true
+}
 function refreshBoard(){
  const auth=rankAccess();
  if(boardSocket||match)return;
@@ -3511,6 +3518,8 @@ function receiveArena(m){
    break;
   case 'round':
    Object.assign(net,{bot:!!m.bot,rewardError:false,seat:m.seat,outfits:Array.isArray(m.outfits)?m.outfits:null,page:'fight',quit:false,vote:null,wire:null,roll:null,pressed:{},coolUntil:0});
+   net.names=Array.isArray(m.names)&&m.names.length===2&&m.names.every(career.validName)?m.names:null;
+   net.vs=net.names?net.names[net.seat]+'   VS   '+net.names[1-net.seat]:'';
    if(net.ranked)front.reset();
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    if(round===1){stats=0;newBout()}
@@ -3608,7 +3617,8 @@ function arenaMenu(){
  for(const i of [0,1]){
   const x=C+(i?322:-322);
   box(x-110,462,220,45,22,i?'#37202df5':pref.skin?'#006c72':'#aa291a',gold,2);
-  text(x-(!i&&page==='menu'?14:0),484,i?'虚 位 以 待':'我方  ·  '+hero[pref.skin],21,cream);
+  const label=i?'虚 位 以 待':wechat?front.nickname():'我方  ·  '+hero[pref.skin];
+  text(x-(!i&&page==='menu'?14:0),484,label,min(21,164/c.measure(label,1)),cream);
   if(!i&&page==='menu'){text(x+84,484,'⇄',22,gold);hot('swap',x,484,220,46)}
  }
  if(page==='menu'){
@@ -3641,7 +3651,8 @@ function arenaOverlay(){
  if(mode==='intro'){
   c.save();c.globalAlpha=smooth(0,.144,timeIn);
   text(C,275,round===1?'匹配成功':'第 '+round+' 局',64,gold,ink,11);
-  text(C,366,'左侧 · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',30,cream,ink,6);
+  if(net.vs)text(C,359,net.vs,33,cream,ink,6);
+  text(C,net.vs?413:366,'左侧 · '+hero[own().skin]+'    你是 '+(net.seat+1)+'P',net.vs?23:30,cream,ink,6);
   c.restore();
   return
  }
@@ -3662,6 +3673,10 @@ function arenaOverlay(){
   endCall(duel.reason,duel.winner<0?0:winSide(),now-net.resultAt,1.18);return
  }
  panel(draw?'平 局':won?(done?'擂 主！':'拿下一局'):(done?'惜 败':'失去一局'),660,400);
+ if(net.names){
+  text(C-193,313,net.names[net.seat],23,cream,ink,4);
+  text(C+193,313,net.names[1-net.seat],23,cream,ink,4)
+ }
  text(C,313,scores[net.seat]+'  :  '+scores[1-net.seat],70,gold,ink,7);
  if(done&&net.ranked){
   const r=net.rating;
@@ -4196,9 +4211,12 @@ function gauge(f){
  else c.model('Hero'+skin,b?-51:-75,-59,126,126,dressed);
  c.restore();
  const align=right?'right':'left';
- text(x+s*59,33,hero[skin]+'   '+(net?(f.i===net.seat?'我方':net.bot?'陪练':'对手'):(f.i?'CPU':'玩家')),22,cream,ink,4,align);
+ const name=net?.names?.[f.i];
+ const label=name||hero[skin]+'   '+(net?(f.i===net.seat?'我方':net.bot?'陪练':'对手'):(f.i?'CPU':'玩家'));
+ const size=name?min(22,max(90,w-148)/c.measure(name,1)):22;
+ text(x+s*59,33,label,size,cream,ink,4,align);
  if(!duel.training&&f.lifeline&&f.hp>35){
-  const ax=x+s*min(229,w-65);
+  const ax=x+s*min(name?83+c.measure(name,size):229,w-65);
   for(let j=-1;j<=1;j++)line([[ax+9*j,41],[ax+9*j+3,34],[ax+9*j-2,28],[ax+9*j,22]],'#ffe892',3)
  }
  for(let i=0;i<2;i++){
@@ -4593,7 +4611,7 @@ function hud(){
   const held=Object.values(fingers);
   const key=[W,gaugeEdge(),a.skin,b.skin,outfitCode(0,a.skin),outfitCode(1,b.skin),a.hp,b.hp,a.lifeline,b.lifeline,...scores,
    round,Math.ceil(duel.duration-duel.time),
-   net?net.seat:-1,net?.bot,pref.audio,held.includes('audio'),held.includes('pause')].join();
+   net?net.seat:-1,net?.bot,net?.vs,pref.audio,held.includes('audio'),held.includes('pause')].join();
   cachedArt('score',key,scoreboard)
  }else scoreboard();
  duel.p.forEach(shieldMeter);duel.p.forEach(buffet);
@@ -5863,7 +5881,7 @@ if(miniMode&&platform.login&&platform.request){
   if(!match)return refreshBoard();
   const auth=rankAccess();
   if(auth&&!net&&!match.error&&!match.retryAt)joinRank(auth)
- },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);buttons=[];dirty=true}})
+ },0),!douyin,{read:front.wallet,published:publishNickname,restore:w=>{front.restoreWallet(w);buttons=[];dirty=true}})
 }else if(!miniMode)refreshBoard();
 ranks.network=wechat&&!!syncSave;ranks.offline=wechat&&!syncSave;
 requestAnimationFrame(frame);

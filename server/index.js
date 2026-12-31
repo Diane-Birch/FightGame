@@ -39,7 +39,7 @@ function sparring(game,p){
 function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verify,deploy}={}) {
   const sessions=new Map(),ranked=new Set();
   const {league,identity}=require('./league'),ladder=league(store);
-  const api=store&&require('./cloud').cloudApi(store,verify,sessions);
+  const api=store&&require('./cloud').cloudApi(store,verify,sessions,ladder.publishName);
   const page = readFileSync(join(__dirname, '../Play.html'));
   const gzip = gzipSync(page);
   const server = http.createServer((req,res)=>{
@@ -88,7 +88,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     if(!id)return p.ws.close(1008,'login-required');
     await ladder.ready();
     if(p.ws.readyState!==1)return;
-    const me=ladder.profile(id);
+    const me=ladder.personal(id);
     if(msg.type==='board'){
       const lists=ladder.board(id);
       // Older clients can't draw Jade's avatar. Only adapt the response.
@@ -135,13 +135,15 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     m.next=performance.now()+intro;
     m.frame=0;
     const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
+    // Keep the order of the two server seats, including on rematches.
+    const names=m.players[0].mobile?m.players.map(p=>p.bot?'陪练':ladder.profile(p.id||p.roomUser).name):undefined;
     const wideRing=m.players.every(p=>p.paced&&p.wideRing);
     m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),Math.min(...m.players.map(p=>p.parryRules)),wideRing,m.players.every(p=>p.footwork));
     m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.brain=null;p.hold=0;p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing,footwork:m.game.footwork})
+      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,names,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing,footwork:m.game.footwork})
     });
   }
   function pair(a,b) {

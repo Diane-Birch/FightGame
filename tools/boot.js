@@ -200,15 +200,15 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    // A real finish (as seat 2) uses the living podium instead of the
    // compact forfeit screen. The plate updates, not the entire menu.
    route(1030,270,'开始匹配');press(1008,633,'取消匹配');socket.open();
-   socket.receive({type:'round',seat:1,skins:[1,0],scores:[1,1],round:3,seed:8,duration:60,...rules});
-   advance();seen('左侧 · 牛肝菌    你是 2P');
+   socket.receive({type:'round',seat:1,names:['青头菌A','牛肝菌B'],skins:[1,0],scores:[1,1],round:3,seed:8,duration:60,...rules});
+   advance();seen('左侧 · 牛肝菌    你是 2P');seen('牛肝菌B   VS   青头菌A');seen('牛肝菌B');seen('青头菌A');
    socket.receive({type:'go'});advance(3);
    touch('Start',207,567);tap(1048,617);touch('End',207,567);
    const roll=socket.messages.find(m=>m.a==='dash');
    assert(roll&&roll.x===-1&&roll.z===0,'2P right thumb rolls toward the opponent');
    socket.receive({type:'sync',state:{p:[{hp:0},{hp:22,sore:-1,best:4}],winner:1,reason:'击倒'}});
    socket.receive({type:'score',scores:[1,2],done:true});advance(28);seen('K.O.');
-   advance(55);seen('胜利');seen('2 : 1');seen('最高连击  4');seen('正在结算积分…');
+   advance(55);seen('胜利');seen('牛肝菌B   VS   青头菌A');seen('2 : 1');seen('最高连击  4');seen('正在结算积分…');
    socket.receive({type:'rating',me:{tier:'白银',points:140,wins:8,losses:2}});
    advance();seen('白银  140 分  ·  8 胜 2 负');
    const cached=menuUploads,frames=draws;

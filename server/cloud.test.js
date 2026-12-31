@@ -44,10 +44,10 @@ test('wardrobe merges purchases, serializes quick changes and isolates accounts'
  const memory={},requests=[];
  const wx={getStorageSync:k=>memory[k],setStorageSync:(k,v)=>memory[k]=v,
   login:o=>o.success({code:'test'}),request:o=>requests.push(o)};
- let w={...empty,items:['g1'],glove:1};
+ let w={...empty,items:['g1'],glove:1};const published=[];
  const login=(owner,wardrobe)=>{
   const client=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true,
-   {read:()=>w,restore:value=>w=value});
+   {read:()=>w,restore:value=>w=value,published:name=>published.push(name)});
   respond(200,{token:'token',owner,profile:1,wardrobe,save:{skin:0},revision:1});
   return client
  };
@@ -62,7 +62,7 @@ test('wardrobe merges purchases, serializes quick changes and isolates accounts'
  respond(409,{revision:2,wallet:{...empty,jade:true,items:['s25']}});
  assert.deepEqual(requests[0].data.wallet.items,['g1','g5','s25']);
  respond(200,{revision:3,wallet:requests[0].data.wallet});
- assert.equal(w.jade,true);assert.equal(w.nickname,'小蓝莓');
+ assert.equal(w.jade,true);assert.equal(w.nickname,'小蓝莓');assert.deepEqual(published,['小蓝莓']);
  const a={revision:4,wallet:{...w,looks:[0,0,5]}};
  login('b',{revision:1,wallet:empty});assert.deepEqual(w,empty);
  login('a',a);assert.deepEqual(w,a.wallet);
@@ -148,7 +148,7 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  const a=await login('a');
  assert.equal(a.revision,0);
  assert.deepEqual(a.wardrobe,{revision:0,wallet:null});
- const wallet={...empty,jade:true,items:['s25','g5'],glove:5,looks:[0,0,5]};
+ const wallet={...empty,nickname:'菌子QA',jade:true,items:['s25','g5'],glove:5,looks:[0,0,5]};
  const wear=(revision,wallet)=>post('wardrobe',{revision,wallet},a.token);
  assert.equal((await post('wardrobe',{revision:0,wallet})).status,401);
  for(const bad of [{coins:3000},{items:[]},{glove:4},{looks:[3,0,5]},{items:['g5','s25','g5']}])
@@ -176,12 +176,15 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  assert.equal((await login('b')).save,null);
  const [result]=await store.match({players:[{skin:0},{skin:1}],scores:[2,1],round:3});
  assert.equal(result.affectedRows,1);
- const {league}=require('./league'),first=league(store);
+ const {league,identity}=require('./league'),first=league(store);
+ const realId=(await store.login(keys.get('a'))).id;
+ const publicId=identity({token:'t'},new Map([['t',{id:realId,until:Infinity}]]),true);
  const players=[...keys.values()].map((k,skin)=>({id:'t'+k.toString('hex').slice(1),skin}));
  await first.ready();
  await first.settle(players,0);
  await first.settle(players,1);
  const after=league(store);await after.ready();
+ assert.equal(after.profile(publicId).name,'菌子QA');
  assert.equal(after.profile(players[0].id).points,10);
  assert.equal(after.profile(players[1].id).points,20);
  assert.equal(after.profile(players[1].id).losses,1)
