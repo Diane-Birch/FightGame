@@ -290,7 +290,8 @@ test('mobile: login required, identical accounts blocked, disconnect scored only
   const connect=await fixture(t,{store,verify:async code=>Buffer.from(code)});
   const invalid=await connect(true);
   invalid.send('rank',{guest:'a'.repeat(64)});
-  assert.equal((await once(invalid.ws,'close'))[0],1008);
+  const invalidClose=await once(invalid.ws,'close');
+  assert.equal(invalidClose[0],1008);assert.equal(String(invalidClose[1]),'login-required');
   async function login(code){
     const response=await fetch('http://'+invalid.host+'/cloud/login',{method:'POST',
      headers:{'content-type':'application/json'},body:JSON.stringify({code})});
@@ -299,7 +300,8 @@ test('mobile: login required, identical accounts blocked, disconnect scored only
   const a=await connect(true),b=await connect(true),duplicate=await connect(true);
   const credentials=await login('one');
   a.send('rank',credentials);await a.read('waiting');await a.read('rating');
-  duplicate.send('rank',credentials);assert.equal((await once(duplicate.ws,'close'))[0],1008);
+  duplicate.send('rank',credentials);const duplicateClose=await once(duplicate.ws,'close');
+  assert.equal(duplicateClose[0],1008);assert.equal(String(duplicateClose[1]),'already-playing');
   b.send('rank',await login('two'));await a.read('go');b.ws.close();
   assert.equal((await a.read('score')).forfeit,true);
   assert.equal((await a.read('rating')).me.points,20);
@@ -366,4 +368,27 @@ test('same tier human has priority over scheduled bot and cancelled queues never
   assert.equal((await a.read('round')).bot,false);assert.equal((await b.read('round')).bot,false);
   const c=await connect();c.send('rules',{p:5,auto:true});c.send('rank',{guest:'c'.repeat(64)});
   await c.read('waiting');c.ws.close();await once(c.ws,'close')
+});
+
+test('two fresh WeChat accounts using the live rank packet share a human-only round',async t=>{
+  const store={login:async id=>({id:id.toString(),revision:0}),ratings:async()=>[]};
+  const connect=await fixture(t,{store,verify:(code,wx)=>wx?Buffer.from(code):null,fillMs:30,intro:1500});
+  const a=await connect(true),b=await connect(true);
+  async function join(client,code){
+    const r=await fetch('http://'+client.host+'/cloud/wx-login',{method:'POST',
+      headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    const {token}=await r.json();
+    client.ws.send(JSON.stringify({type:'rules',p:5,auto:false,growth:1,wideRing:true}));
+    client.ws.send(JSON.stringify({type:'rank',skin:0,outfit:55,roster:3,comboRules:true,paced:true,
+      doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4,token}));
+    assert.equal((await client.read('rating')).me.points,0)
+  }
+  await join(a,'first');
+  assert.equal((await a.read('waiting')).fill,undefined);
+  await new Promise(resolve=>setTimeout(resolve,100));
+  await join(b,'second');
+  const x=await a.read('round'),y=await b.read('round');
+  assert.equal(x.bot,false);assert.equal(y.bot,false);
+  assert.equal(x.seed,y.seed);assert.notEqual(x.seat,y.seat);
+  assert(x.wideRing&&y.wideRing)
 });

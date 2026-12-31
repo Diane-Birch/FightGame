@@ -180,3 +180,16 @@ test('MySQL login, isolation, revisions, validation and arena storage',{skip:!pr
  assert.equal(after.profile(players[1].id).points,20);
  assert.equal(after.profile(players[1].id).losses,1)
 });
+
+test('a rejected game session can log in again without keeping the stale token',()=>{
+ const requests=[];
+ const wx={getStorageSync:()=>'',setStorageSync:()=>{},login:o=>o.success({code:'sample'}),request:o=>requests.push(o)};
+ const sync=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true);
+ const accept=token=>requests.shift().success({statusCode:200,data:{owner:'same',save:{skin:0},token,revision:1}});
+ accept('before');
+ assert.equal(sync.session().token,'before');
+ sync.renew();assert.equal(sync.session(),undefined);
+ requests.shift().fail();assert.equal(sync.loginError(),'登录请求未连通');
+ assert.equal(sync.session(),undefined);accept('after');
+ assert.equal(sync.session().token,'after');assert.equal(sync.loginError(),'')
+});

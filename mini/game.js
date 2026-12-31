@@ -3385,11 +3385,11 @@ function arenaSocket(auth){
  const task=platform.connectSocket({url:auth.url,fail});
  task.onOpen(()=>{if(socket.readyState===3)return task.close({});socket.readyState=1;socket.onopen()});
  task.onMessage(e=>socket.onmessage(e));
- task.onClose(()=>{socket.readyState=3;socket.onclose()});
+ task.onClose(e=>{socket.readyState=3;socket.onclose(e)});
  task.onError(fail);
  return socket
 }
-const ranks={me:null,lists:null,status:''};
+const ranks={me:null,lists:null,status:'',humanOnly:false,network:false};
 const friendsBoard=wechat?require('./social.js')(platform,gl,program,()=>{buttons=[];dirty=true}):null;
 let boardSocket=null;
 function refreshBoard(){
@@ -3422,10 +3422,14 @@ function connectArena(type,auth){
  }
  const session=net;
  session.page='connecting';session.message='';session.last=Date.now();
- const fail=()=>{
+ const fail=e=>{
   if(net!==session)return;
-  if(session.ranked&&mode==='home'){
-   if(match?.human){home();front.handle('rank');return}
+  if(session.ranked&&mode==='home'&&match){
+   if(match.network){
+    const duplicate=e?.reason==='already-playing';
+    queueFailure(duplicate?'同一账号已在对局或排队':e?.code===1008?'登录已失效':'排位连接中断',!duplicate,e?.code===1008);
+    return
+   }
    disconnect();match.online=false;match.fill=false;dirty=true
   }
   else if(session.ranked){home();front.handle('rank')}
@@ -3446,7 +3450,7 @@ function connectArena(type,auth){
   if(net!==session)return;
   // A full join uses all 256 bytes. Old servers ignore the announcement
   // and would downgrade an unknown join version to the first ruleset.
-  sendNet(wechat?{type:'rules',p:PARRY_RULES,auto:type==='rank',growth:1,wideRing:true}:{type:'rules',wideRing:true});
+  sendNet(wechat?{type:'rules',p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1,wideRing:true}:{type:'rules',wideRing:true});
   sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
@@ -3481,8 +3485,13 @@ function receiveArena(m){
   case 'growthError':net.rewardError=true;buttons=[];dirty=true;break;
   case 'waiting':
    net.page='queue';
-   if(match&&Number.isFinite(m.fill)){match.fill=true;match.wait=match.ms+m.fill+5000}
-   if(match&&m.human){match.human=true;match.wait=Infinity;buttons=[];dirty=true}
+   if(match){
+    match.online=true;match.entered=match.ms;match.label='已进入排位队列';
+    if(Number.isFinite(m.fill)){match.fill=true;match.wait=match.ms+m.fill+5000}
+    if(m.human)match.human=true;
+    if(match.human)match.wait=Infinity;
+    buttons=[];dirty=true
+   }
    break;
   case 'room':net.page='room';net.code=m.code;break;
   case 'missing':lobby('房间不存在、已满或已关闭','keypad');break;
@@ -3673,11 +3682,30 @@ function queue(active){
  if(!active)return;
  const auth=rankAccess(),online=!!auth;
  if(boardSocket){const old=boardSocket;boardSocket=null;old.close()}
- match={ms:0,since:null,wait:10000+Math.random()*5000,online};
+ const network=wechat&&!!syncSave;
+ match={ms:0,since:null,wait:network?10000:10000+Math.random()*5000,online:false,network,
+  human:network&&ranks.humanOnly,label:network?'正在登录微信':'本地练习，不计排位分'};
  if(online)joinRank(auth)
 }
+// A login token or an open socket is not a place in the queue. Only the
+// server's waiting message starts the search timer. Never disguise a failed
+// online connection as a successful match against a local CPU.
+function queueFailure(reason,retry=true,renew=false){
+ disconnect();
+ match.online=match.fill=false;
+ match.wait=Infinity;buttons=[];dirty=true;
+ if(retry&&!match.retried){
+  match.retried=true;match.retryAt=match.ms+800;match.label=reason+'，正在重连';
+  if(renew)syncSave.renew?.()
+ }else{
+  match.error=true;match.label=reason+'，请返回重试'
+ }
+}
 function joinRank(auth){
-  match.online=true;
+  if(match.error||match.retryAt||net)return;
+  match.label='正在连接排位服';match.online=!match.network;
+  if(match.network)match.wait=match.ms+10000;
+  buttons=[];dirty=true;
   net={ranked:true,seat:0,code:'',ping:null};
   connectArena('rank',auth)
 }
@@ -3685,6 +3713,19 @@ function tickQueue(ms){
  if(!match||mode!=='home'||portrait)return;
  if(match.since===null||ms<match.since)match.since=ms;
  match.ms=ms-match.since;
+ if(match.network){
+  if(match.error)return;
+  if(match.retryAt){
+   if(match.ms<match.retryAt)return;
+   match.retryAt=0;match.wait=match.ms+10000;match.label='正在登录微信';
+   const auth=rankAccess();
+   if(auth)joinRank(auth);
+   else if(!platform.connectSocket)return queueFailure('当前环境不支持联机',false)
+  }
+  if(!net&&syncSave.loginError?.())return queueFailure(syncSave.loginError());
+  if(match.ms>=match.wait)return queueFailure(net?'排位服响应超时':'微信登录超时');
+  return
+ }
  if(match.ms<match.wait)return;
  // Invalidate the waiting socket before starting the local simulation.
  front.reset();start(false,false,true);uiSound('start')
@@ -3784,6 +3825,9 @@ function menuAction(id){
 }
 function action(id){
  dirty=true;
+ if(id==='humanOnly'&&mode==='home'&&front.current()==='rank'){
+  ranks.humanOnly=!ranks.humanOnly;buttons=[];return
+ }
  if(id==='waitHuman'&&match?.fill&&net?.page==='queue'){sendNet({type:'waitHuman'});return}
  if(mode==='home'&&front.current()==='welcome'&&(id==='guide'||id==='ui:back')){
   try{if(wechat)platform.setStorageSync('pot2-guide-v1',1)}catch{}
@@ -5641,7 +5685,7 @@ function paint(dt){
    overlay(dt);front.effects(dt);ui.draw();
    first=false;refreshMenu=true;return
   }
-  const stamp=match?Math.floor(match.ms/1000)+':'+match.online:'';
+  const stamp=match?Math.floor((match.ms-(match.entered||0))/1000)+':'+match.label:'';
   const refresh=first||refreshMenu||!buttons.length||menuStamp!==stamp||front.entering();
   if(refresh){
    overlay(dt);menuStamp=stamp;refreshMenu=false;
@@ -5738,9 +5782,10 @@ if(miniMode&&platform.login&&platform.request){
  },undefined,()=>setTimeout(()=>{
   if(!match)return refreshBoard();
   const auth=rankAccess();
-  if(auth&&!net)joinRank(auth)
+  if(auth&&!net&&!match.error&&!match.retryAt)joinRank(auth)
  },0),!douyin,{read:front.wallet,restore:w=>{front.restoreWallet(w);buttons=[];dirty=true}})
 }else if(!miniMode)refreshBoard();
+ranks.network=wechat&&!!syncSave;ranks.offline=wechat&&!syncSave;
 requestAnimationFrame(frame);
 
 })();

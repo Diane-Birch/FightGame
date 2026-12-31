@@ -85,7 +85,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
   async function enter(p,msg){
     p.requested=true;
     const id=identity(msg,sessions,p.mobile);
-    if(!id)return p.ws.close(1008);
+    if(!id)return p.ws.close(1008,'login-required');
     await ladder.ready();
     if(p.ws.readyState!==1)return;
     const me=ladder.profile(id);
@@ -95,7 +95,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
       if(p.roster===2)for(const list of lists)for(const row of list.top)if(row.skin>=2)row.skin=0;
       return send(p,{type:'board',me,lists})
     }
-    if([...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008);
+    if([...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008,'already-playing');
     p.id=id;
     send(p,{type:'rating',me});
     for(const first of ranked){

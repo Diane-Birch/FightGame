@@ -107,11 +107,11 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  };
  if(wxMode)(ctx.tt||ctx.wx).createInnerAudioContext=()=>menuMusic;
  else ctx.Audio=function(){return menuMusic};
- let socket;
+ let socket,renewals=0;
  const mobileRank=wxMode&&!bad&&!baseline;
  if(mobileRank){
   const load=ctx.require;
-  ctx.require=name=>name==='./cloud.js'?{connect:()=>Object.assign(noop,{session:()=>({base:'https://test.invalid',token:'test-session'})})}:load(name);
+  ctx.require=name=>name==='./cloud.js'?{connect:()=>Object.assign(noop,{renew:()=>renewals++,session:()=>({base:'https://test.invalid',token:'test-session'})})}:load(name);
   Object.assign(ctx,{setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop});
   Object.assign(ctx.tt||ctx.wx,{login:noop,request:noop,connectSocket({url}){
    assert.equal(url,'wss://test.invalid/arena/ranked');
@@ -351,6 +351,21 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  tap(915,364);advance(85);seen('第 1 局');assert.equal(queue.length,1);
  tap(739,67);advance();seen('继续游戏');
  tap(751,490);advance();tap(1030,270);advance(66);tap(1008,633);advance();
+ if(host==='wx'&&mobileRank){
+  seen('正在连接排位服');
+  socket.open();socket.closed({code:1008,reason:'login-required'});advance(55);
+  assert.equal(renewals,1);socket.open();socket.receive({type:'waiting',fill:5500});
+  advance();seen('已进入排位队列  ·  0 秒  ·  优先真人，超时陪练补位');
+  socket.error();advance();seen('排位连接中断，请返回重试');
+  tap(1008,633);advance();seen('只等真人');
+  tap(657,646);advance();seen('✓ 只等真人');
+  tap(1008,633);advance();socket.open();
+  assert.equal(socket.messages[0].auto,false);
+  socket.receive({type:'waiting'});advance(970);seen('取消匹配');
+  socket.closed({code:1008,reason:'already-playing'});advance();
+  seen('同一账号已在对局或排队，请返回重试')
+  continue
+ }
  seen('取消匹配');advance(599);seen('取消匹配');
  for(let i=0;i<310&&labels.has('取消匹配');i++)advance();
  seen('进阶人机  ·  第 1 局');advance(85);seen('羊肚菌   CPU');

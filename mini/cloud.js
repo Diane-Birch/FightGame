@@ -86,7 +86,7 @@ function closet(tt,ui,send){
 }
 function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrobe){
  if(!base)return;
- let expires=0,token,owner,revision,busy=false,pending=false,blocked=false;
+ let expires=0,token,owner,revision,busy=false,pending=false,blocked=false,loginError='';
  function post(path,data,callback){
   try{
    tt.request({url:base+'/cloud/'+path,method:'POST',data,
@@ -102,13 +102,14 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrob
   tt.setStorageSync('pot2-cloud',JSON.stringify({owner,revision,snapshot}))
  }
  function login(){
-  busy=true;
+  busy=true;loginError='';
+  const failed=msg=>{busy=false;loginError=msg};
   try{
-   tt.login({...(wechat?{}:{force:false}),fail:()=>{busy=false},success:r=>{
-    if(!r.code){busy=false;return}
+   tt.login({...(wechat?{}:{force:false}),fail:()=>failed('微信登录失败'),success:r=>{
+    if(!r.code)return failed('微信登录失败');
     post(wechat?'wx-login':'login',{code:r.code},(status,data)=>{
      busy=false;
-     if(status!==200||!data?.owner||!data.token)return;
+     if(status!==200||!data?.owner||!data.token)return failed(!status?'登录请求未连通':status===401?'登录凭证无效':'登录服务暂不可用');
      token=data.token;expires=Date.now()+3500000;
      onLogin();
      try{
@@ -134,7 +135,7 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrob
      }catch{blocked=true}
     })
    }})
-  }catch{busy=false}
+  }catch{failed('微信登录失败')}
  }
  function flush(){
   if(busy||blocked)return;
@@ -152,7 +153,10 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrob
   })
  }
  login();
- return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,credit:outfits?.credit,session:()=>{
+ return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,credit:outfits?.credit,
+  loginError:()=>loginError,
+  renew:()=>{token=null;expires=0;if(!busy)login()},
+  session:()=>{
   if(token&&Date.now()<expires)return {token,base};
   if(!busy)login();
  }})

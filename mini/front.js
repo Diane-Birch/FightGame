@@ -1214,7 +1214,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    vs(320,Math.min(136,W*.093));
    chip(search?null:'swap',a,500,315,59,hero[pref.skin],'red',34);
    if(!search){arrows(a-123,501,27,gold,-1);arrows(a+123,501,27)}
-   chip(null,b,500,310,59,search?'匹配中'+'.'.repeat(1+Math.floor(clock*3)%3):'同段位对手','teal',32);
+   chip(null,b,500,310,59,search?match.error?'未连接':match.network&&!match.online?'连接中':'匹配中'+'.'.repeat(1+Math.floor(clock*3)%3):'同段位对手','teal',32);
    for(let i=0;i<hero.length;i++){
     const x=69+105*i;
     face(i,x,637,91,false,pref.skin===i);
@@ -1222,13 +1222,16 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
     if(!owned(i))chip(null,x,675,96,36,'未解锁','dark',20);
     if(!search)touch('role/'+i,x,637,100,115)
    }
+   if(!search&&ranks.offline)text(C,563,'离线版  ·  仅可本地练习',22,gold,ink,6);
    if(!search)chip('@help',424,646,211,75,'招式表','dark',27,8);
    else if(match.fill)chip(match.human?null:'@waitHuman',424,646,192,67,match.human?'仅匹配真人':'只等真人','dark',24);
-   stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
-   button(search?'rank':'search',W-272,633,446,118,search?'取消匹配':'开始匹配',51,search,0);
+   if(!search&&ranks.network)chip('@humanOnly',C+17,646,218,67,ranks.humanOnly?'✓ 只等真人':'只等真人',ranks.humanOnly?'light':'dark',25);
+   else stamp(C+17,646,'1V1  ·  三局两胜',27,ivory,ink,0);
+   button(search?'rank':'search',W-272,633,446,118,search?match.error?'返回排位':'取消匹配':'开始匹配',51,search,0);
    if(search){
-    const elapsed=Math.floor(match.ms/1000);
-    text(C,563,(match.online?'正在寻找玩家':'本地匹配')+'  ·  '+elapsed+' 秒  ·  '+(match.human?'仅限同段位真人':match.fill?'优先真人，超时陪练补位':'优先匹配同段位'),22,ivory,ink,6);
+    const elapsed=Math.floor((match.ms-(match.entered||0))/1000);
+    const info=match.online?'已进入排位队列  ·  '+elapsed+' 秒  ·  '+(match.human?'只等真人':match.fill?'优先真人，超时陪练补位':'同段位'):match.label;
+    text(C,563,info,22,match.error?gold:ivory,ink,6);
     if(!pref.reduce)animate(()=>{
      c.save();const t=clock%1;c.globalAlpha=1-t;ring(b,321,76+88*t,mint,5);c.restore()
     })
