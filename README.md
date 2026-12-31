@@ -408,6 +408,8 @@ python tools/source.py
 
 安卓构建脚本默认使用本机 Android Studio 的 JBR、ANDROID_HOME、build-tools 36.0.0 和 android-34。可通过 -Jdk 与 -Sdk 覆盖路径。脚本在 work/android 生成本地测试签名，正式发行需要单独配置受保护的签名。测试密钥未打包。换一台电脑重新生成测试签名后，可能无法直接覆盖旧包。
 
+Android 端通过 WebView 的请求线程读取 APK 内的 `assets/Play.html`，不再把整份页面拼成字符串传入。`offline/Play.html` 只是本机资源入口，无须在服务器上添加路由。验收时冷启动进入大厅，再进「好友房 → 联机对战」测试建房和加入。更新网页不能替换已安装的游戏资源，双方需安装新版或改用网页试玩。
+
 ## v2.5.1 验证范围
 
 - 在生成四个交付文件的目录执行 `python -B tools/verify_delivery.py Hotpot-v2.5.1`，需要 Python cryptography、Android SDK、JDK。检查游戏资源、两端服务器配置、Android 签名和 iOS 可执行文件。旧版 tools/mobile.py 的离线壳不支持联机，不能用于此次打包。
