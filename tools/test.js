@@ -1533,7 +1533,7 @@ test('friend board ignores stale responses and switches score and win order',()=
  show({type:'board',tab:1});pending[2].success({data});
  assert(labels.indexOf('A')<labels.indexOf('B'))
 });
-test('seven check-ins, repeated purchases, old inventory and per-fighter titles',()=>{
+test('seven check-ins, repeated purchases, old inventory and player titles',()=>{
  const {career}=require('../mini/duel'),rewards=require('../mini/rewards');
  const clock=Date.now;
  let day=rewards.day(),raw='',block=true;
@@ -1556,12 +1556,36 @@ test('seven check-ins, repeated purchases, old inventory and per-fighter titles'
   assert.equal(ui.coins(),850);ui=load();
   const c=ui.wallet().career;
   assert.equal(c.xp0,0);assert.equal(c.xp1,420);assert.equal(c.xp2,0);
-  assert.equal(career.rank(c,1),'菌林新秀');assert.equal(career.level(4000),30);
+  assert.equal(career.rank(c),'菌林新秀');assert.equal(career.level(4000),30);
   act('titles','title/1');assert.equal(ui.wallet().career.title,0);
-  act('title/3');assert.equal(career.title(load().wallet().career,0),'弹反大师');
+  act('title/3');assert.equal(career.title(load().wallet().career),'弹反大师');
   day++;ui.rollover();assert.equal(ui.coins(),850);
   ui.restoreWallet({morel:true,jade:true,items:['g5','s05']});assert.equal(ui.coins(),500)
  }finally{Date.now=clock}
+});
+test('shared player level combines all six counters and preserves extra legacy bonuses only once',()=>{
+ const {career}=require('../mini/duel'),journal=require('../mini/rewards').normalize();
+ const c=career.read({career:{xp0:60,xp1:90,xp2:90,net0:30,net1:50,net2:50}},1);
+ assert.equal(career.xp(c),370);
+ const win=career.award(c,1,true,'solo');
+ assert.equal(win.up,5);assert.equal(win.coins,215);assert.equal(career.title(c),'菌林新秀');
+ assert.equal(career.balance({career:c,journal}),715);
+ c.xp2=410;assert.equal(career.award(c,0,true,'room').coins,20);
+ assert.equal(career.read({career:c},1).legacyBonus,0);
+ const old=career.read({career:{xp0:400,net1:400,xp2:330,net2:70}},1);
+ assert.equal(career.level(career.xp(old)),13);
+ assert.equal(career.balance({career:career.read({career:old},2),journal}),1100)
+});
+test('profile validates nickname, persists on success only and resets on account switch',()=>{
+ let raw='',fail=false;
+ const load=()=>require('../mini/front')({pref:{skin:0},hero:['a','b','c'],readWallet:()=>raw,readLooks:()=>'',ranks:{me:{name:'拳手123ABC'}},
+  writeWallet:s=>{if(fail)throw Error('quota');raw=s}});
+ const ui=load();
+ for(const name of ['','    ','昵称!','123456789','😀',null])assert(ui.rename(name));
+ assert.equal(ui.nickname(),'拳手123ABC');assert.equal(ui.rename('  青头菌A12  '),'');
+ assert.equal(load().nickname(),'青头菌A12');fail=true;
+ assert(ui.rename('蓝莓'));assert.equal(ui.nickname(),'青头菌A12');
+ ui.restoreWallet(null);assert.equal(ui.nickname(),'拳手123ABC')
 });
 test('first win and online earnings cap roll over, rank and room XP remain independent',()=>{
  const {career}=require('../mini/duel');

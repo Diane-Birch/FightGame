@@ -97,7 +97,8 @@ function journalFor(j,old,today=Math.floor((Date.now()+28800000)/86400000)){
  return merged
 }
 function validWallet(w){
- if(!w||Object.keys(w).length!==(w.journal?7:6)+(w.career?1:0)||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
+ if(w?.nickname!==undefined&&!career.validName(w.nickname))return false;
+ if(!w||Object.keys(w).length!==(w.journal?7:6)+(w.career?1:0)+(w.nickname?1:0)||!['morel','legacy','jade'].every(k=>typeof w[k]==='boolean'))return false;
  const {items,looks,glove}=w;
  if(!Array.isArray(items)||items.length>14||new Set(items).size!==items.length||
     !items.every(k=>typeof k==='string'&&/^(g[1-5]|s[0-2][3-5])$/.test(k)))return false;
@@ -108,8 +109,10 @@ function validWallet(w){
 // Solo progress is an offline save, with a bounded daily coin allowance.
 function reconcile(w,old,today){
  if(!w.career)return !old?.career;
- if(!w.journal)return false;
+ if(!w.journal||typeof w.career!=='object'||Array.isArray(w.career))return false;
  const prev=career.read(old,today),c=career.read(w,today);
+ if(w.career.legacyBonus===undefined)w.career.legacyBonus=prev.legacyBonus;
+ c.legacyBonus=prev.legacyBonus;
  if(Object.keys(c).length!==Object.keys(w.career).length||c.day!==today||
    Object.keys(c).some(k=>c[k]!==w.career[k])||c.soloGold>150)return false;
  c.free=prev.free;
@@ -162,7 +165,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     const wardrobe=store.wardrobe?await store.wardrobe(id):undefined;
     const token=randomBytes(32).toString('hex');
     sessions.set(token,{id,until:now+3600000});
-    return reply(200,{progression:1,token,owner:hash.toString('hex'),revision,save,wardrobe})
+    return reply(200,{progression:1,profile:1,token,owner:hash.toString('hex'),revision,save,wardrobe})
    }
    if(req.url!=='/cloud/save'&&req.url!=='/cloud/wardrobe')return reply(404);
    const session=sessions.get(/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1]);
@@ -177,6 +180,7 @@ function cloudApi(store,verify=exchange,sessions=new Map()){
     if(journal===false)return reply(400);
     if(journal)wallet.journal=journal;
     if(old){
+     if(old.nickname&&!wallet.nickname)wallet.nickname=old.nickname;
      for(const flag of ['morel','legacy','jade'])wallet[flag]||=old[flag];
      wallet.items=[...new Set([...old.items,...wallet.items])]
     }

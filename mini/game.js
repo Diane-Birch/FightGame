@@ -117,7 +117,7 @@ function program(v,f){
 
 // Recreate every context-owned handle together. The simulation, snapshot,
 // input bindings, canvases and audio bank survive a GPU context change.
-const paper=require('./vector.js')(gl,program,assetBytes('Type.bin'));
+const paper=require('./vector.js')(gl,program,assetBytes('Type.bin'),()=>miniMode?platform.createCanvas():document.createElement('canvas'));
 // The CPU socket meshes survive a context restore, just like the font.
 const makeStudio=require('./studio.js'),ornament=makeStudio.finery(assetBytes);
 let studio,comic,meshP,M,attributes,red,blue,jade,pot,drum,drawGuard,drawGallery,drawPhantoms,drawFeast,drawCharge,drawBoil;
@@ -3823,8 +3823,43 @@ function menuAction(id){
  }
  action(id)
 }
+let editingName=false;
+function editNickname(){
+ if(editingName)return;
+ function submit(value){
+  if(mode!=='home'||front.current()!=='profile')return;
+  const error=front.rename(value);
+  buttons=[];dirty=true;
+  if(miniMode)platform.showToast?.({title:error||'昵称已修改',icon:'none'});
+  else if(error)window.alert(error)
+ }
+ if(!miniMode){
+  const value=window.prompt('修改昵称（1至8个汉字、字母或数字）',front.nickname());
+  if(value!==null)submit(value);
+  return
+ }
+ function cancel(){
+  editingName=false;
+  platform.offKeyboardConfirm?.(confirmName);platform.offKeyboardComplete?.(cancel)
+ }
+ function confirmName(e){
+  if(!editingName)return;
+  cancel();submit(e.value)
+ }
+ function fallback(){
+  cancel();
+  platform.showModal?.({title:'修改昵称',editable:true,placeholderText:'1至8个汉字、字母或数字',
+   success:r=>{if(r.confirm)submit(r.content)}})
+ }
+ if(!platform.showKeyboard||!platform.onKeyboardConfirm||!platform.onKeyboardComplete)return fallback();
+ editingName=true;
+ platform.onKeyboardConfirm(confirmName);platform.onKeyboardComplete(cancel);
+ try{platform.showKeyboard({defaultValue:front.nickname(),maxLength:8,multiple:false,confirmHold:false,confirmType:'done',fail:fallback})}
+ catch{fallback()}
+}
 function action(id){
  dirty=true;
+ if(id==='rename'&&mode==='home'&&front.current()==='profile'){editNickname();return}
  if(id==='humanOnly'&&mode==='home'&&front.current()==='rank'){
   ranks.humanOnly=!ranks.humanOnly;buttons=[];return
  }

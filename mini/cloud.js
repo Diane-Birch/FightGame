@@ -19,11 +19,12 @@ function closet(tt,ui,send){
   const glove=base&&a.glove!==base.glove?a.glove:b.glove;
   const journal=rewards.merge(a.journal,b.journal);
   const growth=career.merge(a,b,base,rewards.day());
-  return {...(growth?{career:growth}:{}),morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,...(journal?{journal}:{}),
+  const nickname=base&&a.nickname&&a.nickname!==base.nickname?a.nickname:b.nickname||a.nickname;
+  return {...(nickname?{nickname}:{}),...(growth?{career:growth}:{}),morel:a.morel||b.morel,legacy:a.legacy||b.legacy,jade:a.jade||b.jade,...(journal?{journal}:{}),
    items:[...new Set([...a.items,...b.items])].sort(),looks,glove}
  }
  function equal(a,b){
-  return a&&b&&(a.career===b.career||a.career&&b.career&&Object.keys(a.career).every(k=>a.career[k]===b.career[k]))&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
+  return a&&b&&a.nickname===b.nickname&&(a.career===b.career||a.career&&b.career&&Object.keys(a.career).every(k=>a.career[k]===b.career[k]))&&a.morel===b.morel&&a.legacy===b.legacy&&a.jade===b.jade&&a.glove===b.glove&&
    a.looks.join()===b.looks.join()&&a.items.length===b.items.length&&a.items.every(k=>b.items.includes(k))&&
    (a.journal===b.journal||a.journal&&b.journal&&Object.keys(a.journal).every(k=>a.journal[k]===b.journal[k]))
  }
@@ -32,9 +33,15 @@ function closet(tt,ui,send){
  }
  function flush(s,retry=true){
   if(!s.progression&&s.wallet.career)return; // old server: retain pending local edits
-  if(s.busy||s.revision===undefined||equal(s.wallet,s.synced))return;
+  if(s.busy||s.revision===undefined)return;
+  let wallet=s.wallet;
+  if(!s.profile){
+   // Older servers reject extra fields. Keep the nickname locally until upgrade.
+   wallet={...wallet};delete wallet.nickname;
+   if(wallet.career){wallet.career={...wallet.career};delete wallet.career.legacyBonus}
+  }
+  if(equal(wallet,s.synced))return;
   s.busy=true;
-  const wallet=s.wallet;
   send({revision:s.revision,wallet},(status,res)=>{
    if(s!==active)return;
    s.busy=false;
@@ -66,7 +73,7 @@ function closet(tt,ui,send){
   const synced=data.wardrobe?.wallet;
   const wallet=combine(w,synced,last?.looks?last:null)||
    {morel:false,legacy:false,jade:false,items:[],looks:[0,0,0],glove:0};
-  active={progression:data.progression,owner,wallet,synced,revision:data.wardrobe?.revision};
+  active={progression:data.progression,profile:data.profile,owner,wallet,synced,revision:data.wardrobe?.revision};
   persist(active,wallet);ui.restore(wallet);flush(active)
  }
  function dress(raw){

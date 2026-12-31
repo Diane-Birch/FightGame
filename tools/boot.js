@@ -274,7 +274,9 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   press(209,374,'原装拳套');seen('全角色通用');press(450,643,'回气 +5%',20);press(1050,435,'购买成功，已穿戴');
   press(209,461,'训练卷');back();
   route(260,652,'穿戴中');press(209,330,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
-  route(95,66,'游戏设置');back();route(311,66,'最后一击动画');seen('战斗慢放');seen('按键布局');
+  route(95,66,'游戏设置');seen('修改昵称');seen('当前段位');seen('胜场 / 总场次');seen('0%');
+  assert(![...labels].some(v=>/最高连击|每位拳手达到|人机  /.test(v)),'legacy profile stats');
+  back();route(311,66,'最后一击动画');seen('战斗慢放');seen('按键布局');
   if(wxMode){
    const height=host==='wx'?720:bad?1200:1080;
    const verify=()=>{

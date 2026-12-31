@@ -48,21 +48,21 @@ test('wardrobe merges purchases, serializes quick changes and isolates accounts'
  const login=(owner,wardrobe)=>{
   const client=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true,
    {read:()=>w,restore:value=>w=value});
-  respond(200,{token:'token',owner,wardrobe,save:{skin:0},revision:1});
+  respond(200,{token:'token',owner,profile:1,wardrobe,save:{skin:0},revision:1});
   return client
  };
  const respond=(statusCode,data)=>requests.shift().success({statusCode,data});
  const sync=login('a',{revision:0,wallet:null});
  assert.equal(requests[0].url,'https://test.invalid/cloud/wardrobe');
  const first=requests[0].data.wallet;
- sync.dress(JSON.stringify(w={...w,items:['g1','g5'],glove:5}));
+ sync.dress(JSON.stringify(w={...w,nickname:'小蓝莓',items:['g1','g5'],glove:5}));
  assert.equal(requests.length,1);
  respond(200,{revision:1,wallet:first});
- assert.equal(requests[0].data.wallet.glove,5);
+ assert.equal(requests[0].data.wallet.glove,5);assert.equal(requests[0].data.wallet.nickname,'小蓝莓');
  respond(409,{revision:2,wallet:{...empty,jade:true,items:['s25']}});
  assert.deepEqual(requests[0].data.wallet.items,['g1','g5','s25']);
  respond(200,{revision:3,wallet:requests[0].data.wallet});
- assert.equal(w.jade,true);
+ assert.equal(w.jade,true);assert.equal(w.nickname,'小蓝莓');
  const a={revision:4,wallet:{...w,looks:[0,0,5]}};
  login('b',{revision:1,wallet:empty});assert.deepEqual(w,empty);
  login('a',a);assert.deepEqual(w,a.wallet);
@@ -100,7 +100,7 @@ test('reward receipts are idempotent across devices, legacy saves, retries and m
    headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(data)});
   return {...await r.json(),status:r.status}
  }
- token=(await post('wx-login',{code:'test'})).token;
+ const login=await post('wx-login',{code:'test'});assert.equal(login.profile,1);token=login.token;
  const send=(revision,journal)=>post('wardrobe',{revision,wallet:{...empty,journal}});
  const {normalize,day,merge}=require('../mini/rewards');
  const j=normalize(null,day()-1);
@@ -124,7 +124,13 @@ test('reward receipts are idempotent across devices, legacy saves, retries and m
  assert.equal((await submit(5,{...receipt.wallet.career,sign:2})).status,422);
  assert.equal((await submit(4,initial)).status,409);
  assert.equal((await send(5)).status,422);
- assert.equal(record.wallet.career.sign,1)
+ assert.equal(record.wallet.career.sign,1);
+ const rename=nickname=>post('wardrobe',{revision:5,wallet:{...record.wallet,nickname}});
+ for(const bad of ['','bad name','123456789',null])assert.equal((await rename(bad)).status,400);
+ assert.equal((await rename('大厨A1')).wallet.nickname,'大厨A1');
+ const old={...record.wallet.career};delete old.legacyBonus;
+ assert.equal((await submit(6,old)).wallet.nickname,'大厨A1');
+ assert.equal((await submit(7,{...old,legacyBonus:400})).status,422)
 });
 test('MySQL login, isolation, revisions, validation and arena storage',{skip:!process.env.TEST_MYSQL_PORT},async t=>{
  const store=await openStore({DB_NAME:'fightgame_test',DB_USER:'root',DB_PORT:process.env.TEST_MYSQL_PORT});

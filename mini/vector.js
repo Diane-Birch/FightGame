@@ -2,7 +2,7 @@
 // The interface is a retained triangle list, not an image of a canvas.
 // Rounded plates, controls, trails, sparks and the OFL letter outlines share
 // one streaming buffer per layer. Models interrupt the list in painter order.
-module.exports=function vector(gl,program,raw){
+module.exports=function vector(gl,program,raw,makeCanvas){
  const {min,max,cos,sin,PI,hypot}=Math,T=PI*2;
  const identity=[1,0,0,1,0,0];
  const font=new Map(),inks=new Map(),dv=new DataView(raw);
@@ -37,6 +37,35 @@ module.exports=function vector(gl,program,raw){
   }
   for(let i=0;i<m;i++)ix[i]=n<=256?dv.getUint8(offset++):u16();
   font.set(id,{advance,xy,border:new Float32Array(border),ix,n})
+ }
+ // Names can contain Han characters outside the prebuilt UI font. Cache
+ // compact horizontal spans once per missing glyph, without a GL texture.
+ const extraFont=new Map();
+ let pen;
+ function lookup(id){
+  if(font.has(id))return font.get(id);
+  if(id<0x4e00||id>0x9fff||!makeCanvas)return font.get(63);
+  if(extraFont.has(id))return extraFont.get(id);
+  let result=font.get(63);
+  try{
+   if(!pen){
+    const canvas=makeCanvas();canvas.width=canvas.height=64;
+    pen=canvas.getContext('2d');pen.font='bold 58px sans-serif';
+    pen.textAlign='center';pen.textBaseline='middle'
+   }
+   pen.clearRect(0,0,64,64);pen.fillText(String.fromCharCode(id),32,32);
+   const pixels=pen.getImageData(0,0,64,64).data,runs=[];
+   for(let y=0;y<64;y++){
+    let start=-1;
+    for(let x=0;x<=64;x++){
+     if(x<64&&pixels[4*(64*y+x)+3]>=96){if(start<0)start=x}
+     else if(start>=0){runs.push(start,x,y);start=-1}
+    }
+   }
+   if(runs.length)result={advance:1000,runs:new Uint8Array(runs)}
+  }catch{}
+  if(extraFont.size>=64)extraFont.delete(extraFont.keys().next().value);
+  extraFont.set(id,result);return result
  }
  function color(s){
   if(typeof s!=='string')return s;
@@ -230,6 +259,18 @@ module.exports=function vector(gl,program,raw){
   }
 
   function glyph(g,x,y,s,ink,edge,outline){
+   if(g.runs){
+    const unit=s*1000/64,r=g.runs;
+    for(let pass=edge?1:0;pass>=0;pass--){
+     const pad=pass*outline,col=pass?edge:ink;
+     reserve(r.length/3*4,r.length*2);
+     for(let i=0;i<r.length;i+=3){
+      const l=x+r[i]*unit-pad,h=x+r[i+1]*unit+pad,t=y+(r[i+2]-32)*unit-pad,b=t+unit+2*pad,j=n-page;
+      vertex(l,t,col);vertex(h,t,col);vertex(h,b,col);vertex(l,b,col);quad(j,j+1,j+2,j+3)
+     }
+    }
+    return
+   }
    const {xy:p,border,ix,n:v}=g;
    if(!v)return;
    const extra=edge?border.length/4:0;
@@ -248,14 +289,17 @@ module.exports=function vector(gl,program,raw){
    }
    for(let i=0;i<ix.length;i++)index[count++]=a+ix[i]
   }
+  function measure(label,size){
+   let w=0;
+   for(let i=0;i<label.length;i++)w+=lookup(label.charCodeAt(i)).advance;
+   return w*size/1000
+  }
   function text(x,y,string,size,fill,border,weight,align){
    const ink=color(fill),edge=border?color(border):null,s=size/1000;
-   const label=String(string),fallback=font.get(63);
-   let w=0;
-   for(let i=0;i<label.length;i++)w+=(font.get(label.charCodeAt(i))||fallback).advance;
-   if(align!=='left')x-=s*w*(align==='right'?1:.5);
+   const label=String(string);
+   if(align!=='left')x-=measure(label,size)*(align==='right'?1:.5);
    for(let i=0;i<label.length;i++){
-    const g=font.get(label.charCodeAt(i))||fallback;
+    const g=lookup(label.charCodeAt(i));
     glyph(g,x,y,s,ink,edge,weight*.5);
     x+=g.advance*s
    }
@@ -301,7 +345,7 @@ module.exports=function vector(gl,program,raw){
    },
    createLinearGradient(x,y,u,v){return gradient(x,y,u-x,v-y)},
    createRadialGradient(x,y,r,u,v,R){return gradient(u,v,R,0,true,r)},
-   text,
+   text,measure,
    clip(){
     const [a,b,c,d,e,f]=t,[x,y,w,h,r]=bounds;
     clip=[x*a+y*c+e,x*b+y*d+f,Math.abs(w*a),Math.abs(h*d),r*min(Math.abs(a),Math.abs(d))]

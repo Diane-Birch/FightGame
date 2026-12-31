@@ -1000,9 +1000,11 @@ module.exports.career=(()=>{
  ];
  const rankNames=['初出茅庐','菌林新秀','苍山拳师','一拳宗师','菌中之王'];
  const level=x=>Math.min(30,1+Math.floor(x/100));
- const xp=(c,i)=>c['xp'+i]+c['net'+i];
- const rank=(c,i)=>rankNames[[5,10,20,30].filter(n=>level(xp(c,i))>=n).length];
- const title=(c,i)=>c.title&&c[titles[c.title-1][2]]>=titles[c.title-1][3]?titles[c.title-1][0]:rank(c,i);
+ // Keep the old counters for save merging, but level the account as a whole.
+ const xp=c=>c.xp0+c.xp1+c.xp2+c.net0+c.net1+c.net2;
+ const validName=s=>typeof s==='string'&&/^[a-zA-Z0-9\u4e00-\u9fff]{1,8}$/.test(s);
+ const rank=c=>rankNames[[5,10,20,30].filter(n=>level(xp(c))>=n).length];
+ const title=c=>c.title&&c[titles[c.title-1][2]]>=titles[c.title-1][3]?titles[c.title-1][0]:rank(c);
  const keys=['morel','jade','g1','g2','g3','g4','g5',...['0','1','2'].flatMap(n=>[3,4,5].map(k=>'s'+n+k))];
  const owned=(w,k)=>k[0]==='g'||k[0]==='s'?w?.items?.includes(k):w?.[k];
  const inherit=w=>keys.reduce((mask,k,i)=>owned(w,k)?mask|1<<i:mask,0);
@@ -1015,6 +1017,9 @@ module.exports.career=(()=>{
    dry:0,dryBest:0,falls:0,pots:0,parries:0,clutch:0};
   for(const k of netKeys)c[k]=0;
   for(const k of Object.keys(c))if(Number.isSafeInteger(v?.[k])&&v[k]>=0&&v[k]<=1e9)c[k]=v[k];
+  // Freeze additional level-five rewards already earned before migration.
+  c.legacyBonus=[0,200,400].includes(v?.legacyBonus)?v.legacyBonus:
+   200*Math.max(0,[0,1,2].filter(i=>c['xp'+i]+c['net'+i]>=400).length-1);
   c.sign=Math.min(7,c.sign);c.title=Math.min(titles.length,c.title);
   if(c.day<day){
    c.soloBank+=Math.min(150,c.soloGold);c.netBank+=c.rankGold;
@@ -1027,7 +1032,7 @@ module.exports.career=(()=>{
   const c=read(a,day),r=read(b,day);
   if(!b?.career){c.free|=r.free;return c}
   for(const k of Object.keys(c)){
-   if(netKeys.includes(k)||k==='free'||k==='soloBank')c[k]=r[k];
+   if(netKeys.includes(k)||k==='free'||k==='soloBank'||k==='legacyBonus')c[k]=r[k];
    else if(k==='dry'||k==='title'){if(!base?.career||base.career[k]===c[k])c[k]=r[k]}
    else c[k]=Math.max(c[k],r[k])
   }
@@ -1038,7 +1043,7 @@ module.exports.career=(()=>{
   let n=500+j.bank+(j.mail&2?1000:0)+c.soloBank+c.netBank+c.soloGold+c.rankGold;
   [10,20,30,40,50,60,100].forEach((v,i)=>{if(j.mask&1<<i)n+=v});
   for(const g of gifts.slice(0,c.sign))if(typeof g==='number')n+=g;
-  for(let i=0;i<3;i++)if(xp(c,i)>=400)n+=200;
+  n+=(c.legacyBonus||0)+(xp(c)>=400?200:0);
   keys.forEach((k,i)=>{
    if(owned(w,k)&&!(c.free&1<<i)&&!(k==='g1'&&j.mail&2)&&
     !(k==='g3'&&c.sign>=3)&&!(k==='s05'&&c.sign>=7))n-=price(k)
@@ -1047,9 +1052,9 @@ module.exports.career=(()=>{
  }
  function award(c,i,win,kind){
   const online=kind!=='solo',ranked=kind==='rank';
-  const key=(online?'net':'xp')+i,before=level(xp(c,i)),exp=ranked?(win?50:30):(win?30:15);
+  const key=(online?'net':'xp')+i,before=level(xp(c)),exp=ranked?(win?50:30):(win?30:15);
   c[key]=Math.min(1e9,c[key]+exp);
-  const up=level(xp(c,i)),money=online?'rankGold':'soloGold';
+  const up=level(xp(c)),money=online?'rankGold':'soloGold';
   // Ranked first win is a separate 100 coins, including after the base cap.
   const first=ranked&&win&&!c.first;
   const bonus=online&&c.first?100:0;
@@ -1058,5 +1063,5 @@ module.exports.career=(()=>{
   if(ranked){c.streak=win?c.streak+1:0;c.best=Math.max(c.best,c.streak)}
   return {exp,up,coins:gain+(first?100:0)+(before<5&&up>=5?200:0),first}
  }
- return {gifts,roles,gloves,skins,titles,rank,title,xp,level,read,merge,balance,award,netKeys}
+ return {gifts,roles,gloves,skins,titles,validName,rank,title,xp,level,read,merge,balance,award,netKeys}
 })();

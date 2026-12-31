@@ -23,14 +23,24 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   return i===0
  }
  const purchases=new Set(),equipped=[0,0,0];
- let hand=0;
+ let hand=0,alias='';
+ const nickname=()=>alias||ranks?.me?.name||'山野拳手';
+ function rename(input){
+  const name=typeof input==='string'?input.trim():'';
+  if(!career.validName(name))return '请输入1至8个汉字、字母或数字';
+  try{writeWallet(JSON.stringify({...wallet(),nickname:name}))}
+  catch{return '保存失败，请重试'}
+  alias=name;
+  return ''
+ }
  const cost=key=>key[0]==='g'?gloves[+key[1]][3]:gear.prices[+key[2]];
  const coins=()=>career.balance(wallet());
  function wallet(paid=morel,green=jade,items=purchases,looks=equipped,glove=hand){
-  return {morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove,journal,career:growth}
+  return {...(alias?{nickname:alias}:{}),morel:paid,legacy,jade:green,items:[...items],looks:looks.slice(),glove,journal,career:growth}
  }
  function record(...args){writeWallet(JSON.stringify(wallet(...args)))}
  function restoreWallet(raw,local=false){
+  alias=career.validName(raw?.nickname)?raw.nickname:'';
   journal=rewards.normalize(raw?.journal);
   purchases.clear();equipped.fill(0);hand=0;
   morel=raw?.morel===true;
@@ -172,6 +182,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(next==='shop'){viaSelect=false;item=pref.skin}
   if(next==='titles')item=growth.title;
+  if(next==='profile'&&!ranks?.me)refreshBoard?.();
   if(next==='board'){scope=0;refreshBoard()}
   if(next==='daily'||next==='sign')rollover();
   if(next==='mail')readMail(letters()[0]);
@@ -201,7 +212,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    case 'checkin':checkin();break;
    case 'title':{
     const id=+value,t=career.titles[id-1];
-    if(page==='titles'&&(id===0||t&&growth[t[2]]>=t[3])&&commit(journal,purchases,{...growth,title:id}))notice='已佩戴  ·  '+career.title(growth,pref.skin);
+    if(page==='titles'&&(id===0||t&&growth[t[2]]>=t[3])&&commit(journal,purchases,{...growth,title:id}))notice='已佩戴  ·  '+career.title(growth);
     break
    }
    case 'back':back();break;
@@ -1104,7 +1115,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   follow(f.profile);
   plate(186,66,322,92,grad(16,100,'#183746','#041925'));
   for(let i=0;i<hero.length;i++){follow(f.avatars[i]);face(i,78,65,83,true)}
-  follow(f.profile);text(194,47,ranks.me?.name||'山野拳手',24,ivory,ink);
+  follow(f.profile);text(194,47,nickname(),Math.min(24,156/nickname().length),ivory,ink);
   box(136,68,128,33,16,ink,gold);icon(0,155,84,34);text(214,85,ranks.me?.tier||'未定级',21,gold);
   touch('profile',148,67,245,100);
   c.model('Seal2',283,39,52,52);
@@ -1141,7 +1152,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   const tag=x+25,base=y+6;
   for(let i=0;i<hero.length;i++){
    follow(f.labels[i]);
-   const lv=career.level(career.xp(growth,i)),title=career.title(growth,i);
+   const lv=career.level(career.xp(growth)),title=career.title(growth);
    plate(tag,base,346,50,grad(base-25,50,'#087f81','#02323e'),'#91dbce',22);
    relief.type(tag-109,base,hero[i],28);
    box(tag-57,base-16,175,32,16,'#072130');
@@ -1333,7 +1344,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
    box(C-494,y-28,988,57,17,me?'#157878':'#011e30aa',me?mint:null);
    text(C-431,y,place?String(place):'—',27,place<=3?gold:ivory);
    face(me?pref.skin:r.skin,C-333,y,50,true);
-   text(C-173,y,me?'我 · '+r.name:r.name,25,ivory);
+   text(C-173,y,me?'我 · '+nickname():r.name,me?23:25,ivory);
    text(C+34,y,r.tier,26,gold);
    text(C+198,y,r.wins+' 胜 '+r.losses+' 负',24,tab?gold:ivory);
    text(C+390,y,r.points+' 分',26,tab?ivory:gold)
@@ -1422,7 +1433,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   }
   if(kind==='prop')return {name:props[i],tag:'道具',status:'未开售',cta:'道具暂未开售',tone:gold};
   if(kind==='title'){
-   const [name,hint,key,goal]=i?career.titles[i-1]:[career.rank(growth,pref.skin),'熟练度称号'];
+   const [name,hint,key,goal]=i?career.titles[i-1]:[career.rank(growth),'等级称号'];
    const ok=!i||growth[key]>=goal,on=growth.title===i;
    return {name,tag:hint,status:on?'佩戴中':ok?'已解锁':growth[key]+' / '+goal,
     cta:on?'已佩戴':ok?'确认佩戴':'未解锁',action:ok&&!on?'title/'+i:null,
@@ -1622,18 +1633,70 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   follow()
  }
  function profile(){
-  const i=pref.skin,x=C+165,xp=career.xp(growth,i),lv=career.level(xp),n=lv===30?100:xp%100;
-  follow();fighter(i,C-294,552,337);follow(gate.sheet);
-  chip('swap',C-294,574,255,55,hero[i]+'   ⇄','teal',26);
-  stamp(x,201,ranks.me?.name||'山野拳手',40);
-  text(x,259,(ranks.me?ranks.me.tier+'  '+ranks.me.points+' 分':'未定级')+'   ·   '+career.title(growth,i),26,gold);
-  text(x,319,hero[i]+'   Lv.'+lv+'   '+career.rank(growth,i),28,ivory);
-  box(x-233,350,466,16,8,ink);if(n)box(x-233,350,4+4.62*n,16,8,mint);
-  text(x,398,lv===30?'熟练度已满':n+' / 100 经验   ·   5 / 10 / 20 / 30 级晋升',21,mint);
-  text(x,445,'人机  '+pref.wins+' 胜 / '+pref.played+' 场    最高连击  '+pref.best,23,ivory);
-  text(x,493,'每位拳手达到 5 级，自动奖励 200 金币',21,gold);
-  chip('titles',x-126,565,234,62,'我的称号','light',26);
-  chip('@settings',x+126,565,234,62,'游戏设置','teal',26)
+  const i=pref.skin,x=C-102,xp=career.xp(growth),lv=career.level(xp),n=lv===30?100:xp%100;
+  const me=ranks.me,title=career.title(growth);
+  follow();
+  shine(C-294,378,209,'#ffc45155');
+  for(const [dx,y,r] of [[-140,305,6],[120,280,4],[148,377,6],[-112,445,4],[104,483,3]]){
+   shine(C-294+dx,y,4*r,'#ffb235b0');star(C-294+dx,y,r,gold)
+  }
+  fighter(i,C-294,552,337);follow(gate.sheet);
+  chip('swap',C-294,574,255,55,hero[i]+'   ⇄','teal',25);
+
+  // Keep the name and edit control apart even with eight full-width characters.
+  const name=nickname(),edit=x+110+c.measure(name,35);
+  text(x-1,201,name,35,ink,ink,6,'left');
+  text(x,198,name,35,grad(181,35,'#fff6d4','#ffe4af','#ffbd67'),ink,3,'left');
+  plate(edit,198,152,45,grad(175,45,'#0d8389','#043440'));
+  c.save();c.translate(edit-51,198);c.rotate(-.78);
+  box(-7,-4,17,8,1,ivory,ink,1.5);line([[6,-4],[6,4]],ink,1.5);
+  nick(c,-7,0,-5,0,4,gold);c.restore();
+  relief.type(edit+13,198,'修改昵称',20);touch('@rename',edit,198,158,56);
+
+  // Gold winged level crest and two small laurel branches for the title.
+  const badge=x+57;
+  for(const d of [-1,1]){
+   for(let k=0;k<3;k++)nick(c,badge+d*(37-k*2),265+8*k,d*(20-k*2),-21+k*5,6,grad(245,36,'#fff4ad','#ffb433','#ab4e16'));
+  }
+  c.save();c.translate(badge,267);
+  c.beginPath();c.moveTo(-40,-16);c.lineTo(0,-24);c.lineTo(40,-16);c.lineTo(39,11);
+  c.lineTo(0,25);c.lineTo(-39,11);c.closePath();
+  c.fillStyle=grad(-24,48,'#ac551c','#552313','#8d3913');c.fill();
+  c.strokeStyle=ink;c.lineWidth=6;c.stroke();c.strokeStyle=gold;c.lineWidth=3;c.stroke();c.restore();
+  relief.type(badge,266,'Lv.'+lv,21,gold);
+  plate(x+261,267,232,44,grad(245,44,'#165767','#062a37'));
+  for(const d of [-1,1]){
+   const u=x+261+d*79;
+   line([[u,278],[u+d*10,272],[u+d*15,261]],gold,1.5);
+   for(let k=0;k<3;k++){
+    nick(c,u+d*6*k,277-6*k,d*10,-2,3,gold);
+    nick(c,u+d*6*k,277-6*k,-d*2,-10,3,ivory)
+   }
+  }
+  text(x+261,267,title,23,ivory,ink,3);
+
+  box(x,315,477,26,13,'#041621','#367486',2);
+  const fill=469*n/100;
+  if(n){
+   box(x+4,319,fill,18,Math.min(9,fill/2),grad(319,18,'#c7ffb0','#40e989','#09a877'),'#9dffce',1.4);
+   if(fill>18)line([[x+12,322],[x+fill-4,322]],'#ffffff70',2)
+  }
+  text(x+521,328,n+'%',25,ivory,ink,3);
+
+  box(x-9,370,574,130,22,'#001a29a8','#255665',2);
+  line([[x+286,386],[x+286,484]],'#cf9d57',2);
+  text(x+139,399,'当前段位',22,ivory);
+  text(x+425,399,'胜场 / 总场次',22,ivory);
+  icon(0,x+58,456,66);
+  relief.type(x+139,456,me?.tier||'未定级',29);
+  if(me)text(x+221,457,me.points+' 分',21,gold);
+  if(me){
+   text(x+409,455,String(me.wins),31,gold,ink,3,'right');
+   text(x+426,455,'/',26,ivory);
+   text(x+444,455,String(me.wins+me.losses),31,ivory,ink,3,'left')
+  }else text(x+425,455,'— / —',27,mint);
+  chip('titles',x+130,565,264,62,'我的称号','light',25);
+  chip('@settings',x+422,565,264,62,'游戏设置','teal',25)
  }
  function sign(){
   stamp(C,182,'苍山七日修行',42);
@@ -1695,7 +1758,7 @@ module.exports=function createFront({c,hot,text,box,rounded,grad,line,star,pref,
   });
   c.restore()
  }
- return {palette,portrait,loadout,coins,wallet,restoreWallet,finish,receipt:r=>{receipt=r},progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
+ return {palette,portrait,loadout,coins,wallet,restoreWallet,nickname,rename,finish,receipt:r=>{receipt=r},progress,rollover,draw,motion,flash,effects,dismiss,clearEffects:()=>{sparks.length=0},animating:()=>sparks.length>0,
   entering:()=>!!lift,handle,back,key,current:()=>page,reset,atHome:()=>page==='home',
   travel,reverse,rootPanel,warm,crossing:()=>!!trip,sheet:()=>gate.sheet,
   previewKey:()=>deck?deck.kind+':'+(costumes()||mitts()?browse+':':'')+item:focus?'role:'+item:'',
