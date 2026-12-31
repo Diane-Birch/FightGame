@@ -26,6 +26,26 @@ function clearance(f,x,z,radius,half){
  const step=((x-f.x)*x+(z-f.z)*z)/r;
  return step>.0001?max(0,half-step*.35)*min(1,(r-radius+1)/.65):0
 }
+// A walk into a planted opponent spends the WALKER'S closing distance.
+// Do not spread it over both bodies. Brake head-on pressure rather than
+// redirecting a tiny offset into an endless orbit; keep deliberate strafes.
+function plant(f,x,z,nx,nz,step,fraction){
+ if(step<=0)return;
+ const dx=f.x-x,dz=f.z-z,side=dz*nx-dx*nz;
+ const brake=clip((.70-abs(side)/hypot(dx,dz))/.16,0,1);
+ f.x-=(step*nx-side*nz*brake)*fraction;
+ f.z-=(step*nz+side*nx*brake)*fraction
+}
+function footwork(a,b,ax,az,bx,bz,limit){
+ const x=bx-ax,z=bz-az,d=hypot(x,z);
+ if(d<limit-1e-7)return; // real overlap, e.g. unfolding at the end of a roll
+ const nx=x/d,nz=z/d,da=(a.x-ax)*nx+(a.z-az)*nz,db=(bx-b.x)*nx+(bz-b.z)*nz;
+ const closing=max(0,da)+max(0,db);
+ if(!closing)return;
+ const fraction=clip((limit-d+da+db)/closing,0,1);
+ plant(a,ax,az,nx,nz,da,fraction);
+ plant(b,bx,bz,-nx,-nz,db,fraction)
+}
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
 const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
 const PARRY_RULES=5,HOOK_STUN=.50;
@@ -122,7 +142,7 @@ function bearing(f,e){
 }
 class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
-  this.radius=R;this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
+  this.radius=R;this.footwork=true;this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
   this.longThird=true;this.wideLift=true;this.longKneel=true;this.parryRules=PARRY_RULES;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
@@ -417,6 +437,16 @@ class Duel{
   }f.pace-=dt;
   if(f.pace<=0){f.orbit=this.rand()<.5?-1:1;f.pace=.5+this.rand()*1.1}
   let side=f.orbit*(d>2.85?.34:.61),forward=d>2.02?1:d<1.73?-.26:.08;
+  if(this.footwork){
+   // Close in steps, not a full-speed tether to the other fighter. Observe
+   // actual retreat (not the player's stick), and plant between approaches.
+   const chase=clip((d-1.92)/2.35,0,1);
+   // At contact a sub-millimetre correction can precede the first stride.
+   const away=e.mx===undefined?0:clip((e.mx*u+e.mz*v)/3.4,0,1)*e.speed;
+   const pause=clip((.35-f.pace)*6,0,1)*(1-chase);
+   forward=d<1.78?-.19:d<1.95?0:(.38+.62*chase)*(1-.46*pause)*(1-.26*away);
+   side=f.orbit*(.29-.18*chase)*(1-pause)*(1-.55*away)
+  }
   if(danger){side=(f.x*v-f.z*u>0?1:-1)*.98;forward+=.22}
   // Respond only to visible actions. Each new windup gets one defensive roll,
   // not a fresh roll every 1/120 s. A baited response remains committed.
@@ -651,7 +681,13 @@ class Duel{
   const dx=f.x-x,dz=f.z-z,l=hypot(mx,mz);
   const moving=l>.01&&!f.dash&&!f.hit&&!f.atk&&!f.liftLock&&(dx*mx+dz*mz)>0;
   const dist=moving?min(hypot(dx,dz),dt*5.8):0;
-  if(dist>.0001){f.mx=dx/dt;f.mz=dz/dt}
+  if(dist>.0001){
+   // Reflect the phase on a reversal. The supporting boot stays planted
+   // instead of teleporting to the opposite end of its stride.
+   if(this.footwork&&f.speed>.1&&dx*f.mx+dz*f.mz<-.7*dist*hypot(f.mx,f.mz))
+    f.walk=3*PI-f.walk%(2*PI);
+   f.mx=dx/dt;f.mz=dz/dt
+  }
   f.speed+=(min(1,dist/(dt*3.3))-f.speed)*min(1,dt*(dist?28:46));
   f.walk+=dist*PI/(.626*max(.53,Math.sqrt(f.speed)))
  }
@@ -827,14 +863,24 @@ class Duel{
   const cpu=this.online?input[3]:this.intent(b,a,dt);
   this.motion(a,b,input[0],input[1],dt,input[2]);this.motion(b,a,cpu[0],cpu[1],dt,cpu[2]);
   // Separate in the ground plane. During a dodge characters can slip past each other.
-  const dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz);
+  let dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz);
   const limit=this.wideRing?1.68-.6*max(tuck(a.dash,this.dashSpan),tuck(b.dash,this.dashSpan)):
    a.dash||b.dash?1.08:1.68;
   if(d<limit){
-   const k=(limit-d)/2;
-   const walking=this.wideRing&&!a.dash&&!b.dash&&!a.atk&&!b.atk&&!a.hit&&!b.hit&&
-    !a.liftLock&&!b.liftLock&&hypot(a.vx,a.vz,b.vx,b.vz)<.1;
-   const shift=walking?clearance(a,ax,az,radius,k)-clearance(b,bx,bz,radius,k):0;
+   let k=(limit-d)/2;
+   const grounded=this.wideRing&&!a.dash&&!b.dash&&hypot(a.vx,a.vz,b.vx,b.vz)<.1;
+   const walking=grounded&&!a.atk&&!b.atk&&!a.hit&&!b.hit&&!a.liftLock&&!b.liftLock;
+   // A live contest at the rim still favours the trapped fighter. An idle
+   // rival is not part of such a contest and cannot be steered from afar.
+   const press=walking&&(!this.footwork||
+    (a.x-ax)*dx+(a.z-az)*dz>.00001&&(bx-b.x)*dx+(bz-b.z)*dz>.00001);
+   const shift=press?clearance(a,ax,az,radius,k)-clearance(b,bx,bz,radius,k):0;
+   // A stationary wind-up or recovery is planted too. A real attacking
+   // lunge, a roll or a knockback must still resolve as an impulse.
+   if(this.footwork&&grounded&&!shift&&(!a.atk||a.x===ax&&a.z===az)&&(!b.atk||b.x===bx&&b.z===bz)){
+    footwork(a,b,ax,az,bx,bz,limit);
+    dx=b.x-a.x;dz=b.z-a.z;d=hypot(dx,dz);k=max(0,(limit-d)/2)
+   }
    const ka=k-shift,kb=k+shift;
    a.x-=d?ka*dx/d:ka;b.x+=d?kb*dx/d:kb;
    a.z-=d?ka*dz/d:0;b.z+=d?kb*dz/d:0;
@@ -944,8 +990,9 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES,wideRing=paced){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES,wideRing=paced,footwork=wideRing){
   super(skins[0]);this.radius=wideRing?R:BASE_R;
+  this.footwork=wideRing&&footwork;
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
   this.longThird=this.shieldLift&&longThird;

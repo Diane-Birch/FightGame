@@ -490,6 +490,22 @@ const gestures=`
  on.move({changedTouches:[guard],touches:[guard]});
  on.up({changedTouches:[guard],touches:[]});
  check(!defending()&&!stick,'last normal touch end clears guard');
+ setup();send('down',31,135,567);
+ for(const [x,y] of [[-90,567],[0,738],[272,567],[105,390]]){
+  send('move',31,x,y);
+  const {dx,dz}=stick;
+  for(let i=0;i<12;i++)send('move',31,x,y);
+  check(abs(dx-stick.dx)+abs(dz-stick.dz)<.00001,'repeated touch samples cannot move the neutral point');
+  send('move',31,135,567);
+  check(!stick.dx&&!stick.dz,'returning from the phone edge is neutral')
+ }
+ send('move',31,157,567);check(stick.dx>.18&&stick.dx<.23,'fine thumb pressure');
+ send('move',31,73,595);check(stick.dx<-.88&&stick.dz>.4,'diagonal retreat on the next sample');
+ send('up',31,73,595);check(moveAxis().every(v=>!v),'no release tail');
+ send('down',31,12,396);check(!stick.dx&&!stick.dz,'floating start next to the inset');
+ send('move',31,75,396);check(stick.dx>.99,'floating right flick');
+ send('move',31,12,396);check(!stick.dx&&!stick.dz,'floating home point');
+ send('up',31,12,396);
  setup();send('down',31,206,567);send('move',31,497,503);
  send('move',31,345,503);check(stick.dx<-.55,'reverse a long drag without returning to the bezel');
  send('down',31,135,567);check(!stick.dx&&!stick.dz,'reused id resets an orphaned anchor');
@@ -832,11 +848,12 @@ const online=`
  action('leave');check(mode==='home'&&!net,'return from rank');
  home();
  const rings=drawCharge,write=text;
- let bodies=0,labels=0;
+ let bodies=0,labels=0,crossed=0;
  drawCharge=(a,b,v)=>{
   if(net?.page==='fight'){
    const x=f=>project(f.x,f.y,f.z)[0];
-   check(x(own())<C&&x(duel.p[1-net.seat])>C,'local fighter and rival straddle the centre');
+   if(first&&mode==='intro')check(x(own())<C&&x(duel.p[1-net.seat])>C,'open with the local fighter on the left');
+   if(x(own())>x(duel.p[1-net.seat]))crossed++;
    bodies++
   }
   rings(a,b,v)
@@ -855,7 +872,7 @@ const online=`
   other.chi=100;own().chi=37;
   render(1/120);
   const baseZoom=camera.zoom;
-  check(camera.unit===1&&duel.radius===BASE_R&&stageView()===camera,'no offer means old server and old scale');
+  check(!duel.footwork&&camera.unit===1&&duel.radius===BASE_R&&stageView()===camera,'no offer means old server and old scale');
   check(a.x<0&&b.x>0&&!hudRight(seat)&&hudRight(other.i)&&own().i===seat,'local HUD, unchanged seats');
   keys.KeyD=true;check(moveAxis()[0]===(seat?-1:1),'forward key per seat');delete keys.KeyD;
   check(ringHistory.has(own())&&!ringHistory.has(other),'local meter only');
@@ -878,10 +895,11 @@ const online=`
   drawCharge=draw;
   check(ringHistory.has(own())&&!ringHistory.has(other),'stable local ring through prediction');
   const [left,right]=net.play.view.p;
+  const before=crossed;
   left.x=1;right.x=-1;render(1/60);
-  check(!hudRight(seat)&&hudRight(other.i)&&own().i===seat&&scores[0]===1,'no swap on crossover');
+  check(crossed>before&&!hudRight(seat)&&hudRight(other.i)&&own().i===seat&&scores[0]===1,'fighters cross but HUD never swaps');
   check(left.x===1&&right.x===-1&&duel===net.play.game,'view coordinates stay out of prediction');
-  keys.KeyA=true;check(perspective.x(...moveAxis())<-.999,'backpedal after crossover');delete keys.KeyA;
+  keys.KeyA=true;check(moveAxis()[0]===(seat?1:-1),'screen left stays left after a crossover');delete keys.KeyA;
   left.x=right.x=3.9;left.z=-.91;right.z=1;render(1/60);
   left.x=-.01;right.x=.01;render(1/60);
   check(!hudRight(seat)&&hudRight(other.i),'no swap on overlap');
@@ -893,10 +911,23 @@ const online=`
   const k=fit[2],width=W;
   for(let i=0;i<70;i++)pace(1/30);
   check(quality.tier===3&&fit[2]===k&&W===width,'adaptive resolution keeps touch targets');
-  receiveArena({type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true,comboRules:true,paced:true,wideRing:true});
+  const wide={type:'round',seat,skins:[0,1],scores:[0,0],round:1,seed:25,duration:60,ordered:true,biteCancel:true,comboRules:true,paced:true,wideRing:true};
+  receiveArena(wide);
+  check(duel.wideRing&&!duel.footwork&&!net.play.preview.footwork,'older wide server retains its contact rules');
+  receiveArena({...wide,footwork:true});
+  check(duel.footwork&&net.play.preview.footwork,'planted footwork in both simulation and prediction');
   render(1/120);
   const v=stageView();
-  check(duel.radius===R&&camera.unit===.5&&abs(camera.zoom*2-baseZoom)<.01&&v.zoom===camera.zoom*2,'half-size fighter camera');
+  check(duel.radius===R&&camera.unit===.5&&baseZoom===84&&camera.zoom===53&&v.zoom===camera.zoom*2,'fixed full-ring framing, half-size fighter camera');
+  const me=own(),old=[me.x,me.z],mark=()=>[...project(0,0,0),...project(-3.5,0,2.7),...project(1.88,0,-.25)];
+  const anchors=mark();
+  for(let i=0;i<12;i++){
+   const t=i*PI/6;
+   me.x=(R-.04)*cos(t);me.z=(R-.04)*sin(t);
+   render(1/30);
+   check(mark().every((p,j)=>abs(p-anchors[j])<1e-6),'pot, drop and idle feet locked at every distance')
+  }
+  [me.x,me.z]=old;
   for(const [x,z] of [[0,0],[R-.1,.4],[-2.7,6.3]]){
    const k=v.zoom/(1+(v.y*v.s-(z/2-v.z)*v.c)/v.dist);
    const [sx,sy]=project(x,0,z);
@@ -919,7 +950,7 @@ const online=`
   home()
  }
  drawCharge=rings;text=write;
- check(bodies>=12&&labels>=8,'projected both seats and their health labels');
+ check(bodies>=12&&labels>=8&&crossed>=2,'projected both seats, crossovers and fixed health labels');
 `;
 const wardrobe=`
 

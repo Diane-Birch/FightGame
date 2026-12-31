@@ -92,24 +92,54 @@ test('round uses the slower tempo only when both clients support it',async t=>{
   }
 });
 
-test('both seats opt into wide physics before joining; mixed rooms retain the old ring',async t=>{
+test('ring and planted movement require both seats to opt in before joining',async t=>{
   const connect=await fixture(t);
   const rules={comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true};
-  for(const [host,guest,wide] of [[true,true,true],[true,null,false],[null,true,false],[1,true,false],[true,'true',false]]){
+  const offers=[
+    [true,true,true,true,true,true],[true,true,true,undefined,true,false],
+    [true,true,undefined,true,true,false],[true,true,true,1,true,false],
+    [true,null,true,true,false,false],[null,true,true,true,false,false],
+    [1,true,true,true,false,false],[true,'true',true,true,false,false]
+  ];
+  for(const [host,guest,left,right,wide,plant] of offers){
     const a=await connect(),b=await connect();
-    if(host!==null)a.send('rules',{wideRing:host});
+    if(host!==null)a.send('rules',{wideRing:host,footwork:left});
     a.send('create',rules);
     const {code}=await a.read('room');
-    a.send('rules',{wideRing:!host}); // late offer must not change the room
+    a.send('rules',{wideRing:!host,footwork:!left}); // late offer must not change the room
     a.send('ping');await a.read('pong');
-    if(guest!==null)b.send('rules',{wideRing:guest});
+    if(guest!==null)b.send('rules',{wideRing:guest,footwork:right});
     b.send('join',{code,...rules});
     for(const c of [a,b]){
       const round=await c.read('round');
-      assert.equal(round.wideRing,wide);assert.equal(round.doubleDash,true)
+      assert.equal(round.wideRing,wide);assert.equal(round.footwork,plant);assert.equal(round.doubleDash,true)
     }
     a.ws.close();b.ws.close()
   }
+});
+test('one silent socket: only the active seat walks, even through prolonged contact',async t=>{
+  const connect=await fixture(t);
+  await Promise.all([0,1].map(async seat=>{
+    const peers=[await connect(),await connect()],options={comboRules:true,paced:true};
+    for(const c of peers)c.send('rules',{wideRing:true,footwork:true});
+    peers[0].send('create',options);
+    peers[1].send('join',{...options,code:(await peers[0].read('room')).code});
+    const active=peers[seat],silent=peers[1-seat],sign=seat?-1:1;
+    const round=await active.read('round');
+    assert.equal(round.seat,seat);assert(round.footwork);
+    await active.read('go');
+    for(let n=0;n<120;n++){
+      if(n%12===0)active.send('input',{x:sign,z:0,g:false});
+      const pair=await silent.read('frame');
+      assert.deepEqual(pair[1-seat],[0,0,false]);
+      if(n>15)assert.equal(pair[seat][0],sign)
+    }
+    const {state}=await silent.read('sync'),f=state.p[1-seat];
+    assert(Math.abs(f.x-sign*1.88)<1e-7&&Math.abs(f.z+sign*.25)<1e-7);
+    assert.equal(f.speed,0);assert.equal(f.hp,state.maxHp);
+    assert(Math.abs(state.p[seat].x-sign*.276)<.02,'walker stopped at body contact');
+    for(const c of peers)c.ws.close()
+  }))
 });
 test('mixed rooms use the lower parry rules version for both seats',async t=>{
   const connect=await fixture(t);
@@ -343,16 +373,16 @@ test('automatic ranked opponent plays replicated inputs, awards a real account o
   const response=await fetch('http://'+a.host+'/cloud/wx-login',{method:'POST',
     headers:{'content-type':'application/json'},body:JSON.stringify({code:'one'})});
   const {token,progression}=await response.json();assert.equal(progression,1);
-  a.send('rules',{p:5,auto:true,growth:1,wideRing:true});
+  a.send('rules',{p:5,auto:true,growth:1,wideRing:true,footwork:true});
   a.send('rank',{token,skin:2,roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:4});
   await a.read('rating');assert.equal((await a.read('waiting')).fill,30);
-  const r=await a.read('round');assert(r.bot&&r.wideRing);assert.equal(r.seat,0);
-  a.send('rules',{p:5,wideRing:false});
+  const r=await a.read('round');assert(r.bot&&r.wideRing&&r.footwork);assert.equal(r.seat,0);
+  a.send('rules',{p:5,wideRing:false,footwork:false});
   await a.read('go');
   a.send('input',{x:1,z:0,g:false,a:'jab'});
   const frame=await a.read('frame');assert(Math.hypot(...frame[1].slice(0,2))>0);
   const first=await a.read('score');assert(!first.done);
-  const next=await a.read('round');assert(next.bot&&next.wideRing);
+  const next=await a.read('round');assert(next.bot&&next.wideRing&&next.footwork);
   const result=await a.read('score');assert(result.done);assert.equal(result.scores[0],2);
   const {me}=await a.read('rating');assert.equal(me.points,20);assert.equal(me.wins,1);
   const {gain}=await a.read('growth');assert.equal(gain.coins,150);assert.equal(gain.exp,50);

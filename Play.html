@@ -121,6 +121,26 @@ function clearance(f,x,z,radius,half){
  const step=((x-f.x)*x+(z-f.z)*z)/r;
  return step>.0001?max(0,half-step*.35)*min(1,(r-radius+1)/.65):0
 }
+// A walk into a planted opponent spends the WALKER'S closing distance.
+// Do not spread it over both bodies. Brake head-on pressure rather than
+// redirecting a tiny offset into an endless orbit; keep deliberate strafes.
+function plant(f,x,z,nx,nz,step,fraction){
+ if(step<=0)return;
+ const dx=f.x-x,dz=f.z-z,side=dz*nx-dx*nz;
+ const brake=clip((.70-abs(side)/hypot(dx,dz))/.16,0,1);
+ f.x-=(step*nx-side*nz*brake)*fraction;
+ f.z-=(step*nz+side*nx*brake)*fraction
+}
+function footwork(a,b,ax,az,bx,bz,limit){
+ const x=bx-ax,z=bz-az,d=hypot(x,z);
+ if(d<limit-1e-7)return; // real overlap, e.g. unfolding at the end of a roll
+ const nx=x/d,nz=z/d,da=(a.x-ax)*nx+(a.z-az)*nz,db=(bx-b.x)*nx+(bz-b.z)*nz;
+ const closing=max(0,da)+max(0,db);
+ if(!closing)return;
+ const fraction=clip((limit-d+da+db)/closing,0,1);
+ plant(a,ax,az,nx,nz,da,fraction);
+ plant(b,bx,bz,-nx,-nz,db,fraction)
+}
 const GUARD_LOCK=1.5,DASH_WINDOW=DASH+.24;
 const LIFT=.185,LIFT_MISS=.38,LIFT_RECOVER=.16,LIFT_CD=1.8,KNEEL=1.2;
 const PARRY_RULES=5,HOOK_STUN=.50;
@@ -217,7 +237,7 @@ function bearing(f,e){
 }
 class Duel{
  constructor(skin=0,level=1,random=Math.random,cosmetic=Math.random,foodRandom=Math.random){
-  this.radius=R;this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
+  this.radius=R;this.footwork=true;this.cosmetic=cosmetic;this.foodRandom=foodRandom;this.food=[];this.nextBoil=3;
   this.comboRules=true;this.comboV2=true;this.dodgeChoice=true;this.shieldLift=true;this.paced=true;this.doubleDash=true;this.maxHp=MAX_HP;this.dashSpan=DASH;
   this.longThird=true;this.wideLift=true;this.longKneel=true;this.parryRules=PARRY_RULES;
   this.skin=skin;this.level=level;this.rand=random;this.time=0;this.events=[];
@@ -512,6 +532,16 @@ class Duel{
   }f.pace-=dt;
   if(f.pace<=0){f.orbit=this.rand()<.5?-1:1;f.pace=.5+this.rand()*1.1}
   let side=f.orbit*(d>2.85?.34:.61),forward=d>2.02?1:d<1.73?-.26:.08;
+  if(this.footwork){
+   // Close in steps, not a full-speed tether to the other fighter. Observe
+   // actual retreat (not the player's stick), and plant between approaches.
+   const chase=clip((d-1.92)/2.35,0,1);
+   // At contact a sub-millimetre correction can precede the first stride.
+   const away=e.mx===undefined?0:clip((e.mx*u+e.mz*v)/3.4,0,1)*e.speed;
+   const pause=clip((.35-f.pace)*6,0,1)*(1-chase);
+   forward=d<1.78?-.19:d<1.95?0:(.38+.62*chase)*(1-.46*pause)*(1-.26*away);
+   side=f.orbit*(.29-.18*chase)*(1-pause)*(1-.55*away)
+  }
   if(danger){side=(f.x*v-f.z*u>0?1:-1)*.98;forward+=.22}
   // Respond only to visible actions. Each new windup gets one defensive roll,
   // not a fresh roll every 1/120 s. A baited response remains committed.
@@ -746,7 +776,13 @@ class Duel{
   const dx=f.x-x,dz=f.z-z,l=hypot(mx,mz);
   const moving=l>.01&&!f.dash&&!f.hit&&!f.atk&&!f.liftLock&&(dx*mx+dz*mz)>0;
   const dist=moving?min(hypot(dx,dz),dt*5.8):0;
-  if(dist>.0001){f.mx=dx/dt;f.mz=dz/dt}
+  if(dist>.0001){
+   // Reflect the phase on a reversal. The supporting boot stays planted
+   // instead of teleporting to the opposite end of its stride.
+   if(this.footwork&&f.speed>.1&&dx*f.mx+dz*f.mz<-.7*dist*hypot(f.mx,f.mz))
+    f.walk=3*PI-f.walk%(2*PI);
+   f.mx=dx/dt;f.mz=dz/dt
+  }
   f.speed+=(min(1,dist/(dt*3.3))-f.speed)*min(1,dt*(dist?28:46));
   f.walk+=dist*PI/(.626*max(.53,Math.sqrt(f.speed)))
  }
@@ -922,14 +958,24 @@ class Duel{
   const cpu=this.online?input[3]:this.intent(b,a,dt);
   this.motion(a,b,input[0],input[1],dt,input[2]);this.motion(b,a,cpu[0],cpu[1],dt,cpu[2]);
   // Separate in the ground plane. During a dodge characters can slip past each other.
-  const dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz);
+  let dx=b.x-a.x,dz=b.z-a.z,d=hypot(dx,dz);
   const limit=this.wideRing?1.68-.6*max(tuck(a.dash,this.dashSpan),tuck(b.dash,this.dashSpan)):
    a.dash||b.dash?1.08:1.68;
   if(d<limit){
-   const k=(limit-d)/2;
-   const walking=this.wideRing&&!a.dash&&!b.dash&&!a.atk&&!b.atk&&!a.hit&&!b.hit&&
-    !a.liftLock&&!b.liftLock&&hypot(a.vx,a.vz,b.vx,b.vz)<.1;
-   const shift=walking?clearance(a,ax,az,radius,k)-clearance(b,bx,bz,radius,k):0;
+   let k=(limit-d)/2;
+   const grounded=this.wideRing&&!a.dash&&!b.dash&&hypot(a.vx,a.vz,b.vx,b.vz)<.1;
+   const walking=grounded&&!a.atk&&!b.atk&&!a.hit&&!b.hit&&!a.liftLock&&!b.liftLock;
+   // A live contest at the rim still favours the trapped fighter. An idle
+   // rival is not part of such a contest and cannot be steered from afar.
+   const press=walking&&(!this.footwork||
+    (a.x-ax)*dx+(a.z-az)*dz>.00001&&(bx-b.x)*dx+(bz-b.z)*dz>.00001);
+   const shift=press?clearance(a,ax,az,radius,k)-clearance(b,bx,bz,radius,k):0;
+   // A stationary wind-up or recovery is planted too. A real attacking
+   // lunge, a roll or a knockback must still resolve as an impulse.
+   if(this.footwork&&grounded&&!shift&&(!a.atk||a.x===ax&&a.z===az)&&(!b.atk||b.x===bx&&b.z===bz)){
+    footwork(a,b,ax,az,bx,bz,limit);
+    dx=b.x-a.x;dz=b.z-a.z;d=hypot(dx,dz);k=max(0,(limit-d)/2)
+   }
    const ka=k-shift,kb=k+shift;
    a.x-=d?ka*dx/d:ka;b.x+=d?kb*dx/d:kb;
    a.z-=d?ka*dz/d:0;b.z+=d?kb*dz/d:0;
@@ -1039,8 +1085,9 @@ class ArenaInput{
 // Both endpoints consume ordered input frames. Only the server advances
 // the clock and declares wins. Never consume platform random numbers here.
 class Arena extends Duel{
- constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES,wideRing=paced){
+ constructor(skins,seed,paced=true,doubleDash=paced,comboV2=paced,dodgeChoice=comboV2,shieldLift=dodgeChoice,longThird=shieldLift,parryRules=PARRY_RULES,wideRing=paced,footwork=wideRing){
   super(skins[0]);this.radius=wideRing?R:BASE_R;
+  this.footwork=wideRing&&footwork;
   this.doubleDash=paced&&doubleDash;this.comboV2=paced&&comboV2;this.dodgeChoice=this.comboV2&&dodgeChoice;
   this.shieldLift=this.dodgeChoice&&shieldLift;
   this.longThird=this.shieldLift&&longThird;
@@ -1474,59 +1521,20 @@ function nick(c,x,y,dx,dy,w,color){
 }
 
 module.exports={paper,surface,pen,shell,press,nick,covered,horizon};
-})(inkModule);const viewModule={exports:{}};(function(module){// A local, orthogonal frame for the circular arena. Never exchange seats or
-// feed display coordinates into the simulation, snapshots or prediction.
+})(inkModule);const viewModule={exports:{}};(function(module){// Fixed ringside view: 2P reflects X once, including input. A walk,
+// crossover or prediction correction can never turn the world or the pad.
 'use strict';
-const {sin,cos,abs,atan2,exp,min,max,hypot,PI}=Math;
-const LIMIT=.75; // leave horizontal separation even mid-roll
+const {atan2,min,max,hypot}=Math;
 
 module.exports=class Perspective{
  constructor(){
-  this.cache=new WeakMap();
-  this.sparks=[];
+  this.cache=new WeakMap();this.flip=1;
+  this.sparks=[]
  }
- bind(game,seat){
-  // Training can respawn a fresh pair in the very same Duel. Network
-  // corrections, in contrast, retain the pair and must retain its axes.
-  if(game===this.game&&game.p===this.pair&&seat===this.seat)return;
-  this.game=game;this.pair=game.p;this.seat=seat;
-  this.flip=seat?-1:1;
-  this.yaw=this.s=0;this.c=1
- }
- // The turn is common to both seats. Only the horizontal component is
- // reflected for 2P. The scenery, HUD, lettering and pad stay upright.
- x(x,z){return this.flip*(this.c*x+this.s*z)}
- z(x,z){return this.c*z-this.s*x}
- heading(a){
-  const angle=this.flip*(a+this.yaw);
-  return angle>PI?angle-2*PI:angle< -PI?angle+2*PI:angle
- }
- // Inverse of the basis that was actually visible at touch time. Normalize
- // keyboard diagonals before rotation so no wire component can exceed 1.
- input(game,seat,x,z){
-  this.bind(game,seat);
+ input(seat,x,z){
   if(!x&&!z)return [0,0];
   const k=1/max(1,hypot(x,z));
-  x*=this.flip;
-  return [(this.c*x-this.s*z)*k,(this.s*x+this.c*z)*k]
- }
- follow(x,z,dt){
-  const d=hypot(x,z);
-  // A coincident snapshot has no heading. Don't derive one from noise.
-  if(d<1e-4)return;
-  const gap=atan2(this.z(x,z),this.c*x+this.s*z),angle=abs(gap);
-  // Keep the opening diagonal and room for sidesteps at range. In close
-  // quarters level out completely: leaving a residual angle would make
-  // two players holding forward orbit each other indefinitely on contact.
-  const rest=min(.30,max(0,(d-2.36)*.32));
-  if(angle<=rest+1e-6)return;
-  // Use the shortest arc across +/-pi. Ease into turns during ordinary
-  // play, but keep a hard safety margin on a dodge or a late correction.
-  const margin=LIMIT*min(1,(PI-angle)*2/PI);
-  const turn=max(angle-margin,(angle-rest)*(1-exp(-14*dt)));
-  if(!turn)return;
-  const yaw=this.yaw+(gap<0?-turn:turn);
-  this.c=cos(yaw);this.s=sin(yaw);this.yaw=atan2(this.s,this.c)
+  return [(seat?-x:x)*k,z*k]
  }
  copy(o){
   let q=this.cache.get(o);
@@ -1537,17 +1545,16 @@ module.exports=class Perspective{
  // animation clock on an existing callout) is shared, not reset per draw.
  place(o){
   const q=this.copy(o);
-  if(o.x!==undefined&&o.z!==undefined){q.x=this.x(o.x,o.z);q.z=this.z(o.x,o.z)}
-  if(o.sx!==undefined&&o.sz!==undefined){q.sx=this.x(o.sx,o.sz);q.sz=this.z(o.sx,o.sz)}
-  if(o.rx!==undefined&&o.rz!==undefined){q.rx=this.x(o.rx,o.rz);q.rz=this.z(o.rx,o.rz)}
-  if(o.dir!==undefined)q.dir=this.heading(o.dir);
+  if(o.x!==undefined)q.x=this.flip*o.x;
+  if(o.sx!==undefined)q.sx=this.flip*o.sx;
+  if(o.rx!==undefined)q.rx=this.flip*o.rx;
+  if(o.dir!==undefined)q.dir=this.flip*o.dir;
   return q
  }
  fighter(f){
   const q=this.place(f);
   q.ringOwner=f;
-  q.dx=this.x(f.dx,f.dz);q.dz=this.z(f.dx,f.dz);
-  q.mx=this.x(f.mx||0,f.mz||0);q.mz=this.z(f.mx||0,f.mz||0);
+  q.dx=this.flip*f.dx;q.mx=this.flip*(f.mx||0);
   if(f.eat)q.eat=this.place(f.eat);
   if(f.impact)q.impact=this.place(f.impact);
   if(f.atk){
@@ -1555,32 +1562,29 @@ module.exports=class Perspective{
    if(p){
     let tip=this.cache.get(p);
     if(!tip){tip=[];this.cache.set(p,tip)}
-    tip[0]=this.x(p[0],p[2]);tip[1]=p[1];tip[2]=this.z(p[0],p[2]);a.point=tip
+    tip[0]=this.flip*p[0];tip[1]=p[1];tip[2]=p[2];a.point=tip
    }
   }
   return q
  }
- scene(game,seat,shown,events,dt){
-  this.bind(game,seat);
+ scene(game,seat,shown,events){
+  this.flip=seat?-1:1;
   const [a,b]=shown.p;
   const x=b.x-a.x,z=b.z-a.z;
   let ox=0,oz=0;
   // Network poses are sampled at different ticks. During a double roll
   // they can coincide or even cross for a frame. Enforce a small spacing
   // along the confirmed bearing, fading out between Duel's dash and walk
-  // separation radii. Split it equally so the camera midpoint stays put.
+  // separation radii. Correct ONLY our predicted pose, never the remote.
   if(shown!==game&&x*x+z*z<1.68*1.68){
    const [u,v]=game.p,dx=v.x-u.x,dz=v.z-u.z,d=hypot(dx,dz);
    if(d>1e-4){
     const gap=(x*dx+z*dz)/d;
-    const k=max(0,min(.96,d)-gap)*.5/d*min(1,(1.68-hypot(x,z))/.60);
+    const k=max(0,min(.96,d)-gap)/d*min(1,(1.68-hypot(x,z))/.60);
     ox=dx*k;oz=dz*k
    }
   }
-  this.follow(x+2*ox,z+2*oz,dt);
-  if(!seat&&!this.yaw&&!ox&&!oz){this.effects=events;return shown}
-  // The predicted pair may be replaced by the confirmed pair on a finish.
-  // Keep the camera across that handoff but not across rounds.
+  if(!seat&&!ox&&!oz){this.effects=events;return shown}
   if(shown!==this.source){
    this.source=shown;
    this.stage=Object.assign(Object.create(shown),{p:[],food:[]})
@@ -1588,8 +1592,8 @@ module.exports=class Perspective{
   const stage=this.stage;
   stage.p[0]=this.fighter(a);stage.p[1]=this.fighter(b);
   if(ox||oz){
-   const [l,r]=stage.p,sx=this.x(ox,oz),sz=this.z(ox,oz);
-   l.x-=sx;l.z-=sz;r.x+=sx;r.z+=sz;
+   const [l,r]=stage.p,me=stage.p[seat];
+   me.x-=ox;me.z-=this.flip*oz;
    // Match facePair for free movement; never retarget a committed strike.
    if(!l.atk)l.dir=atan2(r.x-l.x,r.z-l.z);
    if(!r.atk)r.dir=atan2(l.x-r.x,l.z-r.z)
@@ -1598,9 +1602,7 @@ module.exports=class Perspective{
   stage.finishShot=shot&&this.copy(shot);
   if(shot){
    const q=stage.finishShot;
-   q.ax=this.x(shot.ax,shot.az);q.az=this.z(shot.ax,shot.az);
-   q.bx=this.x(shot.bx,shot.bz);q.bz=this.z(shot.bx,shot.bz);
-   q.ex=this.x(shot.ex,shot.ez);q.ez=this.z(shot.ex,shot.ez)
+   q.ax=this.flip*shot.ax;q.bx=this.flip*shot.bx;q.ex=this.flip*shot.ex
   }
   const food=shown.food;
   stage.food.length=food.length;
@@ -5348,12 +5350,12 @@ function copyPlayer(f){
 }
 class Preview extends Arena{
  constructor(game,seat){
-  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird,game.parryRules,game.wideRing);
+  super(game.p.map(f=>f.skin),game.seed,game.paced,game.doubleDash,game.comboV2,game.dodgeChoice,game.shieldLift,game.longThird,game.parryRules,game.wideRing,game.footwork);
   this.seat=seat
  }
  reset(game){
   this.time=game.time;this.fxTime=game.fxTime;this.duration=game.duration;
-  this.comboRules=game.comboRules;this.radius=game.radius;
+  this.comboRules=game.comboRules;this.radius=game.radius;this.footwork=game.footwork;
   this.biteCancel=game.biteCancel;
   this.freeze=game.freeze;this.seed=game.seed;this.nextBoil=game.nextBoil;
   this.events.length=0;this.winner=null;this.finishShot=null;this.after=0;
@@ -6101,40 +6103,46 @@ function stageView(){
  if(u===1)return v;
  return Object.assign(stageCamera,v,{x:v.x*u,y:v.y*u,z:v.z*u,zoom:v.zoom/u,dist:18})
 }
+function inRing(){
+ return mode==='play'||mode==='intro'||mode==='pause'||mode==='layout'
+}
+// Both rims must fit between the gauges and the bottom of a 16:9 phone.
+const wideShot={z:1.84,y:1.96,s:.405,zoom:53},classicShot={z:.5,y:1.38,s:.36,zoom:84};
 function setCamera(dt){
  if(cut){camera.unit=1;directCut();return}
- const [a,b]=duel.p,d=hypot(b.x-a.x,b.z-a.z),mz=(a.z+b.z)/2;
+ const [a,b]=duel.p;
  const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
- const unit=duel.wideRing&&(mode==='play'||mode==='intro'||mode==='pause'||mode==='layout')?.5:1;
+ const field=inRing(),unit=duel.wideRing&&field?.5:1;
  const resetUnit=v.unit!==unit;
  v.unit=unit;v.dist=18/unit;
- const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
  const factor=first||resetUnit?1:1-exp(-dt*6.7);
- const aligned=sat(1.3-abs(a.x-b.x)*.72);
- // Drive the push-in from the attack clock, including focus slow motion.
+ // Attack focus still drives the lights, not the live camera.
  const drive=end||home||reduced?0:max(counterFocus(a),counterFocus(b));
  v.counter=drive;
- const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
  const close=duel.tasting&&duel.closeTaste&&!end;
  v.inspect=mix(v.inspect,close?1:0,factor);
- const zoom=close?144:home?118:unit*clamp(110-(d-2.1)*3.35-abs(a.z-b.z)*2.6,81,112);
- v.x=mix(v.x,close?a.x+.74:home?0:(a.x+b.x)*.38,factor);
- v.z=mix(v.z,close?a.z:home?0:mz*.74,factor);
- v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12/unit+(a.y+b.y)*.25,factor);
- v.s=mix(v.s,close?.296:home?.285:.466+.155*aligned+.034*abs(a.z-b.z)/4-.135*superFX,factor);
+ // Never use a player's location, separation or jump height to move the
+ // live camera. Ease back only after leaving a food inspection.
+ if(field&&!end&&!close){
+  const shot=duel.wideRing?wideShot:classicShot,k=v.inspect>.001?factor:1;
+  v.x=mix(v.x,0,k);v.z=mix(v.z,shot.z,k);v.y=mix(v.y,shot.y,k);
+  v.s=mix(v.s,shot.s,k);v.zoom=mix(v.zoom,shot.zoom,k)
+ }else{
+  const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
+  const zoom=close?144:home?118:106*unit;
+  const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
+  v.x=mix(v.x,close?a.x+.74:home?0:(a.x+b.x)*.38,factor);
+  v.z=mix(v.z,close?a.z:home?0:(a.z+b.z)*.37,factor);
+  v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12/unit+(a.y+b.y)*.25,factor);
+  v.s=mix(v.s,close?.296:home?.285:.49-.135*superFX,factor);
+  v.zoom=mix(v.zoom,zoom*(1+pulse+(end&&!reduced?.045:0)),factor)
+ }
  v.c=sqrt(1-v.s*v.s);
- v.zoom=mix(v.zoom,zoom*(1+pulse+(end&&!reduced?.045:0)),factor);
  if(end&&duel.winner>=0&&!reduced){
   const w=duel.p[duel.winner],k=smooth(WIN_START,.94,duel.after)*factor;
   v.x=mix(v.x,w.x+winSide()*1.25,k);
   v.z=mix(v.z,w.z,k);v.y=mix(v.y,1.34,k);
   v.zoom=mix(v.zoom,131,k);v.s=mix(v.s,.28,k);v.c=sqrt(1-v.s*v.s)
- }
- // At the lip, a slow pan must not leave both anchors on the same
- // half of the display. Keep some lead room without snapping to centre.
- if(!home&&!close){
-  const mid=(a.x+b.x)*.5,slack=abs(b.x-a.x)*.22;
-  v.x=clamp(v.x,mid-slack,mid+slack)
  }
  v.sx=reduced?0:kick*sin(now*162)*8;v.sy=reduced?0:kick*cos(now*145)*6;
 }
@@ -6605,7 +6613,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  function foot(p){
   const u=p%2,up=u<1?sin(PI*u):0;
   const step=stride*(u<1?smooth(0,1,u)-.5:1.5-u);
-  return mat(.78*sideStep*step,up*.185*f.speed,forward*step,0,0,-.68*forward*step*up)
+  return mat(sideStep*step,up*.185*f.speed,forward*step,0,0,-.68*forward*step*up)
  }
  const pose={
   Torso:mat(0,bob+attack(0)*weight-bend,0,hand*(attack(3)*(hook?1.83:1)+.135*hurt),
@@ -8120,9 +8128,10 @@ function world(){
  const front=pa.z>pb.z?a:b,back=front===b?a:b;
  if(!flownOut(back))renderFighter(back,meshFor(back.skin),1,back===a?ka:kb);
  if(flownOut(front))return;
- const fade=duel.winner!==front.i&&!ka&&!kb&&!flownOut(back)&&abs(a.x-b.x)<1.03&&abs(a.z-b.z)<4.36&&mode!=='home';
+ const fade=duel.winner!==front.i&&!ka&&!kb&&!flownOut(back)&&mode!=='home'?
+  (1-smooth(.48,1.55,abs(a.x-b.x)))*(1-smooth(3.4,5.1,abs(a.z-b.z))):0;
  if(fade){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)}
- renderFighter(front,meshFor(front.skin),fade?.41:1,front===a?ka:kb)
+ renderFighter(front,meshFor(front.skin),1-.59*fade,front===a?ka:kb)
 }
 
 let c=ui.ctx;
@@ -9025,7 +9034,9 @@ function connectArena(type,auth){
   if(net!==session)return;
   // A full join uses all 256 bytes. Old servers ignore the announcement
   // and would downgrade an unknown join version to the first ruleset.
-  sendNet(wechat?{type:'rules',p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1,wideRing:true}:{type:'rules',wideRing:true});
+  const rules={type:'rules',wideRing:true,footwork:true};
+  if(wechat)Object.assign(rules,{p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1});
+  sendNet(rules);
   sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
@@ -9081,7 +9092,7 @@ function receiveArena(m){
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    if(round===1){stats=0;newBout()}
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1,m.wideRing===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1,m.wideRing===true,m.footwork===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -9212,8 +9223,8 @@ function arenaOverlay(){
   return
  }
  if(net.page==='fight'){
-  const f=own(),[x,y]=project(f.x,f.y+2.88,f.z);
-  const top=clamp(y,149,585);
+  const f=own(),[x,y]=project(f.x,f.y+(f.skin===1?3.49:3.07),f.z);
+  const top=clamp(y,abs(x-C)<75?153:132,585);
   // The marker follows a projected world point, not a stationary sub-list.
   text(x,top-14,'我',18,cream,ink,5);
   poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
@@ -10002,10 +10013,23 @@ function finishEmblem(skin,x,y,r){
 function canExecute(f){
  return duel.shieldLift&&duel.p[1-f.i].knee===1&&!f.atk&&!f.dash&&!f.eat&&!f.hit&&!f.guardLock
 }
+// Fade the enamel, not the touch target. Reuse the cached vector batches
+// while a fighter passes behind the controls on a narrow phone.
+const keyTracks=padDefs.map(()=>({x:0,y:0,s:1,a:1}));
+function padExposure(x,y,r,p){
+ const dy=max(0,abs(y-p[1])-.61*p[2]);
+ return smooth(-.30,1.36,(hypot(x-p[0],dy)-r)/p[2])
+}
 function pad(){
  const items=currentPad(),base=items[0],j=stick||base;
+ const [a,b]=duel.p,live=!editor&&!cut;
+ const pa=project(a.x,a.y+1.19,a.z),pb=project(b.x,b.y+1.19,b.z);
+ const light=(x,y,r)=>live?min(padExposure(x,y,r,pa),padExposure(x,y,r,pb)):1;
+ const plate=light(j.x,j.y,base.r);
  c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
+ c.globalAlpha*=.36+.64*plate;
  stickPlate();
+ c.globalAlpha*=.34+.66*plate;
  const u=(j.dx||0)*55,v=(j.dz||0)*55;
  circle(c,u,v+4,39,'#160c17ce');circle(c,u,v,37,ink);
  circle(c,u,v,34,grad(v-34,68,'#ffeab5','#d58a48','#7e3529'));
@@ -10026,6 +10050,10 @@ function pad(){
   const hint=execute?'#ffcd46':follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
    !editor&&duel.comboRules&&f.perfect&&f.parried&&(id==='jab'||id==='heavy')?'#ffdb52':null;
   const r=items[i].r*(hint?1.05:1);
+  const visible=light(x,y,r),layer=keyTracks[i];
+  layer.a=.055+.945*visible*visible;
+  const alpha=c.globalAlpha;
+  c.globalAlpha*=.30+.70*visible;
   if(hint){
    circle(c,x,y,r+10+(reduced?0:3*sin(now*17)),hint+'52');ring(x,y,r+5,1,hint,4);
    if(!reduced)star(x+(r+5)*cos(now*6),y+(r+5)*sin(now*6),9,'#ffffe5',4,now*5)
@@ -10038,6 +10066,7 @@ function pad(){
   const prompt=execute?'处决':follow?'二闪':pursuit?'反':!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
   const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
   cachedArt(id,[x,y,r,ready,prompt,sub,finish?f.skin:-1].join(),()=>{
+   if(live)c.track(layer);
    circle(c,x,y+5,r+3,'#0c0913e6');circle(c,x,y,r+3,ink);
    circle(c,x,y,r,grad(y-r,2*r,'#ffedbb',ready?'#ffda52':'#e1a462','#884735'));circle(c,x,y,r-2.5,ink);
    if(execute){
@@ -10063,6 +10092,12 @@ function pad(){
    relief.type(x,y-(editor||mobile&&!dark&&!cooling?0:min(7,.15*r)),prompt||tag,r*.60);
    if(sub)text(x,y+r*.49,sub,min(18,r*.36),gold)
   });
+  if(visible<1){
+   c.save();c.globalAlpha=alpha*.62*(1-visible);
+   ring(x,y,r,1,cream,2.2);
+   text(x,y,prompt||tag,r*.54,cream,ink,2);
+   c.restore()
+  }
   if(finish){
    const end=T*sat(f.chainTime/duel.chainWindow)-PI/2;
    ring(x,y,r-5,1,ink,7);
@@ -10083,6 +10118,7 @@ function pad(){
    c.lineWidth=6;c.strokeStyle='#ffdd58';c.stroke()
   }
   if(prompt&&!hint)ring(x,y,r+4,1,f.perfect?'#73fff2':'#ffcd54',4);
+  c.globalAlpha=alpha;
  }
 }
 function coaching(){
@@ -10172,7 +10208,7 @@ function hud(){
    text(C,689,'WASD 移动   J 连拳   K 重击   L 闪避   U 格挡   I 满圈放奥义   Esc '+(net?'离开':'暂停'),17,cream,ink,4)
   }else if(duel.practice===2)text(C,673,'精准格挡按拳或重，精准闪避按重反击',18,cream,ink,4);
   else if(duel.practice===3)text(C,673,'弹反成功  '+duel.report.perfect+' / '+duel.report.attempts,18,cream,ink,4);
-  else if(duel.training)text(C,673,'拳拳拳  ·  拳拳重  ·  长按重破防  ·  满圈点绝',18,cream,ink,4)
+  else if(duel.training&&max(a.z,b.z)<duel.radius-.92)text(C,673,'拳拳拳  ·  拳拳重  ·  长按重破防  ·  满圈点绝',18,cream,ink,4)
  }
 }
 
@@ -10479,7 +10515,7 @@ function wake(f){
   c.restore()
  }
  if(duel.winner===null&&hypot(f.x,f.z)>duel.radius-.70&&mode==='play'){
-  text(x,y+45,'锅沿！',18,'#fff9bc','#ae2616',5)
+  text(x,min(704,y+45),'锅沿！',18,'#fff9bc','#ae2616',5)
  }
 }
 // A folded leaf has a bright leading edge and a darker reverse.
@@ -10961,6 +10997,28 @@ let lastMenuTap=null;
 function thumbZone(base,x,y){
  return (base.x<=C?x:W-x)<C*.82&&y>248
 }
+function steerPad(j,x,y){
+ const r=91*j.scale,m=r+10;
+ // Only the floating start may be nearer the bezel than its drawn centre.
+ // Dragging into the phone's black bars must not move the neutral point
+ // behind the visible pad and reverse the stick on the way back.
+ x=clamp(x-j.offsetX,0,W);y=clamp(y-j.offsetY,154,H);
+ // Leash the base using only the area where the plate can actually fit.
+ // Normal drags stay anchored; a long swipe can still reverse locally.
+ const px=clamp(x,m,W-m),py=clamp(y,154+m,H-m);
+ const away=hypot(px-j.homeX,py-j.homeY),leash=clamp(3.2*r-away,1.1*r,1.6*r);
+ const tx=px-j.x,ty=py-j.y,d=hypot(tx,ty);
+ if(away<=9*j.scale){j.x=j.homeX;j.y=j.homeY}
+ else if(d>leash){
+  j.x=px-tx*leash/d;j.y=py-ty*leash/d
+ }
+ const dx=x-j.x,dz=y-j.y,l=hypot(dx,dz);
+ // Soften the first few millimetres without adding a velocity filter:
+ // a reversal or release still reaches the very next simulation tick.
+ const travel=sat((l/j.scale-9)/46);
+ const speed=travel?travel*(.62+.38*travel)/l:0;
+ j.dx=dx*speed;j.dz=dz*speed
+}
 function releasePad(id,cancel){
  const guard=fingers[id]==='guard',thumb=stick&&stick.id===id;
  delete fingers[id];delete swipes[id];
@@ -11050,22 +11108,11 @@ function pointer(id,x,y,kind){
    return
   }
   if(!stick&&(i===0||thumbZone(base,X,Y))){
-   // A floating pad's displayed bezel is inset; the touch origin is not.
-   stick={id,ox:i===0?base.x:X,oy:i===0?base.y:Y,dx:0,dz:0,scale:base.r/91};
+   const m=base.r+10,sx=i===0?base.x:clamp(X,m,W-m),sy=i===0?base.y:clamp(Y,154+m,H-m);
+   stick={id,x:sx,y:sy,homeX:sx,homeY:sy,offsetX:i===0?0:X-sx,offsetY:i===0?0:Y-sy,dx:0,dz:0,scale:base.r/91};
   }
  }
- if(stick&&stick.id===id){
-  const dx=X-stick.ox,dz=Y-stick.oy,l=hypot(dx,dz),r=91*stick.scale;
-  // Leash long drags. Turning back no longer requires crossing half a screen.
-  if(l>r*1.24){
-   stick.ox=X-dx*r*1.24/l;stick.oy=Y-dz*r*1.24/l
-  }
-  stick.x=clamp(stick.ox,r+10,W-r-10);
-  stick.y=clamp(stick.oy,164+r,H-r-10);
-  // Continuous radial dead zone. Normalize after subtracting thumb jitter.
-  const speed=l>9*stick.scale?sat((l/stick.scale-9)/46)/l:0;
-  stick.dx=dx*speed;stick.dz=dz*speed;
- }
+ if(stick&&stick.id===id)steerPad(stick,X,Y)
 }
 function loseGraphics(e){
  if(e&&e.preventDefault)e.preventDefault();
@@ -11213,7 +11260,7 @@ if(miniMode){
 function moveAxis(){
  const x=stick?stick.dx:Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft));
  const z=stick?stick.dz:Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp));
- return perspective.input(duel,localSeat(),x,z)
+ return perspective.input(localSeat(),x,z)
 }
 function update(dt){
  if(portrait||hidden||graphicsLost)return;
@@ -11277,10 +11324,10 @@ function update(dt){
 }
 function render(dt){
  if(graphicsLost)return;
- if(cut||portrait||mode!=='play'&&mode!=='intro'&&mode!=='pause'&&mode!=='layout')return paint(dt);
+ if(cut||portrait||!inRing())return paint(dt);
  const game=duel,events=fx;
  const shown=net?.page==='fight'&&mode==='play'&&game.winner===null?net.play.view:game;
- duel=perspective.scene(game,localSeat(),shown,events,mode==='pause'||mode==='layout'?0:dt);
+ duel=perspective.scene(game,localSeat(),shown,events);
  fx=perspective.effects;
  try{paint(dt)}finally{duel=game;fx=events}
 }

@@ -526,40 +526,46 @@ function stageView(){
  if(u===1)return v;
  return Object.assign(stageCamera,v,{x:v.x*u,y:v.y*u,z:v.z*u,zoom:v.zoom/u,dist:18})
 }
+function inRing(){
+ return mode==='play'||mode==='intro'||mode==='pause'||mode==='layout'
+}
+// Both rims must fit between the gauges and the bottom of a 16:9 phone.
+const wideShot={z:1.84,y:1.96,s:.405,zoom:53},classicShot={z:.5,y:1.38,s:.36,zoom:84};
 function setCamera(dt){
  if(cut){camera.unit=1;directCut();return}
- const [a,b]=duel.p,d=hypot(b.x-a.x,b.z-a.z),mz=(a.z+b.z)/2;
+ const [a,b]=duel.p;
  const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
- const unit=duel.wideRing&&(mode==='play'||mode==='intro'||mode==='pause'||mode==='layout')?.5:1;
+ const field=inRing(),unit=duel.wideRing&&field?.5:1;
  const resetUnit=v.unit!==unit;
  v.unit=unit;v.dist=18/unit;
- const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
  const factor=first||resetUnit?1:1-exp(-dt*6.7);
- const aligned=sat(1.3-abs(a.x-b.x)*.72);
- // Drive the push-in from the attack clock, including focus slow motion.
+ // Attack focus still drives the lights, not the live camera.
  const drive=end||home||reduced?0:max(counterFocus(a),counterFocus(b));
  v.counter=drive;
- const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
  const close=duel.tasting&&duel.closeTaste&&!end;
  v.inspect=mix(v.inspect,close?1:0,factor);
- const zoom=close?144:home?118:unit*clamp(110-(d-2.1)*3.35-abs(a.z-b.z)*2.6,81,112);
- v.x=mix(v.x,close?a.x+.74:home?0:(a.x+b.x)*.38,factor);
- v.z=mix(v.z,close?a.z:home?0:mz*.74,factor);
- v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12/unit+(a.y+b.y)*.25,factor);
- v.s=mix(v.s,close?.296:home?.285:.466+.155*aligned+.034*abs(a.z-b.z)/4-.135*superFX,factor);
+ // Never use a player's location, separation or jump height to move the
+ // live camera. Ease back only after leaving a food inspection.
+ if(field&&!end&&!close){
+  const shot=duel.wideRing?wideShot:classicShot,k=v.inspect>.001?factor:1;
+  v.x=mix(v.x,0,k);v.z=mix(v.z,shot.z,k);v.y=mix(v.y,shot.y,k);
+  v.s=mix(v.s,shot.s,k);v.zoom=mix(v.zoom,shot.zoom,k)
+ }else{
+  const superFX=smooth(.09,.72,active('super',1.15)),punch=active('impact',.32,'execute');
+  const zoom=close?144:home?118:106*unit;
+  const pulse=reduced?0:superFX*.265+max(punch*.058,drive*.056);
+  v.x=mix(v.x,close?a.x+.74:home?0:(a.x+b.x)*.38,factor);
+  v.z=mix(v.z,close?a.z:home?0:(a.z+b.z)*.37,factor);
+  v.y=mix(v.y,close?1.96+a.y*.49:home?1.07:1.12/unit+(a.y+b.y)*.25,factor);
+  v.s=mix(v.s,close?.296:home?.285:.49-.135*superFX,factor);
+  v.zoom=mix(v.zoom,zoom*(1+pulse+(end&&!reduced?.045:0)),factor)
+ }
  v.c=sqrt(1-v.s*v.s);
- v.zoom=mix(v.zoom,zoom*(1+pulse+(end&&!reduced?.045:0)),factor);
  if(end&&duel.winner>=0&&!reduced){
   const w=duel.p[duel.winner],k=smooth(WIN_START,.94,duel.after)*factor;
   v.x=mix(v.x,w.x+winSide()*1.25,k);
   v.z=mix(v.z,w.z,k);v.y=mix(v.y,1.34,k);
   v.zoom=mix(v.zoom,131,k);v.s=mix(v.s,.28,k);v.c=sqrt(1-v.s*v.s)
- }
- // At the lip, a slow pan must not leave both anchors on the same
- // half of the display. Keep some lead room without snapping to centre.
- if(!home&&!close){
-  const mid=(a.x+b.x)*.5,slack=abs(b.x-a.x)*.22;
-  v.x=clamp(v.x,mid-slack,mid+slack)
  }
  v.sx=reduced?0:kick*sin(now*162)*8;v.sy=reduced?0:kick*cos(now*145)*6;
 }
@@ -1030,7 +1036,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  function foot(p){
   const u=p%2,up=u<1?sin(PI*u):0;
   const step=stride*(u<1?smooth(0,1,u)-.5:1.5-u);
-  return mat(.78*sideStep*step,up*.185*f.speed,forward*step,0,0,-.68*forward*step*up)
+  return mat(sideStep*step,up*.185*f.speed,forward*step,0,0,-.68*forward*step*up)
  }
  const pose={
   Torso:mat(0,bob+attack(0)*weight-bend,0,hand*(attack(3)*(hook?1.83:1)+.135*hurt),
@@ -2545,9 +2551,10 @@ function world(){
  const front=pa.z>pb.z?a:b,back=front===b?a:b;
  if(!flownOut(back))renderFighter(back,meshFor(back.skin),1,back===a?ka:kb);
  if(flownOut(front))return;
- const fade=duel.winner!==front.i&&!ka&&!kb&&!flownOut(back)&&abs(a.x-b.x)<1.03&&abs(a.z-b.z)<4.36&&mode!=='home';
+ const fade=duel.winner!==front.i&&!ka&&!kb&&!flownOut(back)&&mode!=='home'?
+  (1-smooth(.48,1.55,abs(a.x-b.x)))*(1-smooth(3.4,5.1,abs(a.z-b.z))):0;
  if(fade){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)}
- renderFighter(front,meshFor(front.skin),fade?.41:1,front===a?ka:kb)
+ renderFighter(front,meshFor(front.skin),1-.59*fade,front===a?ka:kb)
 }
 
 let c=ui.ctx;
@@ -3450,7 +3457,9 @@ function connectArena(type,auth){
   if(net!==session)return;
   // A full join uses all 256 bytes. Old servers ignore the announcement
   // and would downgrade an unknown join version to the first ruleset.
-  sendNet(wechat?{type:'rules',p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1,wideRing:true}:{type:'rules',wideRing:true});
+  const rules={type:'rules',wideRing:true,footwork:true};
+  if(wechat)Object.assign(rules,{p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1});
+  sendNet(rules);
   sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
  };
  socket.onmessage=e=>{
@@ -3506,7 +3515,7 @@ function receiveArena(m){
    scores=m.scores;round=m.round;done=false;cut=null;first=true;fx=[];kick=0;drill=null;
    if(round===1){stats=0;newBout()}
    quality.fps=quality.elapsed=quality.frames=quality.fast=0;
-   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1,m.wideRing===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
+   duel=new Arena(m.skins,m.seed,m.paced===true,m.doubleDash===true,m.comboV2===true,m.dodgeChoice===true,wechat&&m.shieldLift===true,m.windup===1,m.p||1,m.wideRing===true,m.footwork===true);duel.duration=m.duration;duel.comboRules=m.comboRules===true;
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
@@ -3637,8 +3646,8 @@ function arenaOverlay(){
   return
  }
  if(net.page==='fight'){
-  const f=own(),[x,y]=project(f.x,f.y+2.88,f.z);
-  const top=clamp(y,149,585);
+  const f=own(),[x,y]=project(f.x,f.y+(f.skin===1?3.49:3.07),f.z);
+  const top=clamp(y,abs(x-C)<75?153:132,585);
   // The marker follows a projected world point, not a stationary sub-list.
   text(x,top-14,'我',18,cream,ink,5);
   poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
@@ -4427,10 +4436,23 @@ function finishEmblem(skin,x,y,r){
 function canExecute(f){
  return duel.shieldLift&&duel.p[1-f.i].knee===1&&!f.atk&&!f.dash&&!f.eat&&!f.hit&&!f.guardLock
 }
+// Fade the enamel, not the touch target. Reuse the cached vector batches
+// while a fighter passes behind the controls on a narrow phone.
+const keyTracks=padDefs.map(()=>({x:0,y:0,s:1,a:1}));
+function padExposure(x,y,r,p){
+ const dy=max(0,abs(y-p[1])-.61*p[2]);
+ return smooth(-.30,1.36,(hypot(x-p[0],dy)-r)/p[2])
+}
 function pad(){
  const items=currentPad(),base=items[0],j=stick||base;
+ const [a,b]=duel.p,live=!editor&&!cut;
+ const pa=project(a.x,a.y+1.19,a.z),pb=project(b.x,b.y+1.19,b.z);
+ const light=(x,y,r)=>live?min(padExposure(x,y,r,pa),padExposure(x,y,r,pb)):1;
+ const plate=light(j.x,j.y,base.r);
  c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
+ c.globalAlpha*=.36+.64*plate;
  stickPlate();
+ c.globalAlpha*=.34+.66*plate;
  const u=(j.dx||0)*55,v=(j.dz||0)*55;
  circle(c,u,v+4,39,'#160c17ce');circle(c,u,v,37,ink);
  circle(c,u,v,34,grad(v-34,68,'#ffeab5','#d58a48','#7e3529'));
@@ -4451,6 +4473,10 @@ function pad(){
   const hint=execute?'#ffcd46':follow?'#68ffed':pursuit?'#ffdb52':nextJab?'#fff3a7':finish?finishInk[f.skin]:
    !editor&&duel.comboRules&&f.perfect&&f.parried&&(id==='jab'||id==='heavy')?'#ffdb52':null;
   const r=items[i].r*(hint?1.05:1);
+  const visible=light(x,y,r),layer=keyTracks[i];
+  layer.a=.055+.945*visible*visible;
+  const alpha=c.globalAlpha;
+  c.globalAlpha*=.30+.70*visible;
   if(hint){
    circle(c,x,y,r+10+(reduced?0:3*sin(now*17)),hint+'52');ring(x,y,r+5,1,hint,4);
    if(!reduced)star(x+(r+5)*cos(now*6),y+(r+5)*sin(now*6),9,'#ffffe5',4,now*5)
@@ -4463,6 +4489,7 @@ function pad(){
   const prompt=execute?'处决':follow?'二闪':pursuit?'反':!editor&&id==='guard'&&f.guardLock?'裂':!editor&&id==='jab'?(f.perfect&&(f.parried||!duel.dodgeChoice)?'反':f.guard>=.14?'破':''):'';
   const sub=cooling?(Math.ceil(f.cd*10)/10).toFixed(1)+'s':!editor&&(!mobile||dark)?(dark?Math.floor(f.chi)+'%':key):'';
   cachedArt(id,[x,y,r,ready,prompt,sub,finish?f.skin:-1].join(),()=>{
+   if(live)c.track(layer);
    circle(c,x,y+5,r+3,'#0c0913e6');circle(c,x,y,r+3,ink);
    circle(c,x,y,r,grad(y-r,2*r,'#ffedbb',ready?'#ffda52':'#e1a462','#884735'));circle(c,x,y,r-2.5,ink);
    if(execute){
@@ -4488,6 +4515,12 @@ function pad(){
    relief.type(x,y-(editor||mobile&&!dark&&!cooling?0:min(7,.15*r)),prompt||tag,r*.60);
    if(sub)text(x,y+r*.49,sub,min(18,r*.36),gold)
   });
+  if(visible<1){
+   c.save();c.globalAlpha=alpha*.62*(1-visible);
+   ring(x,y,r,1,cream,2.2);
+   text(x,y,prompt||tag,r*.54,cream,ink,2);
+   c.restore()
+  }
   if(finish){
    const end=T*sat(f.chainTime/duel.chainWindow)-PI/2;
    ring(x,y,r-5,1,ink,7);
@@ -4508,6 +4541,7 @@ function pad(){
    c.lineWidth=6;c.strokeStyle='#ffdd58';c.stroke()
   }
   if(prompt&&!hint)ring(x,y,r+4,1,f.perfect?'#73fff2':'#ffcd54',4);
+  c.globalAlpha=alpha;
  }
 }
 function coaching(){
@@ -4597,7 +4631,7 @@ function hud(){
    text(C,689,'WASD 移动   J 连拳   K 重击   L 闪避   U 格挡   I 满圈放奥义   Esc '+(net?'离开':'暂停'),17,cream,ink,4)
   }else if(duel.practice===2)text(C,673,'精准格挡按拳或重，精准闪避按重反击',18,cream,ink,4);
   else if(duel.practice===3)text(C,673,'弹反成功  '+duel.report.perfect+' / '+duel.report.attempts,18,cream,ink,4);
-  else if(duel.training)text(C,673,'拳拳拳  ·  拳拳重  ·  长按重破防  ·  满圈点绝',18,cream,ink,4)
+  else if(duel.training&&max(a.z,b.z)<duel.radius-.92)text(C,673,'拳拳拳  ·  拳拳重  ·  长按重破防  ·  满圈点绝',18,cream,ink,4)
  }
 }
 
@@ -4904,7 +4938,7 @@ function wake(f){
   c.restore()
  }
  if(duel.winner===null&&hypot(f.x,f.z)>duel.radius-.70&&mode==='play'){
-  text(x,y+45,'锅沿！',18,'#fff9bc','#ae2616',5)
+  text(x,min(704,y+45),'锅沿！',18,'#fff9bc','#ae2616',5)
  }
 }
 // A folded leaf has a bright leading edge and a darker reverse.
@@ -5386,6 +5420,28 @@ let lastMenuTap=null;
 function thumbZone(base,x,y){
  return (base.x<=C?x:W-x)<C*.82&&y>248
 }
+function steerPad(j,x,y){
+ const r=91*j.scale,m=r+10;
+ // Only the floating start may be nearer the bezel than its drawn centre.
+ // Dragging into the phone's black bars must not move the neutral point
+ // behind the visible pad and reverse the stick on the way back.
+ x=clamp(x-j.offsetX,0,W);y=clamp(y-j.offsetY,154,H);
+ // Leash the base using only the area where the plate can actually fit.
+ // Normal drags stay anchored; a long swipe can still reverse locally.
+ const px=clamp(x,m,W-m),py=clamp(y,154+m,H-m);
+ const away=hypot(px-j.homeX,py-j.homeY),leash=clamp(3.2*r-away,1.1*r,1.6*r);
+ const tx=px-j.x,ty=py-j.y,d=hypot(tx,ty);
+ if(away<=9*j.scale){j.x=j.homeX;j.y=j.homeY}
+ else if(d>leash){
+  j.x=px-tx*leash/d;j.y=py-ty*leash/d
+ }
+ const dx=x-j.x,dz=y-j.y,l=hypot(dx,dz);
+ // Soften the first few millimetres without adding a velocity filter:
+ // a reversal or release still reaches the very next simulation tick.
+ const travel=sat((l/j.scale-9)/46);
+ const speed=travel?travel*(.62+.38*travel)/l:0;
+ j.dx=dx*speed;j.dz=dz*speed
+}
 function releasePad(id,cancel){
  const guard=fingers[id]==='guard',thumb=stick&&stick.id===id;
  delete fingers[id];delete swipes[id];
@@ -5475,22 +5531,11 @@ function pointer(id,x,y,kind){
    return
   }
   if(!stick&&(i===0||thumbZone(base,X,Y))){
-   // A floating pad's displayed bezel is inset; the touch origin is not.
-   stick={id,ox:i===0?base.x:X,oy:i===0?base.y:Y,dx:0,dz:0,scale:base.r/91};
+   const m=base.r+10,sx=i===0?base.x:clamp(X,m,W-m),sy=i===0?base.y:clamp(Y,154+m,H-m);
+   stick={id,x:sx,y:sy,homeX:sx,homeY:sy,offsetX:i===0?0:X-sx,offsetY:i===0?0:Y-sy,dx:0,dz:0,scale:base.r/91};
   }
  }
- if(stick&&stick.id===id){
-  const dx=X-stick.ox,dz=Y-stick.oy,l=hypot(dx,dz),r=91*stick.scale;
-  // Leash long drags. Turning back no longer requires crossing half a screen.
-  if(l>r*1.24){
-   stick.ox=X-dx*r*1.24/l;stick.oy=Y-dz*r*1.24/l
-  }
-  stick.x=clamp(stick.ox,r+10,W-r-10);
-  stick.y=clamp(stick.oy,164+r,H-r-10);
-  // Continuous radial dead zone. Normalize after subtracting thumb jitter.
-  const speed=l>9*stick.scale?sat((l/stick.scale-9)/46)/l:0;
-  stick.dx=dx*speed;stick.dz=dz*speed;
- }
+ if(stick&&stick.id===id)steerPad(stick,X,Y)
 }
 function loseGraphics(e){
  if(e&&e.preventDefault)e.preventDefault();
@@ -5638,7 +5683,7 @@ if(miniMode){
 function moveAxis(){
  const x=stick?stick.dx:Number(!!(keys.KeyD||keys.ArrowRight))-Number(!!(keys.KeyA||keys.ArrowLeft));
  const z=stick?stick.dz:Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp));
- return perspective.input(duel,localSeat(),x,z)
+ return perspective.input(localSeat(),x,z)
 }
 function update(dt){
  if(portrait||hidden||graphicsLost)return;
@@ -5702,10 +5747,10 @@ function update(dt){
 }
 function render(dt){
  if(graphicsLost)return;
- if(cut||portrait||mode!=='play'&&mode!=='intro'&&mode!=='pause'&&mode!=='layout')return paint(dt);
+ if(cut||portrait||!inRing())return paint(dt);
  const game=duel,events=fx;
  const shown=net?.page==='fight'&&mode==='play'&&game.winner===null?net.play.view:game;
- duel=perspective.scene(game,localSeat(),shown,events,mode==='pause'||mode==='layout'?0:dt);
+ duel=perspective.scene(game,localSeat(),shown,events);
  fx=perspective.effects;
  try{paint(dt)}finally{duel=game;fx=events}
 }

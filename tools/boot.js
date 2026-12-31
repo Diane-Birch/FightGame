@@ -180,9 +180,9 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    route(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();
    const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
-   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1,wideRing:true});assert.equal(rank.p,4)}
-   else assert.deepEqual(socket.messages[0],{type:'rules',wideRing:true});
-   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5,wideRing:true}:{};
+   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1,wideRing:true,footwork:true});assert.equal(rank.p,4)}
+   else assert.deepEqual(socket.messages[0],{type:'rules',wideRing:true,footwork:true});
+   const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5,wideRing:true,footwork:true}:{};
    socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
    advance();seen('匹配成功');seen('左侧 · 牛肝菌    你是 1P');socket.receive({type:'go'});advance(3);
    if(host==='wx'){
@@ -237,7 +237,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    for(let i=1;i<=6;i++)press(480,308,'加入房间');
    if(mobileRank){
     press(640,623,'连 接 中');socket.open();
-    assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:false,growth:1,wideRing:true});
+    assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:false,growth:1,wideRing:true,footwork:true});
     assert.equal(socket.messages[1].type,'join');assert.equal(socket.messages[1].code,'111111');
     socket.receive({type:'missing'});advance();seen('房间不存在、已满或已关闭')
    }

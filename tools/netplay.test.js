@@ -8,8 +8,8 @@ const {releaseBites}=require('../server/index.js');
 const still=[0,0,false],plain=game=>JSON.parse(JSON.stringify(game));
 const close=(x,y,msg)=>assert.ok(Math.abs(x-y)<1e-7,msg+' '+x+' != '+y);
 test('both clients and the prediction tail keep the selected ring across sync and a rim escape',()=>{
- for(const wide of [false,true])for(const seat of [0,1]){
-  const make=()=>new Arena([0,2],831,true,true,true,true,true,true,5,wide);
+ for(const [wide,plant] of [[false,false],[true,false],[true,true]])for(const seat of [0,1]){
+  const make=()=>new Arena([0,2],831,true,true,true,true,true,true,5,wide,plant);
   const host=make(),client=make(),r=wide?R:BASE_R,dir=seat?1:-1;
   const f=host.p[seat],e=host.p[1-seat];
   f.x=dir*(r-.03);e.x=f.x-dir*1.68;f.z=e.z=0;
@@ -23,16 +23,67 @@ test('both clients and the prediction tail keep the selected ring across sync an
    if(n===4||n===24){
     const state=plain(host);
     if(!wide)delete state.radius; // a pre-upgrade server
+    if(!plant)delete state.footwork;
     play.sync(state)
    }
    play.advance(2*STEP,still,42);
    for(const g of [client,play.view,play.preview]){
-    assert.equal(g.wideRing,wide);assert.equal(g.radius,r)
+    assert.equal(g.wideRing,wide);assert.equal(g.radius,r);assert.equal(g.footwork,plant)
    }
    assert.deepEqual(plain(client),plain(host))
   }
   assert.equal(Math.abs(f.z)>1.6,wide);
   close(play.view.p[seat].z,f.z,'settled pose')
+ }
+});
+test('predicted pressure stops at the same contact as the server and reverses before echo',()=>{
+ for(const seat of [0,1]){
+  const host=new Arena([0,1],78),game=new Arena([0,1],78),sign=seat?-1:1;
+  host.p[0].x=-.84;host.p[1].x=.84;host.p[0].z=host.p[1].z=0;
+  game.restore(plain(host));
+  const play=new Netplay(game,seat,true),pair=[still,still];
+  pair[seat]=[sign,0,false];
+  for(let i=0;i<36;i++){
+   host.frame(pair);play.receive(pair);
+   if(i===13)play.sync(plain(host));
+   play.advance(STEP,pair[seat],85);play.advance(STEP,pair[seat],85);
+   for(const g of [host,game,play.preview,play.view]){
+    close(g.p[0].x,-.84,'planted left');close(g.p[1].x,.84,'planted right')
+   }
+  }
+  play.advance(STEP,[-sign*.8,.6,false],85);
+  assert(play.view.p[seat].x*sign<-.85&&play.view.p[seat].z>.01);
+  assert.deepEqual(plain(game),plain(host))
+ }
+});
+test('circling with one stick leaves idle feet and a landed pepper anchored on both clients',()=>{
+ for(const seat of [0,1]){
+  const host=new Arena([0,1],95),sign=seat?-1:1;
+  host.nextBoil=20;
+  const dish=host.popFood(0,-4,3,1);
+  dish.age=dish.air+.35;host.events.length=0;
+  const clients=[0,1].map(side=>{
+   const game=new Arena([0,1],95);game.restore(plain(host));
+   return new Netplay(game,side,true)
+  });
+  const {x,z}=host.p[1-seat];
+  for(let i=0;i<280;i++){
+   const pair=[still,still];
+   pair[seat]=i<66?[sign,0,false]:i<111?[0,-1,false]:i<187?[sign,0,false]:i<242?[0,1,false]:still;
+   host.frame(pair);host.events.length=0;
+   for(const c of clients){
+    c.receive(pair);c.game.events.length=0;
+    if(i%120===119)c.sync(plain(host));
+    for(let j=0;j<2;j++){
+     c.advance(STEP,pair[c.seat],53);
+     const e=c.view.p[1-seat];
+     close(e.x,x,'stationary x');close(e.z,z,'stationary z');
+     assert.equal(c.view.food[0].x,-4);assert.equal(c.view.food[0].z,3)
+    }
+   }
+  }
+  assert((host.p[seat].x-x)*sign>1.5,'actually crossed');
+  for(const c of clients)assert.deepEqual(plain(c.game),plain(host))
  }
 });
 test('old rounds preserve HP, guard healing, jab timing and dodge timing in prediction',()=>{

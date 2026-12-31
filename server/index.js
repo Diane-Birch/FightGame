@@ -136,12 +136,12 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     m.frame=0;
     const seed=randomInt(2**32),skins=m.players.map(p=>p.skin);
     const wideRing=m.players.every(p=>p.paced&&p.wideRing);
-    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),Math.min(...m.players.map(p=>p.parryRules)),wideRing);
+    m.game=new Arena(skins,seed,m.players.every(p=>p.paced),m.players.every(p=>p.doubleDash),m.players.every(p=>p.comboV2),m.players.every(p=>p.dodgeChoice),m.players.every(p=>p.shieldLift),m.players.every(p=>p.longThird),Math.min(...m.players.map(p=>p.parryRules)),wideRing,m.players.every(p=>p.footwork));
     m.game.comboRules=m.players.every(p=>p.comboRules);
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.brain=null;p.hold=0;p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing})
+      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing,footwork:m.game.footwork})
     });
   }
   function pair(a,b) {
@@ -192,7 +192,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     if(msg.type==='rules'){
       if(!p.match&&!p.requested&&!p.code&&!queue.has(p)){
         p.auto=msg.auto===true;p.progression=msg.growth===1;
-        p.wideRing=msg.wideRing===true
+        p.wideRing=msg.wideRing===true;p.footwork=msg.footwork===true
       }
       if(!p.match&&Number.isInteger(msg.p)&&msg.p>=5&&msg.p<=PARRY_RULES)p.offeredRules=msg.p;
       return;
@@ -277,8 +277,8 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
   const clock=setInterval(()=>{
     const now=performance.now();
     for(const p of ranked)if(p.due&&now>=p.due&&p.ws.readyState===1){
-      const {level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules,wideRing}=p;
-      pair(p,{bot:true,level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules,wideRing,
+      const {level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules,wideRing,footwork}=p;
+      pair(p,{bot:true,level,roster,comboRules,paced,doubleDash,comboV2,dodgeChoice,shieldLift,longThird,parryRules,wideRing,footwork,
         skin:randomInt(roster),outfit:randomInt(6)*10+randomInt(6)})
     }
     for(const m of matches)tick(m,now);

@@ -1009,6 +1009,51 @@ test('Blender clips have neutral endpoints, distinct airborne poses and finite j
   if(i%3===1)assert(up<-.65);else assert(up>0);
  }
 });
+test('walking into a planted rival cannot tow them; strafing and striking still work',()=>{
+ const {Arena}=require('../mini/duel');
+ for(const seat of [0,1])for(let n=0;n<16;n++){
+  const g=new Arena([0,1],34),a=g.p[seat],b=g.p[1-seat];
+  const x=Math.cos(n*Math.PI/8),z=Math.sin(n*Math.PI/8);
+  a.x=-x*2.22;a.z=-z*2.22;b.x=b.z=0;
+  const controls=[[0,0,false],[0,0,false]];
+  controls[seat]=[x,z,false];
+  for(let i=0;i<60;i++)g.frame(controls);
+  assert(Math.hypot(b.x,b.z)<1e-8&&Math.abs(Math.hypot(a.x,a.z)-1.68)<1e-8);
+  assert(a.speed<.001&&!b.vx&&!b.vz);
+  controls[seat]=[-x*.8-z*.6,-z*.8+x*.6,false];
+  g.frame(controls);
+  assert(Math.hypot(a.x,a.z)>1.72,'first tick of diagonal retreat')
+ }
+ const side=field(1.68);
+ side.advance(.25,[.35,.94]);
+ assert(side.p[0].z>.8&&Math.abs(side.p[1].x-.84)<1e-8);
+ const held=field(1.68);
+ held.input('heavy',1);held.advance(.10,[1,0]);
+ assert.equal(held.p[1].x,.84,'no pushing during a stationary wind-up');
+ const hit=field(1.68);
+ press(hit,'jab',.25);
+ assert(hit.p[1].hp<MAX_HP&&hit.p[1].x>.9)
+});
+test('a short retreat opens space against the CPU, even before the first valid stride',()=>{
+ const g=field(1.95),[a,b]=g.p;
+ g.cpu=true;g.rand=()=>.8;b.ai=4;b.pace=.72;
+ a.speed=Number.EPSILON;
+ g.advance(.8,[-.94,.34]);
+ assert(a.x< -3.7&&a.z>1&&Math.hypot(b.x-a.x,b.z-a.z)>3.2);
+ const x=a.x,z=a.z;
+ g.advance(.18);
+ assert.equal(a.x,x);assert.equal(a.z,z)
+});
+test('walking inward at the rim does not push an idle blocker; a diagonal can go around',()=>{
+ for(let i=0;i<16;i++){
+  const g=field(),[a,b]=g.p,x=Math.cos(i*Math.PI/8),z=Math.sin(i*Math.PI/8);
+  a.x=x*(R-.14);a.z=z*(R-.14);b.x=x*(R-1.82);b.z=z*(R-1.82);
+  const bx=b.x,bz=b.z;
+  g.advance(.5,[-x,-z]);g.advance(.48,[-.52*x-.85*z,-.52*z+.85*x]);
+  assert(Math.hypot(b.x-bx,b.z-bz)<1e-7);
+  assert(Math.abs(a.z*x-a.x*z)>1.3&&Math.hypot(a.x,a.z)<R-.38)
+ }
+});
 test('walk out of a pin or roll along the lip, at either seat and any angle',()=>{
  const {Arena}=require('../mini/duel');
  for(const seat of [0,1])for(let n=0;n<16;n++)for(const roll of [false,true]){
@@ -1599,54 +1644,50 @@ test('first win and online earnings cap roll over, rank and room XP remain indep
  c=career.read({career:c},13);
  assert.equal(c.netBank,400);assert.equal(career.award(c,1,true,'rank').coins,150)
 });
-test('both seats stay left through two orbits, with screen-relative analogue input',()=>{
- const g=field(),[a,b]=g.p,views=[new Perspective(),new Perspective()];
- for(const hz of [30,60,120]){
-  let last;
+test('the view opens on the left but walking around an idle rival never moves them or a drop',()=>{
+ for(const seat of [0,1])for(const hz of [30,60,120]){
+  const g=field(),v=new Perspective(),side=seat?-1:1;
+  const me=g.p[seat],other=g.p[1-seat];
+  other.x=side*1.4;other.z=-3.7;
+  g.food=[{x:2.8,z:3.6,sx:1.5,sz:6}];
   for(let i=0;i<=6*hz;i++){
    const t=i*Math.PI*2/(3*hz);
-   b.x=a.x+1.9*Math.cos(t);b.z=a.z+1.9*Math.sin(t);g.facePair();
-   const pair=views.map((v,seat)=>{
-    const {p}=v.scene(g,seat,g,[],1/hz);
-    assert.ok(p[1-seat].x-p[seat].x>1.38);
-    assert.ok(Math.sin(p[seat].dir)>0);
-    const axis=v.input(g,seat,.6,-.3);
-    assert.ok(Math.abs(v.x(...axis)-.6)<1e-8&&Math.abs(v.z(...axis)+.3)<1e-8);
-    assert.ok(Math.abs(Math.hypot(...v.input(g,seat,-1,1))-1)<1e-8);
-    return p
-   });
-   assert.ok(Math.abs(pair[0][0].x+pair[1][0].x)<1e-8&&pair[0][0].z===pair[1][0].z);
-   // Compare bases, not raw angles: the wrap through +/-pi must be invisible.
-   const {c,s}=views[0];
-   if(last)assert.ok(c*last.c+s*last.s>.99);
-   last={c,s}
+   me.x=other.x-side*2.4*Math.cos(t);me.z=other.z+2.4*Math.sin(t);
+   g.facePair();
+   const {p,food}=v.scene(g,seat,g,[]);
+   if(!i)assert(p[seat].x<0&&p[1-seat].x>0);
+   if(i===1.5*hz)assert(p[seat].x>p[1-seat].x,'can change sides');
+   assert.equal(p[1-seat].x,1.4);assert.equal(p[1-seat].z,-3.7);
+   assert.equal(food[0].x,side*2.8);assert.equal(food[0].z,3.6);
+   assert.equal(food[0].sx,side*1.5);assert.equal(food[0].sz,6);
+   assert.equal(p[seat].x,side*me.x);assert.equal(p[seat].z,me.z);
+   assert(Math.sin(p[seat].dir)*(p[1-seat].x-p[seat].x)>=-1e-9);
+   assert.deepEqual(v.input(seat,.6,-.3),[side*.6,-.3]);
+   assert(Math.abs(Math.hypot(...v.input(seat,-1,1))-1)<1e-8)
   }
  }
 });
-test('holding forward on both clients closes the gap without orbiting on contact',()=>{
+test('two opposing sticks meet and plant without sliding together or orbiting',()=>{
  const {Arena}=require('../mini/duel');
- const g=new Arena([0,1],11),views=[new Perspective(),new Perspective()];
- let locked;
- for(let i=0;i<180;i++){
-  g.frame(views.map((v,seat)=>{
-   v.scene(g,seat,g,[],1/60);
-   return [...v.input(g,seat,1,0).map(x=>Math.round(100*x)/100),false]
-  }));
-  if(i===60)locked=views[0].yaw;
-  if(i>60)assert.ok(Math.abs(views[0].yaw-locked)<.03)
- }
- assert.ok(g.p[1].x-g.p[0].x<1.7)
+ const g=new Arena([0,1],11),v=new Perspective();
+ const pair=[0,1].map(seat=>[...v.input(seat,1,0),false]);
+ for(let i=0;i<60;i++)g.frame(pair);
+ const locked=g.p.map(f=>[f.x,f.z]);
+ for(let i=0;i<120;i++)g.frame(pair);
+ const [a,b]=g.p;
+ assert(Math.abs(Math.hypot(b.x-a.x,b.z-a.z)-1.68)<1e-7);
+ for(const f of g.p)assert(Math.hypot(f.x-locked[f.i][0],f.z-locked[f.i][1])<1e-7)
 });
-test('mixed prediction ticks cannot spin the view through a double roll',()=>{
+test('a double-roll overlap corrects only the local predicted pose',()=>{
  const g=field(1.08),shown=Object.create(g);
  shown.p=g.p.map(f=>({...f,dash:.09}));
  for(const seat of [0,1]){
   const v=new Perspective();
   for(const gap of [1.08,.2,0,-.16,.03,.8,1.08]){
    shown.p[0].x=-gap/2;shown.p[1].x=gap/2;
-   const p=v.scene(g,seat,shown,[],1/120).p;
+   const p=v.scene(g,seat,shown,[]).p;
    assert.ok(p[1-seat].x-p[seat].x>.9&&Math.sin(p[seat].dir)>0);
-   assert.equal(v.yaw,0);
+   assert.equal(p[1-seat].x,(seat?-1:1)*shown.p[1-seat].x);
    assert.equal(shown.p[0].x,-gap/2);assert.equal(g.p[0].x,-.54)
   }
  }
@@ -1662,7 +1703,7 @@ test('mirrored hits, food and finish stay on their marks without mutating predic
  const events=[{i:0,x:b.x,z:b.z,rx:-1,rz:0}];
  const before=JSON.stringify([g,shown,events]);
  for(const seat of [1,0]){
-  const stage=v.scene(g,seat,shown,events,1/60),[from,to]=stage.p;
+  const stage=v.scene(g,seat,shown,events),[from,to]=stage.p;
   assert.deepEqual(from.atk.point,[to.x,1,to.z]);
   assert.equal(stage.food[0].sx,from.x);assert.equal(stage.food[0].z,to.z);
   assert.equal(to.eat.x,to.x);assert.equal(v.effects[0].x,to.x);
@@ -1671,15 +1712,11 @@ test('mirrored hits, food and finish stay on their marks without mutating predic
   assert.equal(JSON.stringify([g,shown,events]),before)
  }
 });
-test('a training reset or rematch restores the initial controls before the first frame',()=>{
- const v=new Perspective(),g=new Duel(0,-1);
- g.p[0].x=2;g.p[1].x=-2;v.scene(g,0,g,[],.016);
- assert.ok(v.input(g,0,1,0)[0]<0);
- const yaw=v.yaw;
- g.p[1].x=g.p[0].x;g.p[1].z=g.p[0].z;v.scene(g,0,g,[],.016);
- assert.equal(v.yaw,yaw);
- g.setPractice(1);assert.deepEqual(v.input(g,0,1,0),[1,0]);
- const next=field();assert.deepEqual(v.input(next,1,1,0),[-1,0]);
- assert.deepEqual(v.input(next,1,0,0),[0,0])
+test('axis mapping depends only on the local seat, even before the first draw',()=>{
+ const v=new Perspective();
+ for(const seat of [0,1,0]){
+  assert.deepEqual(v.input(seat,1,0),[seat?-1:1,0]);
+  assert.deepEqual(v.input(seat,0,0),[0,0])
+ }
 });
 console.log(tests,'checks passed')
