@@ -46,6 +46,15 @@ function closet(tt,ui,send){
    if(s!==active)return;
    s.busy=false;
    if(res?.revision<s.revision){flush(s);return}
+   if(res?.error?.startsWith('nickname-')&&wallet.nickname){
+    // An older offline edit must not block future gifts or purchases.
+    if(s.wallet.nickname===wallet.nickname){
+     s.wallet={...s.wallet};
+     if(s.synced?.nickname)s.wallet.nickname=s.synced.nickname;else delete s.wallet.nickname;
+     persist(s,s.wallet);ui.restore(s.wallet)
+    }
+    flush(s);return
+   }
    if(status===422){
     if(res.wallet){s.wallet=s.synced=res.wallet;s.revision=res.revision;persist(s,s.wallet);ui.restore(s.wallet)}
     return
@@ -91,7 +100,31 @@ function closet(tt,ui,send){
   try{persist(s,s.wallet)}catch{return}
   flush(s)
  }
- return {bind,dress,credit}
+ // Keep the proposed name out of local storage and friend data until approved.
+ function rename(name,done){
+  const s=active;
+  if(!s?.profile||s.revision===undefined)return done('请先登录再改名');
+  if(s.busy)return done('存档同步中，请稍后重试');
+  const base=s.wallet;
+  s.busy=true;
+  send({revision:s.revision,wallet:{...base,nickname:name}},(status,res)=>{
+   if(s!==active)return;
+   s.busy=false;
+   const ok=status===200&&res?.wallet?.nickname===name;
+   if(ok||status===409&&res?.wallet){
+    if(res.revision>=s.revision){
+     s.wallet=combine(s.wallet,res.wallet,base);s.synced=res.wallet;s.revision=res.revision;
+     ui.restore(s.wallet);
+     try{persist(s,s.wallet)}catch{}
+    }
+    if(ok&&s.wallet.nickname===name)ui.published?.(name)
+   }
+   done(ok?'昵称已修改':status===403?'昵称未通过，请换一个':status===429?'改名过于频繁，请稍后重试':
+    status===409?'存档已更新，请重试':'审核暂不可用，请稍后重试');
+   if(status!==401)flush(s)
+  })
+ }
+ return {bind,dress,credit,rename}
 }
 function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrobe){
  if(!base)return;
@@ -162,7 +195,7 @@ function connect(tt,pref,restore,base=origin,onLogin=()=>{},wechat=false,wardrob
   })
  }
  login();
- return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,credit:outfits?.credit,
+ return Object.assign(()=>{pending=true;flush()},{dress:outfits?.dress,credit:outfits?.credit,rename:outfits?.rename,
   loginError:()=>loginError,
   renew:()=>{token=null;expires=0;if(!busy)login()},
   session:()=>{

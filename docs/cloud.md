@@ -8,6 +8,8 @@
 
 代理需转发 `POST /cloud/wx-login`、`POST /cloud/save` 和 `POST /cloud/wardrobe`，并支持 `/arena/ranked` 的 WebSocket 升级。微信与抖音账号独立，移动端共用排位池和全服榜。微信端将本人的联网排位战绩写入微信托管数据 `arenaV1`，好友信息仅在开放数据域内读取和绘制，游戏服务器不保存好友关系。客户端配置和验收见[微信小游戏](environment.md#微信小游戏)。
 
+微信用户更改昵称时，服务器用本次会话中的 OpenID 和服务器凭据调用微信内容安全检查（msg_sec_check，version 2，scene 1），仅 pass 可写入。OpenID 留在会话内存中，客户端只接收游戏身份摘要。token 在进程内复用。拒绝返回 403，单会话每分钟超过 8 次返回 429，接口故障返回 503。保持原名的存档不重复审核。历史存量昵称未批量复核。真机上线前用正常昵称验证微信接口权限和服务器出口配置。
+
 ## Windows 单机部署
 
 1. 宝塔 MySQL 8 新建 fightgame 库和同名本机用户，字符集 utf8mb4。服务端只连接 127.0.0.1。MySQL 配置的 mysqld 段设置 bind-address 和 mysqlx-bind-address 为 127.0.0.1。不要对公网开放 3306、33060、8787。
@@ -29,7 +31,8 @@ powershell.exe -NoProfile -NonInteractive -File tools/deploy/publish.ps1 -Action
 powershell.exe -NoProfile -NonInteractive -File tools/deploy/publish.ps1 -Action Publish
 ```
 
-- `Status` 只查询状态。核对 `current` 和 `phase`，有在线连接或待处理请求时先等待。`Publish` 要求本地和远端 main 一致，工作树中已跟踪文件无改动，线上提交是本地提交的祖先。测试通过后，从提交打包，通过 `https://game.3feather.cn/ops/game-release` 上传并等待结果。切换会短暂重启 FightGameAPI，原登录会话会失效。
+- `Status` 只查询状态。核对 `current` 和 `phase`，有在线连接或待处理请求时先等待。`Publish` 默认要求本地和远端 main 一致，工作树中已跟踪文件无改动，线上提交是本地提交的祖先。测试通过后，从提交打包，通过 `https://game.3feather.cn/ops/game-release` 上传并等待结果。切换会短暂重启 FightGameAPI，原登录会话会失效。
+- 明确要求部署且不推 GitHub 时，在 Status 确认空闲后对 Publish 或 Verify 附加 `-LocalOnly`。仍要求干净的本地 main 包含最新 origin/main 及线上提交，保留全部签名与测试。请保留本地提交，其他电脑在获取此提交之前无法沿此版本继续部署。
 - 接收端和更新任务各自验签，并检查时间戳和包摘要。任务每分钟检查一次，只处理 Play.html、mini/duel.js、server 下的 index.js、league.js、cloud.js 和 schema.sql，拒绝数据库结构变化。切换前暂停新对局连接，再查在线状态。遇到 `busy` 等空闲后重试，`rejected` 先排查部署前检查，`rolled-back` 表示已恢复旧版本，`failed` 需管理员检查备份和任务。超时先查询状态，避免重复提交。
 - 同版本可用 `-Action Verify` 发送签名包，核对线上六个文件和登录路由，不替换文件、不重启。部署通过后还要做公网及双人对战检查。数据库、依赖、启动配置、接收端和更新任务的变更需另行安排维护。
 

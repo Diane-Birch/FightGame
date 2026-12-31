@@ -92,7 +92,7 @@ test('reward receipts are idempotent across devices, legacy saves, retries and m
  let record={revision:0,wallet:null};
  const store={login:async()=>({id:1,revision:0}),wardrobe:async()=>record,
   dress:async(id,revision,wallet)=>{record={revision:revision+1,wallet};return true}};
- const server=createServer({store,verify:()=>Buffer.alloc(32)});
+ const server=createServer({store,verify:()=>Buffer.alloc(32),moderate:async()=>true});
  t.after(()=>server.close());server.listen(0,'127.0.0.1');await once(server,'listening');
  let token;
  async function post(path,data){
@@ -201,4 +201,57 @@ test('a rejected game session can log in again without keeping the stale token',
  requests.shift().fail();assert.equal(sync.loginError(),'登录请求未连通');
  assert.equal(sync.session(),undefined);accept('after');
  assert.equal(sync.session().token,'after');assert.equal(sync.loginError(),'')
+});
+
+test('profile review is server-side, uses the session OpenID and cannot block unrelated wallet changes',async t=>{
+ let current={revision:0,wallet:null};
+ const store={login:async()=>({id:9,revision:0}),wardrobe:async()=>current,
+  dress:async(_,revision,wallet)=>{current={revision:revision+1,wallet};return true}};
+ const checked=[];
+ const server=createServer({store,verify:()=>({hash:Buffer.alloc(32),openid:'session-only'}),
+  moderate:async(id,name)=>{checked.push([id,name]);if(name==='超时')throw Error();return name==='蓝莓'}});
+ t.after(()=>server.close());server.listen(0,'127.0.0.1');await once(server,'listening');
+ let token;
+ async function post(path,data){
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/cloud/'+path,{method:'POST',
+   headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(data)});
+  return {status:r.status,...await r.json()}
+ }
+ const auth=await post('wx-login',{code:'ok'});token=auth.token;
+ assert(!JSON.stringify(auth).includes('session-only'));
+ const edit=nickname=>post('wardrobe',{revision:current.revision,wallet:{...empty,nickname}});
+ assert.equal((await edit('蓝莓')).status,200);
+ assert.equal((await edit('拒绝')).status,403);
+ assert.equal((await edit('超时')).status,503);
+ assert.equal(current.wallet.nickname,'蓝莓');assert.equal(current.revision,1);
+ assert.equal((await edit('蓝莓')).status,200);
+ assert.deepEqual(checked,['蓝莓','拒绝','超时'].map(name=>['session-only',name]))
+});
+test('WeChat reviewer caches tokens, refreshes on expiry and rejects inconclusive content',async()=>{
+ let fetched=0,decision='pass';
+ const reviewer=require('./cloud').wechatReviewer(async(url,options)=>{
+  const body=JSON.parse(options.body);
+  if(url.endsWith('/stable_token'))return {ok:true,json:()=>({access_token:'stub'+(++fetched),expires_in:7200})};
+  assert.equal(body.scene,1);assert.equal(body.version,2);assert.equal(body.openid,'mock');assert.equal(body.content,'甲');
+  return {ok:true,json:()=>url.endsWith('stub1')?{errcode:42001}:{errcode:0,result:{suggest:decision}}}
+ },{WX_APP_ID:'test',WX_APP_SECRET:'stub'});
+ assert(await reviewer('mock','甲'));
+ for(decision of ['review','risky'])assert.equal(await reviewer('mock','甲'),false);
+ decision=null;await assert.rejects(reviewer('mock','甲'));assert.equal(fetched,2)
+});
+test('mobile name change publishes only after approval and keeps concurrent purchases',()=>{
+ let w={...empty,nickname:'原名'},notice;
+ const pending=[],names=[];
+ const wx={login:o=>o.success({code:'a'}),request:o=>pending.push(o),getStorageSync:()=>'',setStorageSync:()=>{}};
+ const client=connect(wx,{skin:0},()=>true,'https://test.invalid',undefined,true,
+  {read:()=>w,restore:v=>w=v,published:name=>names.push(name)});
+ const reply=(statusCode,data)=>pending.shift().success({statusCode,data});
+ reply(200,{owner:'id',token:'ok',profile:1,save:{skin:0},revision:1,wardrobe:{wallet:w,revision:1}});
+ client.rename('待审核',s=>notice=s);assert.equal(w.nickname,'原名');
+ reply(403,{error:'nickname-rejected'});assert.match(notice,/未通过/);assert.equal(names.length,0);
+ client.rename('新昵称',s=>notice=s);
+ client.dress(JSON.stringify(w={...w,items:['g1'],glove:1}));
+ reply(200,{wallet:pending[0].data.wallet,revision:2});
+ assert.equal(w.nickname,'新昵称');assert.equal(w.glove,1);assert.deepEqual(names,['新昵称']);
+ assert.equal(pending[0].data.wallet.nickname,'新昵称')
 });

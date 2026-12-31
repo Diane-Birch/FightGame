@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Bootstrap','Status','Publish','Verify')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Bootstrap','Status','Publish','Verify')][string]$Action,[switch]$LocalOnly)
 $ErrorActionPreference='Stop'
 $base='https://game.3feather.cn/ops/game-release'
 $container='FightGame-production-v1'
@@ -15,8 +15,12 @@ function Git-Value {
 }
 function Confirm-Head {
     Git-Value fetch origin main
+    if($LocalOnly){
+        if($Action -eq 'Bootstrap'){throw 'Bootstrap requires synchronized main'}
+        Git-Value merge-base --is-ancestor origin/main $rev
+    }elseif((Git-Value rev-parse origin/main) -ne $rev){throw 'Use a synchronized main'}
     if((Git-Value branch --show-current) -ne 'main' -or (Git-Value rev-parse HEAD) -ne $rev -or
-       (Git-Value rev-parse origin/main) -ne $rev -or (Git-Value status --porcelain --untracked-files=no)){
+       (Git-Value status --porcelain --untracked-files=no)){
         throw 'Use a clean, synchronized main'
     }
 }

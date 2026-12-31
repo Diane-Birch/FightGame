@@ -7,6 +7,36 @@ const clamp=(x,a,b)=>max(a,min(b,x));
 // Keep a bounded history for jitter and high RTT. Stop on a 200 ms loss of traffic.
 const idle=[0,0,false],STALL=24,LIMIT=40,WINDOW=64;
 
+// One outstanding probe per socket: v1 pong packets carry no timestamp.
+// The badge reports raw RTT, prediction uses a bounded moving estimate.
+class Link{
+ constructor(){
+  this.sent=null;this.rtt=null;this.estimate=null;this.frameAt=null;this.unstable=0
+ }
+ probe(now){
+  if(this.sent!==null)return false;
+  this.sent=now;return true
+ }
+ pong(now){
+  if(this.sent===null)return;
+  const ms=max(0,now-this.sent);
+  this.sent=null;this.rtt=ms;
+  if(this.estimate===null)this.estimate=min(ms,250);
+  else this.estimate+=clamp(ms-this.estimate,-80,80)*.35
+ }
+ frame(now){
+  const gap=now-this.frameAt;
+  const stalled=this.frameAt!==null&&gap>=250;
+  if(stalled)this.unstable=now+1000;
+  this.frameAt=now;return stalled
+ }
+ level(now){
+  if(this.frameAt!==null&&now-this.frameAt>=250)return 4;
+  if(this.unstable>now||this.sent!==null&&now-this.sent>=500)return 3;
+  return this.rtt===null?-1:this.rtt<90?0:this.rtt<160?1:2
+ }
+}
+
 function copyBuffer(b,attack){
  if(!b)return null;
  const out={...b};
@@ -245,4 +275,4 @@ class Netplay{
   this.view.fxTime=this.clock*STEP
  }
 }
-module.exports={Netplay};
+module.exports={Netplay,Link};

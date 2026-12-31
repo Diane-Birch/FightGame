@@ -994,6 +994,18 @@ const online=`
  });
  check(max(...rates)-min(...rates)<1e-6,'same lens response at 30, 60 and 120 Hz');
 `;
+const signal=`
+ lobby();receiveArena({type:'round',ticket:'test',seat:1,skins:[0,1],scores:[0,0],round:1,seed:70,duration:60,ordered:true});
+ receiveArena({type:'go'});net.link.rtt=182;net.link.frameAt=null;
+ update(.03);render(.03);
+ check(net.link.level(Date.now())===2,'high latency warning');
+ keys.KeyD=true;sendKeys();keys.KeyD=false;keys.KeyA=true;sendKeys();
+ check(net.wire[0]===1,'instant 2P reversal');
+ keys.KeyA=false;keys.KeyU=true;sendKeys();keys.KeyU=false;sendKeys();
+ check(!net.wire[2]&&!net.wire[0],'instant release')`;
+const recovery=signal+`;
+ receiveArena({type:'hold',ms:10000});update(.02);render(.02);
+ check(net.wait.peer&&!buttons.length,'opponent wait overlay')`;
 const names=`
  lobby();
  const players=['七彩野生蘑菇大王','蓝莓芝士小拳手A'];
@@ -1095,19 +1107,22 @@ const academy=`home();front.handle('training');render(.4);render(0);action('guid
 const foyer=`home();menuInset=170;render(.4);render(0)`;
 const inbox=`home();front.handle('mail');render(.4);render(0)`;
 const news=`home();front.handle('news');render(.4);render(0)`;
+const article=news+`;action('ui:article/0');render(.4);render(0)`;
 const social=`
  const shared=document.createElement('canvas');
  let receive;
  (function(wx){${fs.readFileSync('mini/openDataContext/index.js','utf8')}})({
   getSharedCanvas:()=>shared,onMessage:f=>receive=f,getFriendCloudStorage:o=>o.success({data:[
+   {KVDataList:[{key:'arenaV1',value:JSON.stringify({tag:'xyz2345678912345',name:'云岭小霸王',tier:'青铜',wins:12,losses:16,points:80})}]},
    {nickname:'微信用户',KVDataList:[{key:'arenaV1',value:JSON.stringify({tag:'abc1234567891234',name:'苍山拳手',tier:'白银',wins:8,losses:2,points:140})}]}
   ]})
  });
  wx.getOpenDataContext=()=>({canvas:shared,postMessage:receive});
  friendsBoard.share({name:'拳手AB0123',tier:'青铜',points:20,wins:1,losses:0});
- home();front.handle('board');front.handle('scope/1');render(.4);render(0);
+ home();front.handle('board');render(.4);render(0);
  check(friendsBoard.available(),'friend texture')`;
-for(let [name,s] of Object.entries({growth,profile,names,titles,academy,foyer,daily,inbox,news,social,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker,hall,webhall:hall,tthall:hall})){
+const wins=social+`;action('ui:tab/1');render(.4);render(0)`;
+for(let [name,s] of Object.entries({growth,profile,names,signal,recovery,titles,academy,foyer,daily,inbox,news,article,social,wins,wardrobe,touch,keys,layout,arts,audio,timing,gestures,ttgestures:gestures,arena,victory,feast,online,sculpt,ink:inkQA,strike,picker,webpicker:picker,ttpicker:picker,hall,webhall:hall,tthall:hall})){
  const qa=`window.addEventListener('error',e=>console.log('QA error: '+e.error?.stack));
  function tick(sec){for(let i=0;i<Math.round(120*sec);i++){update(1/120);setCamera(1/120)}}
  function check(ok,msg){if(!ok)throw Error('QA: '+msg)}
@@ -1115,7 +1130,7 @@ for(let [name,s] of Object.entries({growth,profile,names,titles,academy,foyer,da
  check(gl.getError()===gl.NO_ERROR,'WebGL drawing');
  console.log('SMOKE PASS ${name}');`;
  const reset="localStorage.removeItem('pot2-role');localStorage.removeItem('pot2');";
- const input=['ttgestures','ttpicker','tthall'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','strike','picker','hall','profile','names'].includes(name)?shim:'';
+ const input=['ttgestures','ttpicker','tthall'].includes(name)?shim+'const tt=wx;':['touch','gestures','social','wins','strike','picker','hall','profile','names','signal','recovery'].includes(name)?shim:'';
  const fixture=html.replace('const module={exports:{}};',reset+'window.repeatVisit='+(name!=='touch')+';'+input+'const module={exports:{}};')
  .replace('function require(path){','function require(path){if(path==="./social.js")return wxSocial.exports;')
  .replace('function frame(ms){',qa+';function frame(ms){').replace('last=ms;update(dt);render(dt)','last=ms;render(0)');

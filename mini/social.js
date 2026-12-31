@@ -2,7 +2,7 @@
 // The main context only sends the local player's server result. Friends
 // are sorted and drawn inside WeChat's isolated open data context.
 module.exports=function social(wx,gl,program,dirty){
- let context,canvas,mesh,last=-Infinity,posted='',latest,writing=false,broken=false;
+ let context,canvas,mesh,active=-1,last=-Infinity,posted='',latest,writing=false,broken=false;
  function upload(){
   if(writing||!latest||posted===latest||!wx.setUserCloudStorage)return;
   const value=latest;
@@ -16,11 +16,16 @@ module.exports=function social(wx,gl,program,dirty){
   catch{end(false)}
  }
  function share(me){
-  if(!me||!me.wins&&!me.losses){latest=null;return}
-  const {name,tag,tier,points,wins,losses}=me;
-  latest=JSON.stringify({name,tag,tier,points,wins,losses});upload()
+  const previous=latest;
+  if(!me||!me.wins&&!me.losses)latest=null;
+  else{
+   const {name,tag,tier,points,wins,losses}=me;
+   latest=JSON.stringify({name,tag,tier,points,wins,losses});upload()
+  }
+  if(active>=0&&previous!==latest)show(active,false)
  }
- function show(tab){
+ function show(tab,refresh=true){
+  active=tab;
   try{
    if(!context){
     context=wx.getOpenDataContext();
@@ -28,7 +33,7 @@ module.exports=function social(wx,gl,program,dirty){
     canvas.width=1976;canvas.height=800
    }
    broken=false;last=-Infinity;upload();
-   context.postMessage({type:'board',tab,me:latest})
+   context.postMessage({type:'board',tab,me:latest,refresh})
   }catch{broken=true}
  }
  function init(){
@@ -62,5 +67,5 @@ module.exports=function social(wx,gl,program,dirty){
    gl.disableVertexAttribArray(attr)
   }catch{broken=true;dirty()}
  }
- return {show,share,draw,available:()=>!!canvas&&!broken,reset:()=>{mesh=null}}
+ return {show,hide:()=>{active=-1},share,draw,available:()=>!!canvas&&!broken,reset:()=>{mesh=null}}
 };

@@ -66,7 +66,43 @@ async function exchange(code,wechat){
  if(!response.ok)throw Error('login unavailable');
  const data=await response.json();
  if((wechat?data.errcode!==undefined&&data.errcode!==0:data.error!==0)||typeof data.openid!=='string'||!data.openid)return null;
- return createHash('sha256').update((wechat?'wx:':'')+appid+':'+data.openid).digest()
+ const hash=createHash('sha256').update((wechat?'wx:':'')+appid+':'+data.openid).digest();
+ return {hash,openid:wechat?data.openid:undefined}
+}
+// Keep OpenID in the login session only. Never log a URL, token or user text.
+function wechatReviewer(request=fetch,env=process.env){
+ let cached,until=0,pending;
+ async function post(path,body){
+  const r=await request('https://api.weixin.qq.com/'+path,{method:'POST',redirect:'error',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(3500)});
+  if(!r.ok)throw Error('review service unavailable');
+  return r.json()
+ }
+ async function token(){
+  if(cached&&Date.now()<until)return cached;
+  if(!pending)pending=post('cgi-bin/stable_token',{grant_type:'client_credential',appid:env.WX_APP_ID,
+   secret:env.WX_APP_SECRET,force_refresh:false}).then(r=>{
+    if(!r.access_token||!Number.isFinite(r.expires_in))throw Error('review token unavailable');
+    until=Date.now()+Math.max(0,r.expires_in-300)*1000;
+    return cached=r.access_token
+   }).finally(()=>{pending=null});
+  return pending
+ }
+ return async(openid,name)=>{
+  if(!openid||!env.WX_APP_ID||!env.WX_APP_SECRET)throw Error('review unavailable');
+  for(let attempt=0;attempt<2;attempt++){
+   const key=await token();
+   const r=await post('wxa/msg_sec_check?access_token='+encodeURIComponent(key),
+    {version:2,scene:1,openid,content:name,nickname:name});
+   if(!attempt&&[40001,40014,42001].includes(r.errcode)){
+    if(cached===key)cached=null;
+    continue
+   }
+   if(r.errcode===87014)return false;
+   if(r.errcode!==0||!['pass','review','risky'].includes(r.result?.suggest))throw Error('review unavailable');
+   return r.result.suggest==='pass'
+  }
+ }
 }
 function valid(s){
  if(!s||![0,1,2].includes(s.skin)||![0,1,2].includes(s.level))return false;
@@ -146,7 +182,7 @@ async function credit(store,id,skin,won,kind){
  }
  throw Error('Wardrobe conflict')
 }
-function cloudApi(store,verify=exchange,sessions=new Map(),publishName){
+function cloudApi(store,verify=exchange,sessions=new Map(),publishName,moderate=wechatReviewer()){
  let reset=0,count=0;
  return async(req,res)=>{
   const reply=(status,body={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
@@ -163,13 +199,14 @@ function cloudApi(store,verify=exchange,sessions=new Map(),publishName){
     if(typeof data?.code!=='string'||!data.code||data.code.length>512)return reply(400);
     if(now>reset){reset=now+60000;count=0;for(const [k,v] of sessions)if(v.until<=now)sessions.delete(k)}
     if(++count>120||sessions.size>=4096)return reply(429);
-    const hash=await verify(data.code,wechat);
-    if(!hash)return reply(401);
+    const verified=await verify(data.code,wechat);
+    if(!verified)return reply(401);
+    const hash=verified.hash||verified;
     const {id,revision,save}=await store.login(hash);
     const wardrobe=store.wardrobe?await store.wardrobe(id):undefined;
     if(wardrobe?.wallet?.nickname)publishName?.(id,wardrobe.revision,wardrobe.wallet.nickname);
     const token=randomBytes(32).toString('hex');
-    sessions.set(token,{id,until:now+3600000});
+    sessions.set(token,{id,until:now+3600000,wechat,openid:verified.openid});
     return reply(200,{progression:1,profile:1,token,owner:hash.toString('hex'),revision,save,wardrobe})
    }
    if(req.url!=='/cloud/save'&&req.url!=='/cloud/wardrobe')return reply(404);
@@ -191,6 +228,13 @@ function cloudApi(store,verify=exchange,sessions=new Map(),publishName){
     }
     if(journal?.mail&2&&!wallet.items.includes('g1'))wallet.items.push('g1');
     if(!reconcile(wallet,old,Math.floor((now+28800000)/86400000)))return reply(422,current);
+    if(session.wechat&&wallet.nickname&&wallet.nickname!==old?.nickname){
+     if(!session.window||now-session.window>=60000){session.window=now;session.attempts=0}
+     if(++session.attempts>8)return reply(429,{error:'nickname-limit'});
+     try{
+      if(!await moderate(session.openid,wallet.nickname))return reply(403,{error:'nickname-rejected'})
+     }catch{return reply(503,{error:'nickname-unavailable'})}
+    }
     if(!await store.dress(session.id,revision,wallet))return reply(409,await store.wardrobe(session.id));
     if(wallet.nickname)publishName?.(session.id,revision+1,wallet.nickname);
     return reply(200,{revision:revision+1,wallet})
@@ -201,4 +245,4 @@ function cloudApi(store,verify=exchange,sessions=new Map(),publishName){
   }catch{reply(503)}
  }
 }
-module.exports={openStore,cloudApi,credit};
+module.exports={openStore,cloudApi,credit,wechatReviewer};

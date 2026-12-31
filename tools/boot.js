@@ -67,7 +67,7 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   document:{addEventListener:bind,createElement:canvas,querySelector:()=>screen,body:{appendChild(){screens++}}}};
  if(wxMode){
   let n=0;
-  ctx.clearInterval=noop;
+  ctx.clearInterval=ctx.clearTimeout=noop;
   ctx.wx={createCanvas:()=>n++?canvas():screen,createImage:()=>new Image(),
    getStorageSync:storage,setStorageSync:save,getWindowInfo:()=>({windowWidth:1280,windowHeight:720,pixelRatio:1}),
    getFileSystemManager:()=>({readFileSync(name){files.push(name);return Uint8Array.from(fs.readFileSync(root+'/mini/'+name)).buffer}})};
@@ -107,12 +107,12 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
  };
  if(wxMode)(ctx.tt||ctx.wx).createInnerAudioContext=()=>menuMusic;
  else ctx.Audio=function(){return menuMusic};
- let socket,renewals=0;
+ let socket,retry,renewals=0;
  const mobileRank=wxMode&&!bad&&!baseline;
  if(mobileRank){
   const load=ctx.require;
   ctx.require=name=>name==='./cloud.js'?{connect:()=>Object.assign(noop,{renew:()=>renewals++,session:()=>({base:'https://test.invalid',token:'test-session'})})}:load(name);
-  Object.assign(ctx,{setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop});
+  Object.assign(ctx,{setTimeout:(f,ms)=>{if(ms===120)retry=f},clearTimeout:noop,setInterval:noop,clearInterval:noop});
   Object.assign(ctx.tt||ctx.wx,{login:noop,request:noop,connectSocket({url}){
    assert.equal(url,'wss://test.invalid/arena/ranked');
    const messages=[];
@@ -180,12 +180,19 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
    route(1030,270,'开始匹配');press(1008,633,'取消匹配');
    socket.open();
    const rank=socket.messages.find(m=>m.type==='rank');assert.equal(rank.token,'test-session');
-   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',p:5,auto:true,growth:1,wideRing:true,footwork:true});assert.equal(rank.p,4)}
+   if(host==='wx'){assert.deepEqual(socket.messages[0],{type:'rules',resume:1,p:5,auto:true,growth:1,wideRing:true,footwork:true});assert.equal(rank.p,4)}
    else assert.deepEqual(socket.messages[0],{type:'rules',wideRing:true,footwork:true});
    const rules=host==='wx'?{comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:true,windup:1,p:5,wideRing:true,footwork:true}:{};
-   socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,...rules});
+   socket.receive({type:'round',seat:0,skins:[0,1],scores:[0,0],round:1,seed:7,duration:60,ticket:host==='wx'?'recovery-test':undefined,...rules});
    advance();seen('匹配成功');seen('左侧 · 牛肝菌    你是 1P');socket.receive({type:'go'});advance(3);
    if(host==='wx'){
+    const lost=socket;
+    lost.closed({code:1006});advance();assert([...labels].some(v=>v.startsWith('正在重连')));
+    retry();socket.open();
+    assert.deepEqual(socket.messages[0],{type:'resume',token:'test-session',ticket:'recovery-test'});
+    lost.closed({code:1006});
+    socket.receive({type:'resumed',state:{p:[{hp:98},{hp:81}]},scores:[0,0],round:1});
+    advance(2);assert(![...labels].some(v=>v.startsWith('正在重连')));
     const actions=()=>socket.messages.filter(m=>m.a).map(m=>[m.a,m.g]);
     tap(887,628);assert.deepEqual(actions(),[],'removed button still active');
     touch('Start',937,609);touch('Move',937,594);touch('Move',996,545);touch('End',937,611);
@@ -262,17 +269,17 @@ for(const host of process.argv.includes('--wechat')?['wx']:['offline','wx','tt']
   press(1000,631,'开始对战');press(390,644,'请多指教！');press(69,56,'创建房间');back();
   }
   route(93,288,'去训练');press(640,630,'去训练');route(45,346,'排位赛');
-  route(100,652,'胜场榜');back();
+  route(100,652,'胜场榜');seen('微信好友排行');assert(!labels.has('全服')&&!labels.has('好友'));back();
   route(311,66,'最后一击动画');
   if(host==='tt'){tap(311,66,true);advance();seen('最后一击动画')}
   route(40,368,'训练场');
   route(260,652,'赤焰原色');press(830,643,'穿戴皮肤',20);press(1050,435,'已穿戴');
   press(640,57,'苍岚原色');press(1020,643,'穿戴皮肤',20);press(1050,435,'已穿戴');
   press(474,57,'苍山夜雪');seen('已穿戴');back();
-  route(430,653,'角色');press(209,287,'苍山夜雪');press(260,643,'6000 金币',20);seen('购买并穿戴');
+  route(430,653,'角色');press(209,330,'苍山夜雪');press(260,643,'6000 金币',20);seen('购买并穿戴');
   press(1050,435,'购买成功，已穿戴');
-  press(209,374,'原装拳套');seen('全角色通用');press(450,643,'回气 +5%',20);press(1050,435,'购买成功，已穿戴');
-  press(209,461,'训练卷');back();
+  press(209,417,'原装拳套');seen('全角色通用');press(450,643,'回气 +5%',20);press(1050,435,'购买成功，已穿戴');
+  assert(!labels.has('道具')&&!labels.has('训练卷'));back();
   route(260,652,'穿戴中');press(209,330,'全角色通用');seen('星河脉冲');seen('已穿戴');back();
   route(95,66,'游戏设置');seen('修改昵称');seen('当前段位');seen('胜场 / 总场次');seen('0%');
   assert(![...labels].some(v=>/最高连击|每位拳手达到|人机  /.test(v)),'legacy profile stats');

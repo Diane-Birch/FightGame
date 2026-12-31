@@ -75,6 +75,13 @@ module.exports=function hallQA(){
    shot(.26);check(!actors[0].track.land,'return to stance')
   }else shot(door?.53:.28);
   check(!front.crossing()&&page()===next&&front.sheet().a===1,'no tap through '+name);
+  if(name==='news'){
+   enter('newsPage/1');shot(.25);enter('article/4');shot(.3);
+   check(page()==='article','open second page announcement');
+   back();shot(.3);check(page()==='news','return to announcement list');
+   enter('newsPage/0');shot(.3);enter('article/0');shot(.3);
+   tap(C,563);shot(.3);check(page()==='news','detail footer returns to list')
+  }
   if(mode==='settings')tap(C+140,596);
   else if(mode==='lobby')tap(106,57);
   else if(front.picking())back();else tap(69,56);
@@ -89,7 +96,7 @@ module.exports=function hallQA(){
  const funds=front.coins();
  tap(424,645);shot(1.18);
  check(page()==='shop','shop tile');
- tap(nav,287);shot(.26);
+ tap(nav,330);shot(.26);
  for(let i=0;i<8;i++)shot(.0167);
  const stable=layouts,warm=uploads;
  // A cancelled or interrupted drag, vertical scroll and a stray second
@@ -109,13 +116,13 @@ module.exports=function hallQA(){
  check(layouts===stable&&uploads===warm,'no relayout or new static uploads during rail gestures');
  confirm();shot(.06);confirm();shot(.16);
  check(front.loadout(0)===50&&front.coins()===funds-6000,'one explicit skin purchase');
- tap(nav,374);shot(.29);
+ tap(nav,417);shot(.29);
  touch('down',C,296);touch('up',C-185,300);shot(.32);
  check(actors[0].dye.hand===1&&front.loadout(0)===50,'glove preview');
  confirm();shot(.24);
  check(front.coins()===funds-6500&&front.loadout(0)===51&&front.loadout(2)===1,'shared glove');
- tap(nav,460);shot(.24);tap(C+224,640);shot(.32);confirm();shot();
- check(front.coins()===funds-6500&&!actors.length,'props remain preview-only');
+ tap(nav,460);shot(.24);
+ check(front.coins()===funds-6500&&actors[0]?.dye.hand===1,'no props tab');
  back();shot(.68);enter('dress');shot(1.18);
  tap(C+190,640);shot(.33);confirm();shot(.24);
  check(front.loadout(0)===1&&front.coins()===funds-6500,'equip free outfit');
@@ -129,7 +136,7 @@ module.exports=function hallQA(){
  // Keep the fighter that opened the shop, not the currently equipped one.
  tap(W*.337,350);shot(.7);tap(C+224,644);shot(.3);
  tap(C+Math.min(519,W*.338),443);shot(.24);
- tap(nav,287);shot(.27);
+ tap(nav,330);shot(.27);
  check(page()==='shop'&&actors[0].dye.role===1,'try the highlighted fighter');
  back();shot(.26);
  check(page()==='select'&&actors[0].name==='Hero1'&&pref.skin===0,'return to highlighted fighter');

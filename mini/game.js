@@ -3,7 +3,7 @@
 const {Arena,Duel,career,moves,R,BASE_R,marks,MAX_HP,DASH_WINDOW,GUARD_LOCK,shieldStage,dishes,BITE,BUFF,LIFT_MISS,LIFT_RECOVER,LIFT_CD,PARRY_RULES}=require('./duel.js');
 const gear=require('./gear.js'),engraving=require('./ink.js');
 const {Mixer,Bank}=require('./sound.js');
-const {Netplay}=require('./netplay.js');
+const {Netplay,Link}=require('./netplay.js');
 const Perspective=require('./perspective.js'),perspective=new Perspective();
 const {atan2,hypot,sqrt,pow}=Math;
 let W=1280,H=720,C=640;
@@ -3378,19 +3378,19 @@ const hudRight=i=>i!==localSeat();
 function disconnect(){
  if(!net)return;
  const old=net;net=null;
- clearInterval(old.timer);
+ clearInterval(old.timer);clearTimeout(old.retry);clearTimeout(old.deadline);
  if(old.socket)old.socket.close()
 }
 function lobby(message='',page='menu'){
  disconnect();home();
- net={page,message,code:'',seat:0,ping:null};
+ net={page,message,code:'',seat:0};
  change('lobby')
 }
 function sendNet(data){
  if(net&&net.socket&&net.socket.readyState===1)net.socket.send(JSON.stringify(data))
 }
 function sendKeys(a){
- if(!net||net.page!=='fight'||mode!=='play')return;
+ if(!net||net.wait||net.page!=='fight'||mode!=='play')return;
  let [x,z]=net.quit?[0,0]:moveAxis();
  x=Math.round(x*100)/100;z=Math.round(z*100)/100;
  const g=!net.quit&&defending(),t=Date.now(),prev=net.axis;
@@ -3409,7 +3409,9 @@ function sendKeys(a){
  if(!net.play.ordered&&a==='dash'&&controlPose().cd<=.095)net.roll={x,z,until:t+25};
  if(net.roll&&!net.quit&&t<net.roll.until){x=net.roll.x;z=net.roll.z}
  const w=net.wire,unchanged=w&&w[0]===x&&w[1]===z&&w[2]===g;
- if(!a&&w&&t-net.sent<(unchanged?160:!net.quit&&(x||z)?12:0))return;
+ // Never delay stop, guard release or a reversal behind stick throttling.
+ const edge=w&&(w[2]!==g||!(x||z)||x*w[0]+z*w[1]<=0);
+ if(!a&&w&&t>=net.sent&&t-net.sent<(unchanged?150:edge?0:16))return;
  net.sent=t;net.wire=[x,z,g];
  sendNet({type:'input',x,z,g,a})
 }
@@ -3442,28 +3444,26 @@ function arenaSocket(auth){
  task.onError(fail);
  return socket
 }
-const ranks={me:null,lists:null,status:'',humanOnly:false,network:false};
+const ranks={me:null,status:'',humanOnly:false,network:false};
 const friendsBoard=wechat?require('./social.js')(platform,gl,program,()=>{buttons=[];dirty=true}):null;
 let boardSocket=null;
 function publishNickname(name){
  if(!ranks.me)return refreshBoard();
  if(ranks.me.name===name)return;
  ranks.me={...ranks.me,name};
- if(ranks.lists)for(const {position,top} of ranks.lists)if(top[position-1])top[position-1].name=name;
  friendsBoard?.share(ranks.me);buttons=[];dirty=true
 }
 function refreshBoard(){
  const auth=rankAccess();
  if(boardSocket||match)return;
  ranks.status=auth?'正在获取排名…':'暂未连接排位服务器';
- ranks.lists=null;
  if(!auth)return;
  let ws;
  try{ws=boardSocket=arenaSocket(auth)}catch{ranks.status='连接失败，请重试';return}
  function finish(data){
   if(boardSocket!==ws)return;
   boardSocket=null;clearTimeout(timer);
-  if(data){ranks.me=data.me;ranks.lists=data.lists;friendsBoard?.share(data.me)}
+  if(data){ranks.me=data.me;friendsBoard?.share(data.me)}
   ranks.status=data?'':'排行榜暂不可用';
   buttons=[];dirty=true;ws.close()
  }
@@ -3482,7 +3482,17 @@ function connectArena(type,auth){
  }
  const session=net;
  session.page='connecting';session.message='';session.last=Date.now();
- const fail=e=>{
+ session.link=new Link();
+ function abandon(){
+  if(net!==session)return;
+  if(session.ranked&&mode==='home'&&match){queueFailure('排位连接中断');return}
+  if(session.ranked){
+   const lost=session.wait;
+   home();front.handle('rank');
+   if(wechat)platform.showToast?.({title:lost?'重连失败，本场已结束':'排位连接中断',icon:'none'})
+  }else lobby('连接中断，请检查网络后重试')
+ }
+ function fail(e){
   if(net!==session)return;
   if(session.ranked&&mode==='home'&&match){
    if(match.network){
@@ -3490,39 +3500,66 @@ function connectArena(type,auth){
     queueFailure(duplicate?'同一账号已在对局或排队':e?.code===1008?'登录已失效':'排位连接中断',!duplicate,e?.code===1008);
     return
    }
-   disconnect();match.online=false;match.fill=false;dirty=true
+   disconnect();match.online=false;match.fill=false;dirty=true;return
   }
-  else if(session.ranked){home();front.handle('rank')}
-  else lobby('连接中断，请检查网络后重试')
- };
- let socket;
- try{
-  socket=session.socket=arenaSocket(auth)
- }catch{fail();return}
+  if(!session.ticket||session.conceded||done||session.wait?.peer||e?.code===1008)return abandon();
+  if(!session.wait){
+   session.wait={until:Date.now()+10000,peer:false};
+   session.deadline=setTimeout(abandon,10000);
+   session.quit=false;clear();buttons=[];dirty=true
+  }
+  session.retry=setTimeout(()=>open(true),session.attempts++?600:120)
+ }
  function ping(){
   if(net!==session)return;
-  if(Date.now()-session.last>9000){fail();return}
-  session.pingAt=Date.now();sendNet({type:'ping'})
+  const now=Date.now(),idle=now-session.last;
+  if(idle>(session.ticket&&session.page==='fight'&&!session.wait?2800:9000))return session.socket?.onerror?.();
+  if(session.socket?.readyState===1&&session.link.probe(now))sendNet({type:'ping'})
  }
- session.timer=setInterval(ping,2400);
- socket.onclose=socket.onerror=fail;
- socket.onopen=()=>{
+ session.timer=setInterval(ping,1200);
+ open(false);
+ function open(retry){
   if(net!==session)return;
-  // A full join uses all 256 bytes. Old servers ignore the announcement
-  // and would downgrade an unknown join version to the first ruleset.
-  const rules={type:'rules',wideRing:true,footwork:true};
-  if(wechat)Object.assign(rules,{p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1});
-  sendNet(rules);
-  sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
- };
- socket.onmessage=e=>{
-  if(net!==session)return;
+  let socket;
+  try{socket=session.socket=arenaSocket(auth)}catch{fail();return}
+  const current=()=>net===session&&session.socket===socket;
+  socket.onclose=socket.onerror=e=>{
+   if(!current())return;
+   session.socket=null;clearTimeout(session.retry);
+   if(socket.readyState!==3)socket.close();
+   fail(e)
+  };
   session.last=Date.now();
-  receiveArena(JSON.parse(e.data))
+  if(retry){
+   session.link=new Link();
+   session.retry=setTimeout(()=>socket.onerror(),1900)
+  }
+  socket.onmessage=e=>{
+   if(!current())return;
+   session.last=Date.now();
+   receiveArena(JSON.parse(e.data))
+  };
+  socket.onopen=()=>{
+   if(!current())return;
+   if(retry){
+    sendNet({type:'resume',ticket:session.ticket,token:auth.token});ping();return
+   }
+   // A full join uses all 256 bytes. Old servers ignore the announcement
+   // and would downgrade an unknown join version to the first ruleset.
+   const rules={type:'rules',wideRing:true,footwork:true};
+   if(wechat)Object.assign(rules,{resume:type==='rank'?1:undefined,p:PARRY_RULES,auto:type==='rank'&&!match?.human,growth:1});
+   sendNet(rules);
+   sendNet({type,skin:pref.skin,outfit:front.loadout(pref.skin),roster:3,comboRules:true,paced:true,doubleDash:true,comboV2:true,dodgeChoice:true,shieldLift:wechat,windup:wechat?1:undefined,p:wechat?4:undefined,code:type==='join'?session.code:undefined,token:auth?.token,guest:auth?.guest});ping()
+  }
  }
+}
+function endWait(){
+ clearTimeout(net.retry);clearTimeout(net.deadline);
+ net.wait=net.ticket=null;net.attempts=0
 }
 function receiveArena(m){
  if(Array.isArray(m)){
+  if(net.link.frame(Date.now()))net.wire=null;
   net.play.receive(m);
   for(const e of duel.events){
    observe(e,net.seat);
@@ -3541,7 +3578,18 @@ function receiveArena(m){
    if(net.page==='finished')net.rating=m.me;
    break;
   case 'unrated':net.unrated=true;buttons=[];dirty=true;break;
-  case 'pong':net.ping=Date.now()-net.pingAt;break;
+  case 'pong':net.link.pong(Date.now());break;
+  case 'hold':
+   if(!net.ticket||net.wait)break;
+   net.wait={peer:true,until:Date.now()+m.ms};
+   net.quit=false;clear();buttons=[];dirty=true;break;
+  case 'resumed':
+   endWait();
+   scores=m.scores;round=m.round;fx=[];kick=0;cut=null;first=true;
+   duel.restore(m.state);net.page='fight';net.axis=[0,0,false];net.wire=net.roll=null;
+   net.pressed={};net.coolUntil=0;net.link.frameAt=Date.now();net.link.unstable=0;
+   net.play=new Netplay(duel,net.seat,net.play.ordered);
+   change('play');break;
   case 'growth':
    syncSave?.credit?.(m);front.receipt(m.gain);buttons=[];dirty=true;break;
   case 'growthError':net.rewardError=true;buttons=[];dirty=true;break;
@@ -3563,6 +3611,10 @@ function receiveArena(m){
    else lobby('对手已离开，本场对战结束');
    break;
   case 'round':
+   endWait();
+   net.link??=new Link();net.link.frameAt=null;net.link.unstable=0;
+   net.offer=m.ticket;
+   if(m.round>1)net.ticket=m.ticket;
    Object.assign(net,{bot:!!m.bot,rewardError:false,seat:m.seat,outfits:Array.isArray(m.outfits)?m.outfits:null,page:'fight',quit:false,vote:null,wire:null,roll:null,pressed:{},coolUntil:0});
    net.names=Array.isArray(m.names)&&m.names.length===2&&m.names.every(career.validName)?m.names:null;
    net.vs=net.names?net.names[net.seat]+'   VS   '+net.names[1-net.seat]:'';
@@ -3574,9 +3626,10 @@ function receiveArena(m){
    if(!m.biteCancel)duel.biteCancel=false; // old servers still lock the entire bite
    net.play=new Netplay(duel,m.seat,m.ordered===true);net.axis=[0,0,false];
    change('intro');music('start');break;
-  case 'go':change('play');note(330,660,.24);break;
+  case 'go':net.ticket=net.offer;net.link.frameAt=Date.now();change('play');note(330,660,.24);break;
   case 'sync':net.play.sync(m.state);break;
   case 'score':
+   if(m.done)endWait();
    stats=max(stats,own().best);
    if(m.done&&!done&&!m.forfeit)front.finish(own().skin,m.scores[net.seat]===2,progressStats,false);
    net.forfeit=m.forfeit;
@@ -3588,6 +3641,8 @@ function receiveArena(m){
  }
 }
 function arenaAction(id){
+ if(net.wait)return;
+ if(net.ticket&&id==='leave'){net.conceded=true;sendNet({type:'concede'})}
  if(net.ranked&&(id==='leave'||net.page==='finished'&&['exit','pause','again'].includes(id))){
   home();if(id==='again')front.handle('search');return
  }
@@ -3659,7 +3714,7 @@ function arenaMenu(){
  c.restore();
  box(C-163,142,326,38,19,'#381923f2',gold,2);
  text(C,161,wechat?'真人对战   ·   三局两胜':'真人对战   ·   三局两胜   ·   游客',18,gold);
- if(net.ping!==null)text(W-39,54,net.ping+' ms',22,cream,ink,4,'right');
+ if(net.link)signalBadge(W-96-menuInset,54,net.link.level(Date.now()));
  for(const i of [0,1]){
   const x=C+(i?322:-322);
   box(x-110,462,220,45,22,i?'#37202df5':pref.skin?'#006c72':'#aa291a',gold,2);
@@ -3686,7 +3741,22 @@ function arenaMenu(){
   }
  }
 }
+function signalBadge(x,y,level){
+ const color=level<0?cream:level===0?'#81f6cb':level===1?gold:'#ff9076';
+ const label=level>=3?'网络波动':level===2?'高延迟':null;
+ box(x-52,y-14,104,28,13,'#120f1cd9','#ffffff42',1);
+ for(let i=0;i<3;i++)rect(c,x-42+i*7,y+7-(7+4*i),5,7+4*i,i<3-level?color:'#817682');
+ const ms=net.link.rtt;
+ text(x+12,y,level===4?'同步中':ms===null?'联机':ms>999?'999+ ms':ms+' ms',16,color);
+ if(label)text(x,y+28,label,19,color,ink,5)
+}
 function arenaOverlay(){
+ if(net.wait){
+  buttons=[];
+  box(C-218,308,436,92,30,'#101b2df2',gold,2);
+  text(C,354,(net.wait.peer?'等待对手重连':'正在重连')+'  '+max(0,Math.ceil((net.wait.until-Date.now())/1000))+' 秒',29,cream);
+  return
+ }
  if(net.quit){
   buttons=[];panel('离开对战？',580,308);
   text(C,349,net.ranked?'排位开战后离开将判负':'联机对局不会暂停，离开将结束本场比赛',21,cream);
@@ -3711,9 +3781,10 @@ function arenaOverlay(){
   text(px,py,'我',18,cream,ink,5);
   c.save();c.translate(px,py);c.rotate(-side*1.38);
   poly(c,[[-9,14],[9,14],[0,24]],gold);c.restore();
-  cachedArt('metrics',C+':'+quality.fps+':'+net.ping,()=>{
+  const level=net.link.level(Date.now());
+  cachedArt('metrics',C+':'+quality.fps+':'+net.link.rtt+':'+level,()=>{
    if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
-   text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4)
+   signalBadge(C-109,107,level)
   });
   return
  }
@@ -3779,7 +3850,7 @@ function joinRank(auth){
   match.label='正在连接排位服';match.online=!match.network;
   if(match.network)match.wait=match.ms+10000;
   buttons=[];dirty=true;
-  net={ranked:true,seat:0,code:'',ping:null};
+  net={ranked:true,seat:0,code:''};
   connectArena('rank',auth)
 }
 function tickQueue(ms){
@@ -3901,6 +3972,13 @@ function editNickname(){
  if(editingName)return;
  function submit(value){
   if(mode!=='home'||front.current()!=='profile')return;
+  if(wechat&&syncSave?.rename){
+   const name=typeof value==='string'?value.trim():'';
+   const toast=title=>platform.showToast?.({title,icon:'none'});
+   if(!career.validName(name))return toast('请输入1至8个汉字、字母或数字');
+   if(!syncSave.session())return toast('正在登录，请稍后重试');
+   toast('正在审核昵称');syncSave.rename(name,toast);return
+  }
   const error=front.rename(value);
   buttons=[];dirty=true;
   if(miniMode)platform.showToast?.({title:error||'昵称已修改',icon:'none'});
@@ -5587,7 +5665,7 @@ function pointer(id,x,y,kind){
    lobbyMusic();return
   }
   if(b){fingers[id]=b.id;note(522,670,.095);action(b.id);return}
-  if(mode!=='play'&&mode!=='intro'||duel.winner!==null||net&&net.quit)return;
+  if(mode!=='play'&&mode!=='intro'||duel.winner!==null||net&&(net.quit||net.wait))return;
   const items=currentPad(),base=items[0],i=closestPad(items,X,Y);
   if(i>0){
    if(mode==='intro')return;
@@ -5608,7 +5686,10 @@ function pointer(id,x,y,kind){
    stick={id,x:sx,y:sy,homeX:sx,homeY:sy,offsetX:i===0?0:X-sx,offsetY:i===0?0:Y-sy,dx:0,dz:0,scale:base.r/91};
   }
  }
- if(stick&&stick.id===id)steerPad(stick,X,Y)
+ if(stick&&stick.id===id){
+  steerPad(stick,X,Y);
+  if(wechat&&net&&kind===0)sendKeys()
+ }
 }
 function loseGraphics(e){
  if(e&&e.preventDefault)e.preventDefault();
@@ -5773,11 +5854,12 @@ function update(dt){
   }
  }
  if(net){
+  if(net.wait)return;
   if(mode==='lobby')duel.fxTime+=dt;
   else if(mode==='play'){
    if(net.page==='fight'){
     if(!net.quit)sendKeys();
-    net.play.advance(dt,net.axis,net.ping,event);
+    net.play.advance(dt,net.axis,net.link.estimate,event);
     for(const id in swipes)if(swipes[id].pending)resolveGuardSwipe(id)
    }else if(duel.winner!==null){
     duel.advance(dt);for(const e of duel.events)event(e);duel.events.length=0;

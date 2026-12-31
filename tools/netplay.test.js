@@ -553,3 +553,18 @@ test('random two-sided inputs, snapshots and collision corrections stay determin
   }
  }
 });
+
+test('one RTT probe, bounded prediction, frame gaps and stable recovery',()=>{
+ const link=new (require('../mini/netplay').Link)();
+ assert.equal(link.level(0),-1);
+ assert(link.probe(1));assert(!link.probe(21));link.pong(41);
+ assert.equal(link.rtt,40);assert.equal(link.level(41),0);
+ link.probe(100);link.pong(220);assert.equal(link.level(220),1);
+ link.probe(300);assert.equal(link.level(850),3);link.pong(1080);
+ assert.equal(link.level(1080),2);assert(link.estimate<100);
+ link.probe(1100);link.pong(1140);
+ assert(!link.frame(1200));assert.equal(link.level(1451),4);
+ assert(link.frame(1460));assert.equal(link.level(1461),3);
+ for(let t=1470;t<=2500;t+=20)assert(!link.frame(t));
+ assert.equal(link.level(2500),0)
+});

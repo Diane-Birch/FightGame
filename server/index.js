@@ -3,7 +3,7 @@ const http = require('node:http');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {gzipSync} = require('node:zlib');
-const {randomInt} = require('node:crypto');
+const {randomInt,randomBytes} = require('node:crypto');
 const {WebSocketServer} = require('ws');
 const {Arena,ArenaInput,PARRY_RULES} = require('../mini/duel');
 
@@ -36,15 +36,15 @@ function sparring(game,p){
   return action?[x,z,!!f.braced,action]:[...p.axis,!!f.braced]
 }
 
-function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verify,deploy}={}) {
+function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verify,moderate,deploy,grace=10000}={}) {
   const sessions=new Map(),ranked=new Set();
   const {league,identity}=require('./league'),ladder=league(store);
-  const api=store&&require('./cloud').cloudApi(store,verify,sessions,ladder.publishName);
+  const api=store&&require('./cloud').cloudApi(store,verify,sessions,ladder.publishName,moderate);
   const page = readFileSync(join(__dirname, '../Play.html'));
   const gzip = gzipSync(page);
   const server = http.createServer((req,res)=>{
     if(!/^[a-z0-9.:[\]-]+$/i.test(req.headers.host||''))return res.writeHead(400).end();
-    if(deploy&&req.url==='/ops/game-release')return deploy.handle(req,res,guests.size>0);
+    if(deploy&&req.url==='/ops/game-release')return deploy.handle(req,res,guests.size>0||matches.size>0);
     if(api&&req.url.startsWith('/cloud/'))return api(req,res);
     if(req.method!=='GET' && req.method!=='HEAD') return res.writeHead(405).end();
     if(req.url==='/health') return res.writeHead(200,{'Content-Type':'text/plain'}).end('hotpot-v1');
@@ -95,7 +95,8 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
       if(p.roster===2)for(const list of lists)for(const row of list.top)if(row.skin>=2)row.skin=0;
       return send(p,{type:'board',me,lists})
     }
-    if([...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008,'already-playing');
+    if([...matches].some(m=>m.wait&&m.wait.player.id===id)||
+       [...guests].some(q=>q.id===id&&(ranked.has(q)||q.match&&q.match.phase!=='done')))return p.ws.close(1008,'already-playing');
     p.id=id;
     send(p,{type:'rating',me});
     for(const first of ranked){
@@ -110,6 +111,34 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     }
     send(p,{type:'waiting'})
   }
+  // Only a negotiated ranked match can pause. The ticket is private to
+  // this seat, valid once and useless without a session for the same player.
+  function hold(p,now){
+    const m=p.match;
+    if(!m||!p.ticket||m.used||m.phase==='done'||m.phase==='intro'&&m.round===1)return false;
+    m.used=true;m.wait={player:p,until:now+grace};
+    for(const q of m.players){
+      q.controls=new ArenaInput();
+      if(q!==p)send(q,{type:'hold',ms:grace})
+    }
+    return true
+  }
+  function resume(p,msg,now){
+    const id=identity(msg,sessions,true);
+    if(!p.mobile||!id||p.requested||p.match||p.code||typeof msg.ticket!=='string')return p.ws.close(1008,'resume-denied');
+    const m=[...matches].find(m=>m.players.some(q=>q.id===id&&q.ticket===msg.ticket));
+    const prior=m?.players.find(q=>q.id===id);
+    // A new connection can reach us before the old half-open TCP socket closes.
+    if(!prior||(!m.wait&&!hold(prior,now))||m.wait.player!==prior||now>=m.wait.until)return p.ws.close(1008,'resume-denied');
+    const seat=m.players.indexOf(prior);
+    Object.assign(p,{...prior,ws:p.ws,created:p.created,last:now,since:now,count:1});
+    m.players[seat]=p;prior.match=null;m.wait=null;
+    if(prior.ws.readyState===1)prior.ws.terminate();
+    for(const q of m.players)q.ticket=null;
+    if(m.phase!=='play')return round(m);
+    m.next=now+1000/60;
+    both(m,{type:'resumed',state:m.game,scores:m.scores,round:m.round})
+  }
   function release(p) {
     ranked.delete(p);
     queue.delete(p);
@@ -117,7 +146,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     p.code=null;
     const m=p.match;
     if(!m)return;
-    matches.delete(m);
+    matches.delete(m);m.wait=null;
     if(p.id&&m.phase!=='done'&&(m.phase!=='intro'||m.round>1)){
       const winner=1-m.players.indexOf(p);
       m.scores[winner]=2;
@@ -143,16 +172,23 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     m.game.duration=duration;
     m.players.forEach((p,seat)=>{
       p.brain=null;p.hold=0;p.controls=new ArenaInput();p.ready=false;
-      send(p,{type:'round',bot:!!m.players[1].bot,seat,skins,names,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing,footwork:m.game.footwork})
+      send(p,{type:'round',ticket:p.ticket,bot:!!m.players[1].bot,seat,skins,names,outfits:m.players.map(player=>player.outfit),seed,round:m.round,scores:m.scores,duration,ordered:true,biteCancel:true,comboRules:m.game.comboRules,paced:m.game.paced,doubleDash:m.game.doubleDash,comboV2:m.game.comboV2,dodgeChoice:m.game.dodgeChoice,shieldLift:m.game.shieldLift,windup:m.game.longThird?1:0,p:m.game.parryRules,wideRing:m.game.wideRing,footwork:m.game.footwork})
     });
   }
   function pair(a,b) {
     release(a);release(b);
     const m={players:[a,b],scores:[0,0],round:1};
     matches.add(m);a.match=b.match=m;
+    if(a.id&&a.mobile&&a.recovery&&(b.bot||b.recovery)){
+      for(const p of m.players)if(!p.bot)p.ticket=randomBytes(16).toString('hex')
+    }
     round(m);
   }
   function tick(m,now) {
+    if(m.wait){
+      if(now>=m.wait.until)release(m.wait.player);
+      return
+    }
     if(m.phase==='done'||now<m.next)return;
     if(m.phase==='break')return round(m);
     if(m.phase==='intro') {
@@ -188,12 +224,13 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
   function handle(p,msg,now) {
     if(!msg || typeof msg!=='object')return;
     if(msg.type==='ping')return send(p,{type:'pong'});
+    if(msg.type==='resume')return resume(p,msg,now);
     if(msg.type==='waitHuman'&&ranked.has(p)&&p.due){
       p.due=0;return send(p,{type:'waiting',human:true})
     }
     if(msg.type==='rules'){
       if(!p.match&&!p.requested&&!p.code&&!queue.has(p)){
-        p.auto=msg.auto===true;p.progression=msg.growth===1;
+        p.recovery=msg.resume===1;p.auto=msg.auto===true;p.progression=msg.growth===1;
         p.wideRing=msg.wideRing===true;p.footwork=msg.footwork===true
       }
       if(!p.match&&Number.isInteger(msg.p)&&msg.p>=5&&msg.p<=PARRY_RULES)p.offeredRules=msg.p;
@@ -201,6 +238,8 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
     }
     const m=p.match;
     if(m) {
+      if(p.id&&msg.type==='concede'){release(p);return p.ws.close()}
+      if(m.wait)return;
       if(!p.id&&msg.type==='again'&&m.phase==='done'){
         p.ready=true;
         if(m.players.every(q=>q.ready)){
@@ -264,7 +303,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
       const p={ws,mobile,created:performance.now(),last:performance.now(),since:performance.now(),count:0};
       guests.add(p);
       ws.on('error',()=>ws.terminate());
-      ws.on('close',()=>{guests.delete(p);release(p)});
+      ws.on('close',()=>{guests.delete(p);if(!hold(p,performance.now()))release(p)});
       ws.on('message',(data,binary)=>{
         const now=performance.now();
         if(now-p.since>=1000){p.since=now;p.count=0}
@@ -287,7 +326,7 @@ function createServer({fillMs,intro=2000, interval=2800, duration=60,store,verif
   },8);
   const watchdog=setInterval(()=>{
     const now=performance.now();
-    for(const p of guests)if(now-p.last>12000||(!p.match&&now-p.created>600000)||(p.match?.phase==='done'&&now-p.match.next>120000)) p.ws.terminate();
+    for(const p of guests)if(now-p.last>(p.ticket&&p.match?.phase==='play'&&!p.match.used?3500:12000)||(!p.match&&now-p.created>600000)||(p.match?.phase==='done'&&now-p.match.next>120000)) p.ws.terminate();
   },1000);
   const reset=setInterval(()=>limits.clear(),60000);
   server.on('close',()=>[clock,watchdog,reset].forEach(clearInterval));

@@ -326,7 +326,7 @@ test('mobile names follow authenticated accounts across boards, ranked matches, 
     ratings:async()=>[1,2,3].map(id=>({id:key(id),points:30-id,wins:id,losses:0,skin:0})),
     nicknames:async()=>[{player_id:3,revision:1,nickname:'离线玩家'},{player_id:1,revision:1,nickname:'旧快照'}]
   };
-  const connect=await fixture(t,{store,verify:async s=>Buffer.from([Number(s)]),intro:5000});
+  const connect=await fixture(t,{store,verify:async s=>Buffer.from([Number(s)]),moderate:async()=>true,intro:5000});
   const a=await connect(true),b=await connect(true);
   async function post(path,body,token){
     const res=await fetch('http://'+a.host+'/cloud/'+path,{method:'POST',
@@ -475,4 +475,90 @@ test('two fresh WeChat accounts using the live rank packet share a human-only ro
   assert.equal(x.bot,false);assert.equal(y.bot,false);
   assert.equal(x.seed,y.seed);assert.notEqual(x.seat,y.seat);
   assert(x.wideRing&&y.wideRing)
+});
+
+async function protectedRank(t,grace){
+  const saved=[];
+  const store={login:async hash=>({id:hash[0],revision:0}),ratings:async()=>[],saveRatings:async rows=>saved.push(rows)};
+  const connect=await fixture(t,{store,verify:async code=>Buffer.from(code),grace});
+  const a=await connect(true),b=await connect(true);
+  async function login(code){
+    const r=await fetch('http://'+a.host+'/cloud/wx-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    return (await r.json()).token
+  }
+  const token=await login('one'),other=await login('two');
+  for(const peer of [a,b])peer.send('rules',{resume:1});
+  a.send('rank',{token});await a.read('waiting');b.send('rank',{token:other});
+  const {ticket}=await a.read('round');
+  assert(ticket&&ticket!==(await b.read('round')).ticket);
+  await a.read('rating');await b.read('rating');await a.read('go');await b.read('go');
+  return {connect,a,b,token,other,ticket,saved}
+}
+
+test('ranked resume freezes the clock, authenticates the seat and grants only one recovery per match',async t=>{
+  const {connect,a,b,token,other,ticket,saved}=await protectedRank(t);
+  a.send('input',{x:1,z:0,g:true});await a.read('frame');
+  a.ws.terminate();
+  assert.equal((await b.read('hold')).ms,10000);
+  b.send('input',{x:1,z:0,g:true,a:'heavy'});
+  for(const data of [{token:other,ticket},{token,ticket:'invalid'}]){
+    const wrong=await connect(true);wrong.send('resume',data);
+    assert.equal((await once(wrong.ws,'close'))[0],1008)
+  }
+  const blocked=await connect(true);blocked.send('rank',{token});
+  assert.equal(String((await once(blocked.ws,'close'))[1]),'already-playing');
+  await new Promise(resolve=>setTimeout(resolve,230));
+  const re=await connect(true);
+  re.send('resume',{token,ticket});
+  const restored=await re.read('resumed');
+  assert.deepEqual(restored,await b.read('resumed'));
+  assert(restored.state.time<.2);
+  assert.deepEqual(await re.read('frame'),[[0,0,false],[0,0,false]]);
+  re.send('input',{x:0,z:1,g:false,a:'jab'});
+  let pressed=false;
+  for(let i=0;i<10&&!pressed;i++)pressed=(await re.read('frame'))[0][3]==='jab';
+  assert(pressed);
+  b.ws.terminate();
+  assert.equal((await re.read('score')).forfeit,true);
+  assert.equal((await re.read('rating')).me.points,20);
+  assert.equal(saved.length,1)
+});
+test('ranked grace timeout settles exactly once and rejects a late reconnect',async t=>{
+  const {connect,a,b,token,ticket,saved}=await protectedRank(t,120);
+  a.ws.terminate();await b.read('hold');
+  assert.equal((await b.read('score')).forfeit,true);
+  assert.equal((await b.read('rating')).me.points,20);
+  const late=await connect(true);late.send('resume',{token,ticket});
+  assert.equal((await once(late.ws,'close'))[0],1008);assert.equal(saved.length,1)
+});
+test('a live but stuck connection can be replaced; an explicit concession never pauses',async t=>{
+  const {connect,a,b,token,ticket}=await protectedRank(t);
+  const closed=once(a.ws,'close');
+  const re=await connect(true);re.send('resume',{token,ticket});
+  await closed;await b.read('hold');await re.read('resumed');await b.read('resumed');
+  assert.equal(a.ws.readyState,WebSocket.CLOSED);
+  const next=await protectedRank(t);
+  next.a.send('concede');
+  assert.equal((await next.b.read('score')).forfeit,true)
+});
+
+test('bot rank can resume but a mixed client pair stays on the old protocol',async t=>{
+ const store={login:async hash=>({id:hash[0],revision:0}),ratings:async()=>[],saveRatings:async()=>{}};
+ const connect=await fixture(t,{store,verify:async code=>Buffer.from(code),fillMs:30});
+ async function login(peer,code){
+  const r=await fetch('http://'+peer.host+'/cloud/wx-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+  return (await r.json()).token
+ }
+ const a=await connect(true),token=await login(a,'a');
+ a.send('rules',{resume:1,auto:true});a.send('rank',{token});
+ const {ticket,bot}=await a.read('round');assert(ticket&&bot);await a.read('go');
+ a.ws.terminate();
+ const re=await connect(true);re.send('resume',{token,ticket});
+ assert.equal((await re.read('resumed')).round,1);
+ re.send('concede');await re.read('score');
+ const b=await connect(true),c=await connect(true);
+ b.send('rules',{resume:1});b.send('rank',{token:await login(b,'b')});await b.read('waiting');
+ c.send('rank',{token:await login(c,'c')});
+ assert.equal((await b.read('round')).ticket,undefined);await b.read('go');
+ b.ws.terminate();assert.equal((await c.read('score')).forfeit,true)
 });

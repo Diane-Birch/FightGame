@@ -1575,8 +1575,14 @@ test('friend board ignores stale responses and switches score and win order',()=
  const data=[row('A',20,4),row('B',30,3),{KVDataList:[]}];
  show({type:'board',tab:1});show({type:'board',tab:0});pending[1].success({data});pending[0].fail();
  assert(labels.indexOf('B')>=0&&labels.indexOf('B')<labels.indexOf('A'));
- show({type:'board',tab:1});pending[2].success({data});
- assert(labels.indexOf('A')<labels.indexOf('B'));
+ assert(labels.includes('30 分')&&labels.includes('青铜')&&!labels.some(s=>/ 胜/.test(s)));
+ show({type:'board',tab:1,refresh:false});
+ assert.equal(pending.length,2);
+ assert(labels.indexOf('A')>=0&&labels.indexOf('A')<labels.indexOf('B'));
+ assert(labels.includes('4 胜')&&!labels.includes('青铜')&&!labels.some(s=>/ 分$/.test(s)));
+ show({type:'board',tab:1});show({type:'board',tab:0,refresh:false});
+ pending[2].success({data});
+ assert(labels.includes('30 分')&&labels.indexOf('B')<labels.indexOf('A'));
  const named=(tag,name)=>({nickname:'微信名',KVDataList:[{key:'arenaV1',value:JSON.stringify({tag,name,points:30,wins:3,tier:'青铜',losses:1})}]});
  show({type:'board',tab:0,me:named('aaa','小蓝莓').KVDataList[0].value});
  pending[3].success({data:[named('aaa','改名前'),named('bbb','小蓝莓'),named('ccc','星星')]});
