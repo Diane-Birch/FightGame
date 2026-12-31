@@ -6080,10 +6080,17 @@ const rect=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
 function circle(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,T);c.fill()}
 function poly(c,p,col){c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle=col;c.fill()}
 
-const stageCamera={},camera={unit:1,counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0};
+const stageCamera={},camera={unit:1,figure:1,counter:0,inspect:0,x:0,z:0,y:1.07,s:.46,c:.888,zoom:110,dist:18,sx:0,sy:0};
 function project(x,y,z){
  const v=camera,dx=x-v.x,dz=z-v.z,h=y-v.y,k=v.zoom/(1-(h*v.s+dz*v.c)/v.dist);
  return [C+dx*k+v.sx,360+(dz*v.s-h*v.c)*k+v.sy,k]
+}
+// Offsets on the fighter grow from the soles. World coordinates and the
+// projection of the stage, dropped food and hit locations never change.
+function bodyPoint(f,height){
+ const p=project(f.x,f.y+height*camera.figure,f.z);
+ p[2]*=camera.figure;
+ return p
 }
 // Win poses use the last second already reserved for the outcome, never a
 // separate cutaway or a second match clock. A draw has no winning fighter.
@@ -6110,7 +6117,7 @@ function inRing(){
 // Both rims must fit between the gauges and the bottom of a 16:9 phone.
 const wideShot={z:1.84,y:1.96,s:.405,zoom:53},classicShot={z:.5,y:1.38,s:.36,zoom:84};
 function setCamera(dt){
- if(cut){camera.unit=1;directCut();return}
+ if(cut){camera.unit=camera.figure=1;directCut();return}
  const [a,b]=duel.p;
  const v=camera,home=mode==='home'||mode==='settings'||mode==='lobby',end=duel.winner!==null;
  const field=inRing(),unit=duel.wideRing&&field?.5:1;
@@ -6122,6 +6129,9 @@ function setCamera(dt){
  v.counter=drive;
  const close=duel.tasting&&duel.closeTaste&&!end;
  v.inspect=mix(v.inspect,close?1:0,factor);
+ // The wide stage keeps its fixed framing. Ease back to the authored rig
+ // size for the food inspection and victory close-ups, not on contact.
+ v.figure=unit===1?1:mix(1.18,1,max(v.inspect,end?smooth(WIN_START,.94,duel.after):0));
  // Never use a player's location, separation or jump height to move the
  // live camera. Ease back only after leaving a food inspection.
  if(field&&!end&&!close){
@@ -6300,9 +6310,9 @@ function liftPose(f){
  const span=duel.liftWindow,age=span+LIFT_MISS-f.liftLock;
  const t=f.liftWin?1:smooth(0,.09,age);
  const size=f.liftWin?smooth(0,LIFT_RECOVER,f.liftLock):1-smooth(span,span+.20,age);
- const reach=.73+.21*t,side=sin(f.dir)<0?1:-1;
- return {t,size,side,x:f.x+sin(f.dir)*reach+side*.33*cos(f.dir),
-  y:f.y+.80+.72*t,z:f.z+cos(f.dir)*reach-side*.33*sin(f.dir)}
+ const reach=.73+.21*t,side=sin(f.dir)<0?1:-1,s=camera.figure;
+ return {t,size,side,x:f.x+s*(sin(f.dir)*reach+side*.33*cos(f.dir)),
+  y:f.y+s*(.80+.72*t),z:f.z+s*(cos(f.dir)*reach-side*.33*sin(f.dir))}
 }
 // The Blender guard rig and its pre-fractured enamel panels share one buffer.
 const guardBytes=assetBytes('Guard.bin'),guardPoses=new Float32Array(guardBytes,4,2*4*96);
@@ -6345,8 +6355,8 @@ function guardRenderer(){
  function mount(f,size,recoil=0,close=0){
   const dx=sin(f.dir),dz=cos(f.dir),reach=1.015-.075*recoil-.32*close;
   const tilt=f.dir-.22*dx;
-  size*=1-.18*close;
-  return mat(f.x+dx*reach,f.y+1.24,f.z+dz*reach,tilt,
+  size*=(1-.18*close)*camera.figure;
+  return mat(f.x+dx*reach,f.y+1.24*camera.figure,f.z+dz*reach,tilt,
    -.065*dx*recoil,-.23-.105*recoil,size,size,size)
  }
  return ()=>{
@@ -6370,7 +6380,7 @@ function guardRenderer(){
    const {t,size,x,y,z,side}=liftPose(f);
    if(size<.03)continue;
    bind();
-   const r=size*(.76+.23*t);
+   const r=size*(.76+.23*t)*camera.figure;
    paint(mat(x,y,z,f.dir+.77*side,-.22*side*(1-t),.18-.63*t,r,r,r),0,0,-1,f.liftWin?.48:.19*t)
   }else if(f.guard){
    bind();
@@ -6409,7 +6419,7 @@ function arenaKO(f){
  }
  return {air,t,x,y,z,dir:angle+PI}
 }
-function drawArenaKO(f,ko,draw,alpha){
+function drawArenaKO(f,ko,draw,alpha,scale){
  const pose={}, {air,t,x,y,z,dir}=ko;
  let body;
  if(f.skin===2){
@@ -6422,7 +6432,7 @@ function drawArenaKO(f,ko,draw,alpha){
  }else body=sampleRig(knockoutClips,2*f.skin+Number(air),pose,t);
  const facing=f.dir,delta=dir-facing;
  const turn=facing+atan2(sin(delta),cos(delta))*smooth(0,.29,t);
- const root=mul(mat(x,y,z,turn,0,0,.97,.97,.97),body);
+ const root=mul(mat(x,y,z,turn,0,0,scale,scale,scale),body);
  expression(pose,f.hp,f.sore);
  pose.Eyes=mat(0,0,0,0,0,0,1,.13,1);
  gl.uniform1f(loc.flash,max(0,f.flash-duel.after)*4.8);
@@ -6563,12 +6573,13 @@ function punishPose(f,pose,root,scale){
 function renderFighter(f,draw,alpha=1,ko=null){
  applyOutfit(f.i,f.skin);
  draw.opacity=alpha;
- if(ko)return drawArenaKO(f,ko,draw,alpha);
+ const home=mode==='home'||mode==='settings'||mode==='lobby',scale=home?1.03:.97*camera.figure;
+ if(ko)return drawArenaKO(f,ko,draw,alpha,scale);
  if(duel.winner===f.i&&f.atk){
   const a=f.atk,age=a.age+duel.after;
   f={...f,atk:age<a.m[0]+a.m[1]?{...a,age}:null}
  }
- const id=f.i,sg=hudRight(id)?-1:1,home=mode==='home'||mode==='settings'||mode==='lobby';
+ const id=f.i,sg=hudRight(id)?-1:1;
  const losing=duel.winner===1-id,won=duel.winner===id;
  const fall=losing?sat(duel.after*1.82):0,out=losing&&duel.reason==='落锅';
  const t=duel.fxTime*5+id*2.1,walk=f.walk;
@@ -6608,7 +6619,7 @@ function renderFighter(f,draw,alpha=1,ko=null){
  // Local foot travel lets a fighter backpedal and sidestep without
  // rotating away from the opponent or changing world-space controls.
  const gait=!a&&!f.dash&&!hurt&&(f.mx||f.mz)?atan2(f.mx,f.mz)-dir:0;
- const forward=cos(gait),sideStep=sin(gait),stride=.626*sqrt(f.speed)*smooth(0,.16,f.speed);
+ const forward=cos(gait),sideStep=sin(gait),stride=.626*sqrt(f.speed)*smooth(0,.16,f.speed)/camera.figure;
  // Travel is measured under the grounded boot. Only the recovering foot
  // lifts; raising the entire root makes both soles visibly skate.
  function foot(p){
@@ -6662,7 +6673,6 @@ function renderFighter(f,draw,alpha=1,ko=null){
    pose[hand>0?'ArmR':'ArmL']=mat(0,0,0,-hand*.2,0,.34+.41*punch)
   }
  }
- const scale=home?1.03:.97;
  expression(pose,f.hp,f.sore,hurt);
  gl.uniform1f(loc.flash,f.flash*4.8);
  gl.uniform2f(loc.alphaPair,alpha,gale?.12:superMove?.85:f.buff[6]?.12:f===own()&&f.chi>=100?.22+.11*sin(2*t):0);
@@ -6731,6 +6741,12 @@ function renderFighter(f,draw,alpha=1,ko=null){
    pose['Arm'+side]=mat(0,-.11*load,-.38*load,hand*.5*load,0,-.44*load);
    pose['Foot'+side]=mat(0,.22*load,.39*punch,0,0,-.49*load)
   }
+ }
+ // Keep the added mass over the back foot at rest. The bias follows the
+ // pose, never the opponent's position. Release it into the authored punch.
+ if(camera.figure>1&&!f.dash){
+  const tuck=(camera.figure-1)*(1-punch);
+  pose.Torso[14]-=.6*tuck;pose.Cap[14]-=.35*tuck
  }
  if(a&&!superMove&&!boot&&!leaf&&k!=='execute'&&punch>.005){
   const suffix=hand>0?'L':'R',arm='Arm'+suffix,glove='Glove'+suffix;
@@ -7613,10 +7629,10 @@ function feastRenderer(){
    const power=fade(6),s=(smaller?.88:1.04)*(.99+.145*sin(PI*sat(age(6)*2.4)));
    const cap=rig.Cap.world;
    // Hover clear of the cap even when the dodge clip turns it upside down.
-   const tip=smaller?1.43:.77,up=sat(cap[5]),tilt=tip*up*.68;
-   const flip=low?0:1-smooth(.16,.91,cap[5]);
+   const scale=camera.figure,tip=smaller?1.43:.77,up=sat(cap[5]/scale),tilt=tip*up*.68;
+   const flip=low?0:1-smooth(.16,.91,up);
    const X=mix(cap[12]+cap[4]*tilt,x,flip),Z=mix(cap[14]+cap[6]*tilt,z,flip);
-   const Y=mix(cap[13]+max(smaller?.84:1.05,tip*up+.092),y+(smaller?3.18:2.73),flip)+.054*nudge;
+   const Y=mix(cap[13]+scale*max(smaller?.84:1.05,tip*up+.092),y+scale*(smaller?3.18:2.73),flip)+.054*nudge;
    const m=mat(X,Y,Z,.17*sin(phase*3),.06*sin(phase*4),.197,s,s,s);
    draw(13,m,.26);draw(smaller?25:24,m,.45);
    spark(X,Y+.18,Z-.21,.96,.73,sun,.51*power);
@@ -7934,7 +7950,7 @@ function ringRenderer(){
   if(duel.winner!==null||cut||!['play','intro','showcase','pause'].includes(mode))return;
   const t=duel.time;
   // Tuck the local rim under its owner in close quarters.
-  const size=clamp((hypot(a.x-b.x,a.z-b.z)-.024)/2.054,.77,1);
+  const size=clamp((hypot(a.x-b.x,a.z-b.z)-.024)/2.054,.77,1)*(v.figure||1);
   gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniform4f(cam,v.x,v.z,v.y,v.zoom);gl.uniform4f(view,v.s,v.c,v.dist,C);
@@ -8111,7 +8127,7 @@ function world(){
  const ka=arenaKO(a),kb=arenaKO(b),pa=ka||a,pb=kb||b;
  gl.uniform4f(loc.feet,pa.x*u,pa.z*u,pb.x*u,pb.z*u);
  gl.uniform2f(loc.heat,flownOut(a)||ka&&ka.air?-1:0,flownOut(b)||kb&&kb.air?-1:0);
- gl.uniform2f(loc.alphaPair,1,.30*v.counter);gl.uniform1f(loc.flash,0);gl.uniform1f(loc.stage,1/u);
+ gl.uniform2f(loc.alphaPair,1,.30*v.counter);gl.uniform1f(loc.flash,0);gl.uniform1f(loc.stage,1/(u*v.figure));
  pot(stageModel);gl.uniform1f(loc.stage,0);
  drawBoil(v,stageModel);
  if(u!==1){
@@ -9235,11 +9251,14 @@ function arenaOverlay(){
   return
  }
  if(net.page==='fight'){
-  const f=own(),[x,y]=project(f.x,f.y+(f.skin===1?3.49:3.07),f.z);
-  const top=clamp(y,abs(x-C)<75?153:132,585);
-  // The marker follows a projected world point, not a stationary sub-list.
-  text(x,top-14,'我',18,cream,ink,5);
-  poly(c,[[x-9,top],[x+9,top],[x,top+10]],gold);
+  const f=own(),[x,y,k]=bodyPoint(f,f.skin===1?3.49:3.07);
+  // Slide beside the cap at the far rim instead of pinning the arrow
+  // through the player's head when the clock occupies the space above it.
+  const side=1-smooth(136,177,y-camera.sy);
+  const px=x-side*1.55*k,py=clamp(y-14,142,571);
+  text(px,py,'我',18,cream,ink,5);
+  c.save();c.translate(px,py);c.rotate(-side*1.38);
+  poly(c,[[-9,14],[9,14],[0,24]],gold);c.restore();
   cachedArt('metrics',C+':'+quality.fps+':'+net.ping,()=>{
    if(quality.fps)text(C+99,107,quality.fps+' FPS',16,cream,ink,4);
    text(C-99,107,net.ping===null?'联机':net.ping+' ms',16,cream,ink,4)
@@ -9739,7 +9758,7 @@ function dinnerCall(){
   if(d.age<d.air+.32)continue;
   const [x,y]=project(d.x,.6,d.z);
   if(duel.p.some(f=>{
-   const [X,Y,k]=project(f.x,1.18,f.z);
+   const [X,Y,k]=bodyPoint(f,1.18);
    return f.z>d.z&&Math.abs(X-x)<.9*k&&Math.abs(Y-y)<1.26*k
   })){
    circle(c,x,y,20,ink);circle(c,x,y,18,dishes[d.k][3]);menuIcon(d.k,x,y,39)
@@ -10042,7 +10061,7 @@ function padExposure(x,y,r,p){
 function pad(){
  const items=currentPad(),base=items[0],j=stick||base;
  const [a,b]=duel.p,live=!editor&&!cut;
- const pa=project(a.x,a.y+1.19,a.z),pb=project(b.x,b.y+1.19,b.z);
+ const pa=bodyPoint(a,1.19),pb=bodyPoint(b,1.19);
  const light=(x,y,r)=>live?min(padExposure(x,y,r,pa),padExposure(x,y,r,pb)):1;
  const plate=light(j.x,j.y,base.r);
  c.save();c.translate(j.x,j.y);c.scale(base.r/91,base.r/91);
@@ -10321,7 +10340,7 @@ function counterWake(f){
  const fade=counterFocus(f)*(impact?1-smooth(0,.092,now-impact.born):1);
  if(fade<=0)return;
  const j=finishJoints[f.i],[x,y,k]=project(j[0],j[1],j[2]);
- const [cx,cy]=project(f.x,1.15,f.z),[bx,by]=project(f.x,.04,f.z);
+ const [cx,cy]=bodyPoint(f,1.15),[bx,by]=project(f.x,.04,f.z);
  const skin=f.skin,hot=counterInk[skin],pale=counterPale[skin],s=sin(a.dir)<0?-1:1;
  const small=reduced||quality.tier>=2,q=min(t,1);
  c.save();c.globalAlpha=fade*(reduced?.48:1);
@@ -10338,7 +10357,7 @@ function counterWake(f){
    line([[x+r*cos(b),y+r*sin(b)],[x+.58*r*cos(b+.37),y+.58*r*sin(b+.37)],[x+.27*r*cos(b-.23),y+.27*r*sin(b-.23)]],pale,3)
   }
  }else if(skin===1){
-  const cap=project(f.x,2.24+.23*q,f.z);
+  const cap=bodyPoint(f,2.24+.23*q);
   if(!small)for(let i=0;i<5;i++)star(cap[0]+k*.34*sin(i*7),cap[1]+k*.38*cos(i*2.4),5+5*sin(i+q*4)**2,pale,4,q*2);
   for(let i=0;i<(small?2:5);i++){
    const h=k*(i-2)*.23,r=k*(.64+.15*i+.44*q);
@@ -10423,7 +10442,7 @@ function finishWake(f){
  const a=f.atk,u=a.age/a.m[0],post=a.age-a.m[0];
  if(post>.19)return;
  const j=finishJoints[f.i],[x,y,k]=project(j[0],j[1],j[2]);
- const [cx,cy]=project(f.x,1.02,f.z),s=sin(a.dir)<0?-1:1;
+ const [cx,cy]=bodyPoint(f,1.02),s=sin(a.dir)<0?-1:1;
  const fade=smooth(0,.42,u)*(1-smooth(.025,.19,post));
  const small=reduced||quality.tier>=2;
  c.save();c.globalAlpha=fade;
@@ -10506,7 +10525,7 @@ function wake(f){
    circle(c,x+sin(i*47)*k*(.35+.55*age),y-23*age+9*sin(i*67),age*13,'rgba(255,244,202,'+((1-age)*.51*f.speed)+')')
   }
  }
- const [cx,cy]=project(f.x,1.57+f.y,f.z);
+ const [cx,cy]=bodyPoint(f,1.57);
  if(f.atk?.id==='execute'){
   kickWake(f,x,y,k)
  }else if(f.atk?.dodgeCounter){
@@ -10739,6 +10758,14 @@ function damageType(e,x,y,age,life=.64){
  const py=y-(camera.unit===1?97:79)-size*.32-64*u*(2-u);
  caption(prefix+'−'+e.dealt,'amount',chip?1:0,px,clamp(py,164,525),w,age,life,side,e.retired)
 }
+// A crossover swaps the caps on screen, not the players' HUD lanes. Keep
+// the plate above or beside BOTH fighters, ignoring transient camera shake.
+function captionRoom(f,side,inset,base,span){
+ const [x,y,k]=bodyPoint(f,1.49);
+ const beside=C+side*(x-C-camera.sx)-inset-.86*k;
+ const above=(y-camera.sy-base-(f.skin===1?1.57:1.16)*k-8)/(2*span);
+ return max(above,beside)
+}
 function announcements(){
  // Each lane is outside the head-to-head contact area. Leave room for
  // shields, food buffs, the tutor's instructions and the mobile pad.
@@ -10752,8 +10779,11 @@ function announcements(){
   const dismiss=min(card.retired??Infinity,end?age-end+.18:Infinity);
   if(age<0||age>=life||age>=dismiss+.096)continue;
   const food=kind==='meal',art=kind==='art',guard=kind==='guard';
+  // Size the entire die before positioning it, so the plate, letters and
+  // combo lane stay together. Do not shrink meals, damage or KO titles.
+  const scale=food ? 1 : kind==='small' ? .9 : .84;
   if(!side){
-   caption(label,kind,tone,C,food?178:545,food?min(W*.18,297):248,age,life,1,dismiss);
+   caption(label,kind,tone,C,food?178:545,food?min(W*.18,297):248*scale,age,life,1,dismiss);
    continue
   }
   const f=duel.p[side===1?localSeat():1-localSeat()],guarded=f.guard||f.shield<100;
@@ -10769,14 +10799,9 @@ function announcements(){
   const inset=side>0?max(15,leftInset):17;
   const floor=f.combo>=2?354:398;
   const lane=(middle?.38:.46)*W-inset;
-  // Use the open corner above OR beside the nearest face. Subtract
-  // camera shake so the type doesn't pump with each impact.
-  const [hx,hy,k]=project(f.x,f.y+1.49,f.z);
-  const beside=C+side*(hx-C-camera.sx)-inset-.86*k;
-  // Keep the back fighter's entire cap clear, not just the eye line.
-  const above=(hy-camera.sy-base-(f.skin===1?1.57:1.16)*k-8)/(2*span);
-  const space=max(art?325:food?280:228,.96*max(above,beside));
-  const target=min(width*(training?.87:rows?.81:1),(floor-base)/(2*span),lane,space);
+  const room=min(captionRoom(duel.p[0],side,inset,base,span),captionRoom(duel.p[1],side,inset,base,span));
+  const space=max(art?275:food?280:204,(food?.96:.88)*room);
+  const target=min(width*scale*(training?.87:rows?.81:1),(floor-base)/(2*span),lane*scale,space);
   // A shield can drop or a dish can be swallowed while the word is
   // already visible. Ease the rack instead of snapping its origin.
   const tween=card.last===undefined||reduced?1:1-exp(-22*(now-card.last));
@@ -10791,7 +10816,7 @@ function announcements(){
  for(const f of duel.p)if(f.combo>=2&&f.comboTime>0){
   const side=hudRight(f.i)?-1:1,age=1.16-f.comboTime;
   caption(f.combo+'连击','combo',0,side>0?max(113,leftInset+85):W-113,
-   min(409,side>0?lowL:lowR),f.combo>=10?181:159,age,1.16,side,end?age-end+.18:Infinity)
+   min(409,side>0?lowL:lowR),f.combo>=10?163:143,age,1.16,side,end?age-end+.18:Infinity)
  }
  // Actionable coaching is separate from the decorative title. Keep the
  // original input window and don't cover the tutor's own feedback.
@@ -10882,7 +10907,7 @@ function effects(){
    c.restore()
   }
   if(e.type==='dash'&&age<.27){
-   const t=age/.27;const f=duel.p[e.i],[xx,yy]=project(f.x,1.2,f.z);
+   const t=age/.27;const f=duel.p[e.i],[xx,yy]=bodyPoint(f,1.2);
    if(e.skin===2){scatterLeaves(x,y,t,84);continue}
    c.save();c.globalAlpha=.81*(1-t);
    for(let i=0;i<9;i++){

@@ -71,12 +71,21 @@ module.exports=function strikeQA(){
  check(cards().length===1&&cards()[0].side===-1&&cards()[0].label==='精准格挡！','parry has no duplicate guard');
  const [l,r]=duel.p;l.x=1.2;r.x=-1.2;duel.facePair();render(.016);
  check(cards()[0].side===-1&&!hudRight(0)&&hudRight(1),'launched call retains side on crossover');
+ check(cards()[0].w>0&&cards()[0].w<=min(W*.327,464)*.841,'compact parry plate');
  remember({type:'super',i:0});check(cards().at(-1).side===1,'new local call stays on the left');
- const [actorAtEdge]=fight();remember({type:'super',i:0});tick(.21);render(0);
+ const [actorAtEdge,other]=fight();remember({type:'super',i:0});tick(.21);render(0);
+ for(const f of duel.p){
+  const m=meshFor(f.skin).rig.FootL.world;
+  check(abs(hypot(m[0],m[1],m[2])-.97*1.18)<.001,'wide match scales the actual rig '+f.i)
+ }
  const word=cards()[0],wide=word.w;
+ check(wide>min(W*.30,449)&&wide<=min(W*.456,651)*.841,'compact but legible special '+wide);
  actorAtEdge.x=-2.84*R/BASE_R;actorAtEdge.z=-2.75*R/BASE_R;
  tick(.15);render(.15);
- check(wide>min(W*.39,585)&&word.w<wide-20&&word.w>=325,'make room as the fighter moves into the corner '+[wide,word.w]);
+ check(word.w<wide-20&&word.w>=275,'make room as the fighter moves into the corner '+[wide,word.w]);
+ other.x=actorAtEdge.x;other.z=actorAtEdge.z;actorAtEdge.x=1.25;actorAtEdge.z=0;duel.facePair();
+ tick(.16);render(.16);
+ check(word.side===1&&word.w<wide-20&&word.w>=275,'make room for the opponent after a crossover');
  for(let skin=0;skin<3;skin++){
   for(const sore of [1,-1])for(const hp of [MAX_HP,marks.bruise,marks.tooth,marks.nose]){
    const {pose}=podiumPose(skin,hp,sore,true,false,.55);

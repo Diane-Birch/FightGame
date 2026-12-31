@@ -872,7 +872,7 @@ const online=`
   other.chi=100;own().chi=37;
   render(1/120);
   const baseZoom=camera.zoom;
-  check(!duel.footwork&&camera.unit===1&&duel.radius===BASE_R&&stageView()===camera,'no offer means old server and old scale');
+  check(!duel.footwork&&camera.unit===1&&camera.figure===1&&duel.radius===BASE_R&&stageView()===camera,'no offer means old server and old scale');
   check(a.x<0&&b.x>0&&!hudRight(seat)&&hudRight(other.i)&&own().i===seat,'local HUD, unchanged seats');
   keys.KeyD=true;check(moveAxis()[0]===(seat?-1:1),'forward key per seat');delete keys.KeyD;
   check(ringHistory.has(own())&&!ringHistory.has(other),'local meter only');
@@ -918,14 +918,15 @@ const online=`
   check(duel.footwork&&net.play.preview.footwork,'planted footwork in both simulation and prediction');
   render(1/120);
   const v=stageView();
-  check(duel.radius===R&&camera.unit===.5&&baseZoom===84&&camera.zoom===53&&v.zoom===camera.zoom*2,'fixed full-ring framing, half-size fighter camera');
+  check(duel.radius===R&&camera.unit===.5&&baseZoom===84&&camera.zoom===53&&v.zoom===camera.zoom*2,'fixed full-ring framing');
+  check(camera.figure===1.18&&v.figure===camera.figure,'wide fighter and shadow share a separate render scale');
   const me=own(),old=[me.x,me.z],mark=()=>[...project(0,0,0),...project(-3.5,0,2.7),...project(1.88,0,-.25)];
   const anchors=mark();
   for(let i=0;i<12;i++){
    const t=i*PI/6;
    me.x=(R-.04)*cos(t);me.z=(R-.04)*sin(t);
    render(1/30);
-   check(mark().every((p,j)=>abs(p-anchors[j])<1e-6),'pot, drop and idle feet locked at every distance')
+   check(camera.figure===1.18&&mark().every((p,j)=>abs(p-anchors[j])<1e-6),'fighter size, pot, drop and idle feet locked at every distance')
   }
   [me.x,me.z]=old;
   for(const [x,z] of [[0,0],[R-.1,.4],[-2.7,6.3]]){
